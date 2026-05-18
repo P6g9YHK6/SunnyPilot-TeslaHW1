@@ -473,7 +473,9 @@ def webrtcd_thread(host: str, port: int):
 
 def main():
   parser = argparse.ArgumentParser(description="WebRTC daemon")
-  parser.add_argument("--host", type=str, default="127.0.0.1", help="Host to listen on")
+  # with network streaming on (BridgeEnabled), listen on the network so Cabana and PlotJuggler can connect
+  default_host = "0.0.0.0" if Params().get_bool("BridgeEnabled") else "127.0.0.1"
+  parser.add_argument("--host", type=str, default=default_host, help="Host to listen on")
   parser.add_argument("--port", type=int, default=5001, help="Port to listen on")
   args = parser.parse_args()
 
