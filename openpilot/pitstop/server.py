@@ -59,8 +59,16 @@ class PitStopServer:
     self._can_handler = CanApiHandler()
     self._running = True
     self._model_state = None
-    self._model_thread = threading.Thread(target=self._model_manager_loop, daemon=True)
-    self._model_thread.start()
+    self._car_state = None
+    self._car_params = None
+    self._device_state = None
+    for target in (
+      self._model_manager_loop,
+      self._car_state_loop,
+      self._car_params_loop,
+      self._device_state_loop,
+    ):
+      threading.Thread(target=target, daemon=True).start()
 
   def _model_manager_loop(self):
     try:
@@ -72,7 +80,79 @@ class PitStopServer:
     except Exception:
       logger.warning("modelManagerSP subscriber not available (no cereal context)")
 
+  def _car_state_loop(self):
+    try:
+      sock = messaging.sub_sock('carState', conflate=True, timeout=1000)
+      while self._running:
+        msg = messaging.recv_one_or_none(sock)
+        if msg is not None:
+          self._car_state = msg.carState
+    except Exception:
+      logger.warning("carState subscriber not available")
+
+  def _car_params_loop(self):
+    try:
+      sock = messaging.sub_sock('carParams', conflate=True, timeout=1000)
+      while self._running:
+        msg = messaging.recv_one_or_none(sock)
+        if msg is not None:
+          self._car_params = msg.carParams
+    except Exception:
+      logger.warning("carParams subscriber not available")
+
+  def _device_state_loop(self):
+    try:
+      sock = messaging.sub_sock('deviceState', conflate=True, timeout=1000)
+      while self._running:
+        msg = messaging.recv_one_or_none(sock)
+        if msg is not None:
+          self._device_state = msg.deviceState
+    except Exception:
+      logger.warning("deviceState subscriber not available")
+
   # ---- System ----
+
+  async def handle_telemetry(self, request):
+    cs = self._car_state
+    cp = self._car_params
+    ds = self._device_state
+    try:
+      gear = str(cs.gearShifter) if cs is not None else None
+      # capnp enum stringifies as "GearShifter.drive" etc. — strip prefix
+      if gear and '.' in gear:
+        gear = gear.split('.')[-1]
+    except Exception:
+      gear = None
+    try:
+      net_type = str(ds.networkType).split('.')[-1] if ds is not None else None
+    except Exception:
+      net_type = None
+    try:
+      thermal = str(ds.thermalStatus).split('.')[-1] if ds is not None else None
+    except Exception:
+      thermal = None
+    return web.json_response({
+      "ignition": bool(ds.started) if ds is not None else None,
+      "started": bool(ds.started) if ds is not None else None,
+      "car": {
+        "brand": str(cp.brand) if cp is not None else None,
+        "fingerprint": str(cp.carFingerprint) if cp is not None else None,
+        "vin": str(cp.carVin) if cp is not None else None,
+      },
+      "motion": {
+        "speed_ms": float(cs.vEgo) if cs is not None else None,
+        "gear": gear,
+        "standstill": bool(cs.standstill) if cs is not None else None,
+      },
+      "device": {
+        "temp_c": float(ds.maxTempC) if ds is not None else None,
+        "memory_pct": float(ds.memoryUsagePercent) if ds is not None else None,
+        "cpu_pct": float(ds.cpuUsagePercent[0]) if ds is not None and len(ds.cpuUsagePercent) > 0 else None,
+        "free_space_pct": float(ds.freeSpacePercent) if ds is not None else None,
+        "network_type": net_type,
+        "thermal_status": thermal,
+      },
+    })
 
   async def handle_status(self, request):
     return web.json_response({
@@ -83,8 +163,12 @@ class PitStopServer:
     })
 
   async def handle_device(self, request):
-    dongle_id = self.params.get("DongleId", encoding="utf-8")
-    hardware_serial = self.params.get("HardwareSerial", encoding="utf-8")
+    def _getstr(key):
+      v = self.params.get(key)
+      return v.decode("utf-8", errors="replace") if isinstance(v, bytes) else (v or "")
+
+    dongle_id = _getstr("DongleId")
+    hardware_serial = _getstr("HardwareSerial")
     try:
       build = get_build_metadata()
       version = build.openpilot.version
@@ -93,7 +177,7 @@ class PitStopServer:
       git_commit_date = build.openpilot.git_commit_date
       is_dirty = build.openpilot.is_dirty
     except Exception:
-      version = self.params.get("Version", encoding="utf-8")
+      version = _getstr("Version")
       branch = None
       git_commit = None
       git_commit_date = None
@@ -118,6 +202,39 @@ class PitStopServer:
     except Exception:
       return web.json_response({})
 
+  def _param_to_str(self, raw) -> str:
+    """Normalize any params.get() return value to a string the UI can use."""
+    if isinstance(raw, bool):
+      return "1" if raw else "0"
+    if isinstance(raw, bytes):
+      return raw.decode("utf-8", errors="replace")
+    if isinstance(raw, (int, float)):
+      return str(raw)
+    if isinstance(raw, (dict, list)):
+      return json.dumps(raw)
+    return str(raw) if raw is not None else ""
+
+  def _smart_put(self, key: str, str_value: str):
+    """Write str_value into a param, converting to the right Python type."""
+    try:
+      current = self.params.get(key)
+    except Exception as e:
+      raise ValueError(f"Unknown param '{key}'") from e
+
+    sv = str(str_value)
+    if isinstance(current, bool) or (current is None and sv in ("0", "1")):
+      self.params.put_bool(key, sv in ("1", "true", "yes"))
+    elif isinstance(current, int):
+      self.params.put(key, int(sv))
+    elif isinstance(current, float):
+      self.params.put(key, float(sv))
+    elif isinstance(current, (dict, list)):
+      self.params.put(key, json.loads(sv))
+    elif isinstance(current, bytes):
+      self.params.put(key, sv.encode("utf-8"))
+    else:
+      self.params.put(key, sv)
+
   async def handle_param_get(self, request):
     key = request.match_info.get("key")
     try:
@@ -126,8 +243,7 @@ class PitStopServer:
       raise web.HTTPNotFound(text=f"Unknown param '{key}'") from None
     if raw is None:
       return web.json_response({"key": key, "value": None})
-    value = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
-    return web.json_response({"key": key, "value": value})
+    return web.json_response({"key": key, "value": self._param_to_str(raw)})
 
   async def handle_param_set(self, request):
     key = request.match_info.get("key")
@@ -139,9 +255,9 @@ class PitStopServer:
     if value is None:
       raise web.HTTPBadRequest(text="Missing 'value'")
     try:
-      self.params.put(key, str(value))
-    except Exception as e:
-      raise web.HTTPBadRequest(text=f"Cannot set '{key}': {e}") from None
+      self._smart_put(key, str(value))
+    except (ValueError, TypeError) as e:
+      raise web.HTTPBadRequest(text=str(e)) from None
     return web.json_response({"key": key, "status": "ok"})
 
   async def handle_param_put_bool(self, request):
@@ -169,7 +285,7 @@ class PitStopServer:
     if not isinstance(value, (int, float)):
       raise web.HTTPBadRequest(text="'value' must be a number")
     try:
-      self.params.put(key, str(int(value)))
+      self.params.put(key, int(value))
     except Exception as e:
       raise web.HTTPBadRequest(text=f"Cannot set '{key}': {e}") from None
     return web.json_response({"key": key, "value": int(value), "status": "ok"})
@@ -184,7 +300,7 @@ class PitStopServer:
     if not isinstance(value, (int, float)):
       raise web.HTTPBadRequest(text="'value' must be a number")
     try:
-      self.params.put(key, str(float(value)))
+      self.params.put(key, float(value))
     except Exception as e:
       raise web.HTTPBadRequest(text=f"Cannot set '{key}': {e}") from None
     return web.json_response({"key": key, "value": float(value), "status": "ok"})
@@ -284,7 +400,7 @@ class PitStopServer:
     index = body.get("index")
     if index is None:
       raise web.HTTPBadRequest(text="Missing 'index'")
-    self.params.put("ModelManager_DownloadIndex", str(index))
+    self.params.put("ModelManager_DownloadIndex", int(index))
     return web.json_response({"status": "ok", "index": index})
 
   async def handle_models_select_default(self, request):
@@ -315,7 +431,8 @@ class PitStopServer:
 
   async def handle_models_favorites(self, request):
     if request.method == "GET":
-      raw = self.params.get("ModelManager_Favs", encoding="utf-8") or ""
+      raw_b = self.params.get("ModelManager_Favs")
+      raw = raw_b.decode("utf-8", errors="replace") if isinstance(raw_b, bytes) else ""
       refs = [r for r in raw.split(";") if r] if raw else []
       return web.json_response(refs)
     else:
@@ -431,6 +548,7 @@ class PitStopServer:
     # System
     app.router.add_get("/api/status", self.handle_status)
     app.router.add_get("/api/device", self.handle_device)
+    app.router.add_get("/api/telemetry", self.handle_telemetry)
 
     # Params
     app.router.add_get("/api/params", self.handle_params_list)
