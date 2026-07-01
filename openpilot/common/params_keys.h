@@ -152,8 +152,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"ChestnutOverheated", {CLEAR_ON_MANAGER_START, BOOL}},
     {"Version", {PERSISTENT, STRING}},
 
-    // sunnyweb params
-    {"SunnyWebEnabled", {PERSISTENT | BACKUP, BOOL}},
+    // pitstop params
+    {"PitStopEnabled", {PERSISTENT | BACKUP, BOOL}},
 
     // --- sunnypilot params --- //
     {"ApiCache_DriveStats", {PERSISTENT, JSON}},

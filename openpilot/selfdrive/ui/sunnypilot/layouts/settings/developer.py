@@ -52,13 +52,13 @@ class DeveloperLayoutSP(DeveloperLayout):
 
     self.error_log_btn = button_item(tr("Error Log"), tr("VIEW"), tr("View the error log for sunnypilot crashes."), callback=self._on_error_log_clicked)
 
-    self.enable_sunnyweb_toggle = toggle_item_sp(tr("SunnyWeb Service"),
-                                                 tr("SunnyWeb is a local web UI for managing sunnypilot settings, " +
-                                                    "viewing device info, browsing params, and creating backups. " +
-                                                    "Accessible at http://<device-ip>:8800 from any browser on your local network."),
-                                                 param="SunnyWebEnabled")
+    self.enable_pitstop_toggle = toggle_item_sp(tr("PitStop Service"),
+                                                tr("PitStop is a local web UI for managing openpilot settings, " +
+                                                   "viewing device info, browsing params, creating backups, and sending CAN signals. " +
+                                                   "Accessible at http://<device-ip>/ from any browser on your local network."),
+                                                param="PitStopEnabled")
 
-    self.items: list = [self.show_advanced_controls, self.enable_github_runner_toggle, self.enable_copyparty_toggle, self.enable_sunnyweb_toggle,
+    self.items: list = [self.show_advanced_controls, self.enable_github_runner_toggle, self.enable_copyparty_toggle, self.enable_pitstop_toggle,
                          self.prebuilt_toggle, self.error_log_btn,]
 
   @staticmethod

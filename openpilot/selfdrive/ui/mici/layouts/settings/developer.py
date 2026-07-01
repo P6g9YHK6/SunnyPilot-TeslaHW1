@@ -73,8 +73,8 @@ class DeveloperLayoutMici(NavScroller):
                                              description="Access the device remotely using your SSH keys.", title="enable SSH")
     self._bridge_toggle = BigParamControl("network streaming", "BridgeEnabled",
                                           description="Stream to Cabana or PlotJuggler on a computer with openpilot/system/webrtc/bridge.py.")
-    self._sunnyweb_toggle = BigToggle("sunnyweb (http local ui)", initial_state=ui_state.params.get_bool("SunnyWebEnabled"),
-                                      toggle_callback=self._on_enable_sunnyweb)
+    self._pitstop_toggle = BigToggle("PitStop (local web UI :80)", initial_state=ui_state.params.get_bool("PitStopEnabled"),
+                                     toggle_callback=self._on_enable_pitstop, description="Local web UI for settings and diagnostics.")
     self._joystick_toggle = BigToggle("joystick debug\nmode", initial_state=ui_state.params.get_bool("JoystickDebugMode"),
                                       toggle_callback=self._on_joystick_debug_mode, description="Control the car with a joystick for debugging.")
     self._long_maneuver_toggle = BigToggle("longitudinal maneuver mode", initial_state=ui_state.params.get_bool("LongitudinalManeuverMode"),
@@ -98,7 +98,7 @@ class DeveloperLayoutMici(NavScroller):
       self._ssh_toggle,
       self._ssh_keys_btn,
       self._bridge_toggle,
-      self._sunnyweb_toggle,
+      self._pitstop_toggle,
       self._joystick_toggle,
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
@@ -112,7 +112,7 @@ class DeveloperLayoutMici(NavScroller):
       ("AdbEnabled", self._adb_toggle),
       ("SshEnabled", self._ssh_toggle),
       ("BridgeEnabled", self._bridge_toggle),
-      ("SunnyWebEnabled", self._sunnyweb_toggle),
+      ("PitStopEnabled", self._pitstop_toggle),
       ("JoystickDebugMode", self._joystick_toggle),
       ("LongitudinalManeuverMode", self._long_maneuver_toggle),
       ("LateralManeuverMode", self._lat_maneuver_toggle),
@@ -120,7 +120,7 @@ class DeveloperLayoutMici(NavScroller):
       ("ShowDebugInfo", self._debug_mode_toggle),
       ("NavigationEnabled", self._navigation_toggle),
     )
-    onroad_blocked_toggles = (self._adb_toggle, self._sunnyweb_toggle, self._joystick_toggle)
+    onroad_blocked_toggles = (self._adb_toggle, self._pitstop_toggle, self._joystick_toggle)
     release_blocked_toggles = (self._joystick_toggle, self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle, self._navigation_toggle)
     engaged_blocked_toggles = (self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle)
 
@@ -175,8 +175,8 @@ class DeveloperLayoutMici(NavScroller):
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
 
-  def _on_enable_sunnyweb(self, state: bool):
-    ui_state.params.put_bool("SunnyWebEnabled", state)
+  def _on_enable_pitstop(self, state: bool):
+    ui_state.params.put_bool("PitStopEnabled", state)
 
   def _on_joystick_debug_mode(self, state: bool):
     ui_state.params.put_bool("JoystickDebugMode", state, block=True)

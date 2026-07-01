@@ -74,8 +74,8 @@ def livestream(started: bool, params: Params, CP: car.CarParams) -> bool:
 def use_bridge(started, params, CP: car.CarParams) -> bool:
   return params.get_bool("BridgeEnabled")
 
-def use_sunnyweb(started, params, CP: car.CarParams) -> bool:
-  return bool(params.get_bool("SunnyWebEnabled"))
+def use_pitstop(started, params, CP: car.CarParams) -> bool:
+  return bool(params.get_bool("PitStopEnabled"))
 
 def use_copyparty(started, params, CP: car.CarParams) -> bool:
   return bool(params.get_bool("EnableCopyparty"))
@@ -190,8 +190,8 @@ procs += [
 
   PythonProcess("gps_fuser", "openpilot.sunnypilot.selfdrive.locationd.gps_fuser", only_onroad),
 
-  # sunnyweb
-  PythonProcess("sunnyweb", "openpilot.pitstop.server", use_sunnyweb),
+  # pitstop
+  PythonProcess("pitstop", "openpilot.pitstop.server", use_pitstop),
 ]
 
 if os.path.exists("../../sunnypilot/sunnylink/uploader.py"):
