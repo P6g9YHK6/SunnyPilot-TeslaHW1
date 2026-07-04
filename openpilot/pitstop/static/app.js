@@ -68,7 +68,7 @@ function setAutoRefresh(seconds) {
       suffix: 's',
       onSave: (v) => {
         const sel = document.getElementById('refresh-interval-select');
-        if (sel) sel.value = String(v);
+        if (sel) ensureSelectOption(sel, String(v));
         setAutoRefresh(String(v));
       }
     });
@@ -86,9 +86,27 @@ function setAutoRefresh(seconds) {
   }
 }
 
+function ensureSelectOption(sel, value) {
+  for (let i = 0; i < sel.options.length; i++) {
+    if (sel.options[i].value === value) return;
+  }
+  const opt = document.createElement('option');
+  opt.value = value;
+  opt.textContent = value + 's';
+  sel.appendChild(opt);
+  sel.value = value;
+}
+
 function restartAutoRefresh() {
   const sel = document.getElementById('refresh-interval-select');
   if (sel) setAutoRefresh(sel.value);
+}
+
+function adjFont(delta) {
+  let scale = parseFloat(localStorage.getItem('pitstop_font_scale')) || 1;
+  scale = Math.round(Math.min(Math.max(scale + delta, 0.7), 1.6) * 100) / 100;
+  localStorage.setItem('pitstop_font_scale', scale);
+  document.documentElement.style.setProperty('--font-scale', scale);
 }
 
 /* ---------- API helper ---------- */
@@ -643,12 +661,45 @@ function getDisabledReason(item, caps, paramCache, status, forceDisabled) {
   const rules = item.enablement || [];
   for (const r of rules) {
     if (evaluateRule(r, caps, paramCache, status)) continue;
-    if (r.type === 'offroad_only') return 'Requires offroad mode';
-    if (r.type === 'not_engaged') return 'Cannot change while driving';
-    if (r.type === 'capability') return 'Not supported by this vehicle';
-    if (r.type === 'param') return 'Requires another setting to be enabled first';
-    if (r.type === 'param_compare') return 'Another setting value is out of range';
-    if (r.type === 'any' || r.type === 'all' || r.type === 'not') return 'Not available in this configuration';
+    const reason = explainRule(r, caps, paramCache, status);
+    if (reason) return reason;
+  }
+  return '';
+}
+
+function explainRule(rule, caps, paramCache, status) {
+  if (rule.type === 'offroad_only') return 'Requires offroad mode';
+  if (rule.type === 'not_engaged') return 'Cannot change while driving';
+  if (rule.type === 'capability') return `Requires: ${rule.field}`;
+  if (rule.type === 'param') {
+    const eq = rule.equals;
+    if (eq === true || eq === 'true') return `Requires: ${rule.key}`;
+    if (eq === false || eq === 'false') return `Requires: ${rule.key} off`;
+    return `Requires: ${rule.key} = ${eq}`;
+  }
+  if (rule.type === 'param_compare') return `Requires: ${rule.key} ${rule.op} ${rule.value}`;
+  if (rule.type === 'not') {
+    const inner = explainRule(rule.condition, caps, paramCache, status);
+    if (inner) return `Requires: not (${inner.replace(/^Requires:\s*/i, '')})`;
+    return '';
+  }
+  if (rule.type === 'any') {
+    const reasons = rule.conditions.map(c => {
+      if (evaluateRule(c, caps, paramCache, status)) return null;
+      return explainRule(c, caps, paramCache, status);
+    }).filter(Boolean);
+    if (reasons.length === 1) return reasons[0];
+    if (reasons.length > 1) return `Requires: ${reasons.join(' or ')}`;
+    return '';
+  }
+  if (rule.type === 'all') {
+    for (const c of rule.conditions) {
+      if (!evaluateRule(c, caps, paramCache, status)) {
+        const inner = explainRule(c, caps, paramCache, status);
+        if (inner) return inner;
+      }
+    }
+    return '';
   }
   return '';
 }
@@ -1053,7 +1104,7 @@ function renderSettingsUI() {
         return (sub.items || []).some(itemMatches);
       });
 
-      if (!sectionMatch && !panelMatch && !sectionItems.length && !matchingSubPanels.length) continue;
+      if (!sectionItems.length && !matchingSubPanels.length) continue;
 
       const sectionCount = (section.items || []).length;
       let sectionHtml = '';
@@ -1761,8 +1812,11 @@ function cycleTheme() {
   const saved = localStorage.getItem('pitstop_refresh_v2');
   const sel = document.getElementById('refresh-interval-select');
   if (sel && saved && saved !== '0') {
-    sel.value = saved;
+    ensureSelectOption(sel, saved);
     setAutoRefresh(saved);
   }
+  /* Font scale */
+  const fs = localStorage.getItem('pitstop_font_scale');
+  if (fs) adjFont(0);
 })();
 loadDashboard();
