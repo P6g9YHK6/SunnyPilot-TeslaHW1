@@ -11,6 +11,7 @@ function fmtSize(bytes) {
 /* ---------- Navigation ---------- */
 let currentPage = 'dashboard';
 let autoRefreshTimer = null;
+let _webVersion = null;
 
 function toggleNavMenu() {
   document.getElementById('nav-links').classList.toggle('open');
@@ -23,6 +24,7 @@ function navigateTo(page) {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   document.getElementById('page-' + page)?.classList.add('active');
   currentPage = page;
+  localStorage.setItem('pitstop_last_page', page);
   loadPage(page);
   restartAutoRefresh();
 }
@@ -55,7 +57,21 @@ function loadPage(name, force) {
     else if (name === 'params') loadParams();
     else if (name === 'backup') loadBackups();
     else if (name === 'logs') loadLogs();
+    fetchAndCheckVersion();
   }
+}
+
+function _checkWebVersion(v) {
+  if (!v) return;
+  if (_webVersion === null) { _webVersion = v; return; }
+  if (_webVersion !== v) {
+    const banner = document.getElementById('web-version-banner');
+    if (banner) banner.style.display = 'block';
+  }
+}
+
+function fetchAndCheckVersion() {
+  api('/api/status', { silent: true }).then(s => _checkWebVersion(s?.webVersion)).catch(() => {});
 }
 
 function refreshNow() {
@@ -249,8 +265,6 @@ function renderSystemCard(t, status) {
     <div class="row"><span class="label">CPU</span><span class="value">${fmtPct(dev.cpu_pct)}</span></div>
     <div class="row"><span class="label">RAM</span><span class="value">${fmtPct(dev.memory_pct)}</span></div>
     <div class="row"><span class="label">Temp</span><span class="value">${fmtTemp(dev.temp_c)}</span></div>
-    <div class="row"><span class="label">Free</span><span class="value">${fmtPct(dev.free_space_pct)}</span></div>
-    ${dev.network_type ? `<div class="row"><span class="label">Network</span><span class="value">${dev.network_type}</span></div>` : ''}
     ${dev.thermal_status ? `<div class="row"><span class="label">Thermal</span><span class="value">${dev.thermal_status}</span></div>` : ''}
     ${status ? `
     <div class="row"><span class="label">Web UI</span><span class="value">${fmtBool(status.enabled)}</span></div>
@@ -330,7 +344,7 @@ async function updateLogsErrorBadge() {
 /* ── New dashboard card renderers ── */
 function renderGpsCard(g) {
   const el = document.getElementById('card-gps').querySelector('.card-body');
-  if (!g || g.status === 'no_fix') { el.innerHTML = '<div class="row"><span class="label">Fix</span><span class="value">No GPS fix</span></div>'; return; }
+  if (!g || g.error) { el.innerHTML = '<div class="row"><span class="label">Fix</span><span class="value">No GPS fix</span></div>'; return; }
   el.innerHTML = `
     <div class="row"><span class="label">Fix</span><span class="value">${g.has_fix ? '<span class="diag-dot dot-ok">OK</span>' : '<span class="diag-dot dot-fail">No</span>'}</span></div>
     <div class="row"><span class="label">Lat</span><span class="value">${g.latitude != null ? g.latitude.toFixed(5) : '—'}</span></div>
@@ -345,7 +359,7 @@ function renderGpsCard(g) {
 
 function renderCalibrationCard(c) {
   const el = document.getElementById('card-calibration').querySelector('.card-body');
-  if (!c || c.status === 'no_data') { el.textContent = 'No data'; return; }
+  if (!c || c.error) { el.textContent = 'No data'; return; }
   const s = c.status;
   const badge = s === 'calibrated' ? '<span class="diag-dot dot-ok">Calibrated</span>' : s === 'uncalibrated' ? '<span style="color:var(--warn)">Uncalibrated</span>' : s === 'recalibrating' ? '<span style="color:var(--warn)">Recalibrating</span>' : s;
   const pct = c.percent != null ? c.percent : 0;
@@ -362,11 +376,41 @@ function renderCalibrationCard(c) {
 function renderNetworkCard(n) {
   const el = document.getElementById('card-network').querySelector('.card-body');
   if (!n || !n.type) { el.textContent = 'No data'; return; }
-  el.innerHTML = `
+
+  const sigDot = n.strength === 'great' ? 'dot-ok' : n.strength === 'good' ? 'dot-warn' : 'dot-fail';
+
+  const cloudStr = n.last_athena_ping != null ? `${fmtDuration(n.last_athena_ping)} ago` : 'offline';
+
+  let rows = `
     <div class="row"><span class="label">Type</span><span class="value">${n.type}</span></div>
-    <div class="row"><span class="label">Signal</span><span class="value">${n.strength || '—'}</span></div>
+    <div class="row"><span class="label">Signal</span><span class="value"><span class="diag-dot ${sigDot}" style="font-size:0.55rem;padding:0 0.4rem">${n.strength}</span></span></div>
     <div class="row"><span class="label">Metered</span><span class="value">${n.metered != null ? (n.metered ? 'Yes' : 'No') : '—'}</span></div>
+    ${n.tech ? `<div class="row"><span class="label">Technology</span><span class="value">${n.tech}</span></div>` : ''}
+    ${n.net_state ? `<div class="row"><span class="label">State</span><span class="value">${n.net_state}</span></div>` : ''}
+    ${n.mac ? `<div class="row"><span class="label">MAC</span><span class="value">${n.mac}</span></div>` : ''}
+    ${n.device_ip ? `<div class="row"><span class="label">Device IP</span><span class="value">${n.device_ip}</span></div>` : ''}
+    ${n.gateway ? `<div class="row"><span class="label">Gateway</span><span class="value">${n.gateway}</span></div>` : ''}
+    <div class="row"><span class="label">Cloud</span><span class="value">${cloudStr}</span></div>
   `;
+  if (n.wwanTx || n.wwanRx) {
+    rows += `
+    <div class="row"><span class="label">Tx</span><span class="value">${n.wwanTx != null ? fmtSize(n.wwanTx) : '—'}</span></div>
+    <div class="row"><span class="label">Rx</span><span class="value">${n.wwanRx != null ? fmtSize(n.wwanRx) : '—'}</span></div>
+    `;
+  }
+
+  if (n.hotspot && n.hotspot.active) {
+    rows += `
+      <div class="diag-section-title" style="margin-top:0.6rem">Hotspot</div>
+      <div class="row"><span class="label">Status</span><span class="value"><span class="diag-dot dot-ok" style="font-size:0.55rem;padding:0 0.4rem">ACTIVE</span></span></div>
+      <div class="row"><span class="label">SSID</span><span class="value">${n.hotspot.ssid || '—'}</span></div>
+      <div class="row"><span class="label">Password</span><span class="value">${n.hotspot.password || '—'}</span></div>
+      <div class="row"><span class="label">Gateway</span><span class="value">${n.hotspot.gateway || '—'}</span></div>
+      <div class="row"><span class="label">Clients</span><span class="value">${n.hotspot.clients != null ? n.hotspot.clients : '—'}</span></div>
+    `;
+  }
+
+  el.innerHTML = rows;
 }
 
 function renderSunnylinkCard(s) {
@@ -384,7 +428,7 @@ function renderSunnylinkCard(s) {
   `;
 }
 
-function renderStorageCard(st) {
+function renderStorageCard(st, telemetry) {
   const el = document.getElementById('card-storage').querySelector('.card-body');
   if (!st) { el.textContent = 'No data'; return; }
   function bar(pct) { return `<div class="progress-bar" style="width:100%;height:5px"><div class="progress-fill" style="width:${Math.min(pct,100)}%"></div></div>`; }
@@ -393,7 +437,8 @@ function renderStorageCard(st) {
     if (!u) return '';
     return `<div class="row"><span class="label">${label}</span><span class="value">${fmtGb(u.used)} / ${fmtGb(u.total)} ${bar(u.pct)}</span></div>`;
   }
-  el.innerHTML = row('Internal', st.root) + row('Data', st.data) + row('Logs', st.logs) + row('Models', st.models) + row('Crashes', st.crashes);
+  const freePct = telemetry?.device?.free_space_pct != null ? fmtPct(telemetry.device.free_space_pct) : null;
+  el.innerHTML = (freePct ? `<div class="row"><span class="label">Free</span><span class="value">${freePct}</span></div>` : '') + row('Internal', st.root) + row('Data', st.data) + row('Logs', st.logs) + row('Models', st.models) + row('Crashes', st.crashes);
 }
 
 /* ── Speeds Card ── */
@@ -513,6 +558,8 @@ async function loadDashboard() {
       api('/api/speeds', { silent: true }).catch(() => null),
     ]);
 
+    _checkWebVersion(status?.webVersion);
+
     document.getElementById('card-device').querySelector('.card-body').innerHTML = `
       <div class="row"><span class="label">Dongle ID</span><span class="value">${device.dongle_id || '—'}</span></div>
       <div class="row"><span class="label">Serial</span><span class="value">${device.hardware_serial || '—'}</span></div>
@@ -552,7 +599,7 @@ async function loadDashboard() {
     renderCalibrationCard(calibration);
     renderNetworkCard(network);
     renderSunnylinkCard(sunnylink);
-    renderStorageCard(storage);
+    renderStorageCard(storage, telemetry);
     renderSpeedsCard(speeds);
     renderSpeedLimitsCard(speeds);
   } catch (e) {
@@ -574,6 +621,15 @@ let settingsFavorites = [];
 /* ---- Pending changes queue ---- */
 let pendingChanges = {};
 // shape: { [key]: { oldValue, newValue, label, needsCycle } }
+
+function fmtDuration(seconds) {
+  if (seconds < 60) return `${seconds}s`;
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  if (m < 60) return `${m}m ${s}s`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${m % 60}m`;
+}
 
 function fmtPendingVal(v) {
   if (v === null || v === undefined) return '—';
@@ -1549,7 +1605,7 @@ async function checkCacheSize() {
 async function checkDownloadProgress() {
   try {
     const progress = await api('/api/models/progress');
-    if (!progress || progress.status === 'no_data') {
+    if (!progress || progress.error) {
       document.getElementById('model-dl-progress').classList.add('hidden');
       return;
     }
@@ -1945,4 +2001,7 @@ function cycleTheme() {
   const fs = localStorage.getItem('pitstop_font_scale');
   if (fs) adjFont(0);
 })();
-loadDashboard();
+
+/* Restore last active tab on refresh */
+const lastPage = localStorage.getItem('pitstop_last_page') || 'dashboard';
+navigateTo(lastPage);

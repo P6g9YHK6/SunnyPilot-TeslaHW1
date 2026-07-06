@@ -1,6 +1,8 @@
+import hashlib
 import json
 import logging
 import os
+import subprocess
 import threading
 import time
 
@@ -103,6 +105,7 @@ class PitStopServer:
     self._calibration = None
     self._speed_data = None
     self._is_engaged = False
+    self._static_version = self._hash_static()
     os.makedirs(PITSTOP_DATA_DIR, exist_ok=True)
     for target in (
       self._model_manager_loop,
@@ -111,6 +114,18 @@ class PitStopServer:
       self._gps_location_loop,
     ):
       threading.Thread(target=target, daemon=True).start()
+
+  @staticmethod
+  def _hash_static():
+    h = hashlib.md5()
+    for f in ('app.js', 'index.html', 'style.css'):
+      p = os.path.join(STATIC_DIR, f)
+      try:
+        with open(p, 'rb') as fh:
+          h.update(fh.read())
+      except FileNotFoundError:
+        pass
+    return h.hexdigest()[:8]
 
   def _subscriber_loop(self, topic, attr, field):
     logger.info(f"[LOOP] {topic} subscriber started")
@@ -266,14 +281,16 @@ class PitStopServer:
       return None
 
   async def handle_diag(self, request):
-    return web.json_response(self._diag or {})
+    if self._diag is None:
+      return web.json_response({"error": "no diag data"}, status=503)
+    return web.json_response(self._diag)
 
   # ---- New endpoints (GPS / Calibration / Network / Sunnylink / Storage) ----
 
   async def handle_gps(self, request):
     g = self._gps_location
     if g is None:
-      return web.json_response({"status": "no_fix"})
+      return web.json_response({"error": "no gps fix"}, status=503)
     return web.json_response({
       "latitude": g.latitude,
       "longitude": g.longitude,
@@ -290,17 +307,112 @@ class PitStopServer:
     })
 
   async def handle_calibration(self, request):
-    return web.json_response(self._calibration or {"status": "no_data"})
+    if self._calibration is None:
+      return web.json_response({"error": "no calibration data"}, status=503)
+    return web.json_response(self._calibration)
 
   async def handle_network(self, request):
     ds = self._device_state
     if ds is None:
-      return web.json_response({})
-    return web.json_response({
+      return web.json_response({"error": "no device state"}, status=503)
+
+    result = {
       "type": str(ds.networkType).split('.')[-1],
       "strength": str(ds.networkStrength).split('.')[-1],
       "metered": bool(ds.networkMetered),
-    })
+    }
+
+    try:
+      ni = ds.networkInfo
+      result["tech"] = str(ni.technology) if ni.technology else None
+      result["net_state"] = str(ni.state) if ni.state else None
+    except Exception:
+      pass
+
+    try:
+      ns = ds.networkStats
+      result["wwanTx"] = ns.wwanTx
+      result["wwanRx"] = ns.wwanRx
+    except Exception:
+      pass
+
+    try:
+      ping_ns = ds.lastAthenaPingTime
+      if ping_ns:
+        result["last_athena_ping"] = max(0, int((time.monotonic_ns() - ping_ns) / 1_000_000_000))
+    except Exception:
+      pass
+
+    # Device IP / gateway (fast shell commands)
+    try:
+      ip_out = subprocess.run(["ip", "-4", "addr", "show", "scope", "global"], capture_output=True, text=True, timeout=3)
+      for line in ip_out.stdout.split('\n'):
+        parts = line.strip().split()
+        if parts and parts[0] == 'inet':
+          result["device_ip"] = parts[1].split('/')[0]
+          break
+    except Exception:
+      pass
+
+    try:
+      gw_out = subprocess.run(["ip", "route", "show", "default"], capture_output=True, text=True, timeout=3)
+      for line in gw_out.stdout.split('\n'):
+        parts = line.strip().split()
+        if len(parts) >= 3:
+          result["gateway"] = parts[2]
+          break
+    except Exception:
+      pass
+
+    try:
+      mac_out = subprocess.run(["cat", "/sys/class/net/wlan0/address"], capture_output=True, text=True, timeout=3)
+      mac = mac_out.stdout.strip()
+      if mac:
+        result["mac"] = mac
+    except Exception:
+      pass
+
+    # Hotspot info
+    hotspot = {"active": False}
+    try:
+      active = subprocess.run(["nmcli", "-t", "connection", "show", "--active"], capture_output=True, text=True, timeout=3)
+      hotspot["active"] = "Hotspot:" in active.stdout
+    except Exception:
+      pass
+
+    if hotspot["active"]:
+      try:
+        show = subprocess.run(["nmcli", "-s", "-t", "connection", "show", "Hotspot"], capture_output=True, text=True, timeout=3)
+        for line in show.stdout.split('\n'):
+          if line.startswith("802-11-wireless.ssid:"):
+            hotspot["ssid"] = line.split(':', 1)[1].strip()
+          elif line.startswith("802-11-wireless-security.psk:"):
+            hotspot["password"] = line.split(':', 1)[1].strip()
+      except Exception:
+        pass
+
+      hotspot["gateway"] = "100.100.0.1"
+
+      try:
+        with open("/var/lib/misc/dnsmasq.leases") as f:
+          data = f.read().strip()
+          hotspot["clients"] = len([l for l in data.split('\n') if l]) if data else 0
+      except FileNotFoundError:
+        try:
+          with open("/var/lib/NetworkManager/dnsmasq-wlan0.leases") as f:
+            data = f.read().strip()
+            hotspot["clients"] = len([l for l in data.split('\n') if l]) if data else 0
+        except FileNotFoundError:
+          try:
+            arp = subprocess.run(["ip", "neigh", "show", "dev", "wlan0"], capture_output=True, text=True, timeout=3)
+            hotspot["clients"] = len([l for l in arp.stdout.split('\n') if 'REACHABLE' in l])
+          except Exception:
+            hotspot["clients"] = 0
+      except Exception:
+        hotspot["clients"] = 0
+
+    result["hotspot"] = hotspot
+    return web.json_response(result)
 
   async def handle_sunnylink(self, request):
     def _gp(key):
@@ -346,7 +458,9 @@ class PitStopServer:
     })
 
   async def handle_speeds(self, request):
-    return web.json_response(self._speed_data or {})
+    if self._speed_data is None:
+      return web.json_response({"error": "no speed data"}, status=503)
+    return web.json_response(self._speed_data)
 
   # ---- System ----
 
@@ -399,6 +513,7 @@ class PitStopServer:
       "is_metric": self.params.get_bool("IsMetric"),
       "engaged": self._is_engaged,
       "version": 1,
+      "webVersion": self._static_version,
     })
 
   async def handle_device(self, request):
@@ -446,7 +561,7 @@ class PitStopServer:
       keys = sorted(k.decode("utf-8") for k in self.params.all_keys())
       return web.json_response({k: {} for k in keys})
     except Exception:
-      return web.json_response({})
+      return web.json_response({"error": "failed to list params"}, status=500)
 
   def _param_to_str(self, raw) -> str:
     """Normalize any params.get() return value to a string the UI can use."""
@@ -833,7 +948,7 @@ class PitStopServer:
 
   async def handle_models_progress(self, request):
     if self._model_state is None:
-      return web.json_response({"status": "no_data"})
+      return web.json_response({"error": "no model state"}, status=503)
     state = self._model_state.to_dict()
     return web.json_response({
       "selectedBundle": state.get("selectedBundle"),
@@ -916,13 +1031,11 @@ class PitStopServer:
     return web.json_response({"available": available, "current_description": current_desc, "description": new_desc, "fork_url": fork_url})
 
   async def handle_system_reboot(self, request):
-    import subprocess
     subprocess.Popen(["sudo", "reboot"])
     logger.info("[SYSTEM] reboot requested")
     return web.json_response({"status": "rebooting"})
 
   async def handle_system_restart(self, request):
-    import subprocess
     subprocess.Popen(["sudo", "systemctl", "restart", "comma"])
     logger.info("[SYSTEM] restart requested")
     return web.json_response({"status": "restarting"})
@@ -1002,9 +1115,9 @@ class PitStopServer:
       with open(crash_log) as f:
         content = f.read()
     except FileNotFoundError:
-      content = ""
+      return web.json_response({"error": "no error log"}, status=404)
     except Exception as e:
-      content = f"Error reading log: {e}"
+      return web.json_response({"error": f"failed to read log: {e}"}, status=500)
     return web.json_response({"path": crash_log, "content": content})
 
   # ---- Unified log reader ----
@@ -1062,7 +1175,6 @@ class PitStopServer:
     return entries[:limit]
 
   def _read_journal(self, limit=500, search=None, proc=None, kernel=False):
-    import subprocess
     cmd = ['journalctl', '-o', 'json', f'-n{limit}', '--no-pager']
     if kernel:
       cmd.append('-k')
