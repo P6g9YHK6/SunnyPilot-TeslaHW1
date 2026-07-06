@@ -35,7 +35,7 @@ else:
   except (ImportError, OSError):
     Params = None
 
-TETHERING_IP_ADDRESS = "192.168.43.1"
+TETHERING_IP_ADDRESS = "100.100.0.1"
 DEFAULT_TETHERING_PASSWORD = "swagswagcomma"
 SIGNAL_QUEUE_SIZE = 10
 SCAN_PERIOD_SECONDS = 5
