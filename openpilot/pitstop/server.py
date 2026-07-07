@@ -161,7 +161,7 @@ class PitStopServer:
     """Single background thread for service health, active alert, and process list."""
     logger.info("[LOOP] diagnostic monitor started")
     try:
-      sm = messaging.SubMaster(self._WATCHED_SERVICES + ['selfdriveState', 'managerState', 'carState', 'longitudinalPlanSP', 'liveMapDataSP', 'carStateSP', 'selfdriveStateSP'])
+      sm = messaging.SubMaster(self._WATCHED_SERVICES + ['selfdriveState', 'managerState', 'longitudinalPlanSP', 'liveMapDataSP', 'carStateSP', 'selfdriveStateSP'])
       while self._running:
         sm.update(2000)
         services = []
@@ -206,69 +206,75 @@ class PitStopServer:
             'roll': lc.rpyCalib[1] if len(lc.rpyCalib) > 1 else None,
             'yaw': lc.rpyCalib[2] if len(lc.rpyCalib) > 2 else None,
           }
-        # speed data - each section is independent so partial data survives failures
-        self._speed_data = {}
-
+        # speed data
         try:
-          cs = sm['carState'] if sm.seen['carState'] else None
-          if cs is not None:
-            self._speed_data["ego"] = {"speed": cs.vEgo, "aEgo": cs.aEgo, "standstill": cs.standstill}
-            self._speed_data["cruise"] = {"setSpeed": cs.vCruise, "clusterSpeed": cs.vCruiseCluster}
-            self._speed_data["wheels"] = {k: getattr(cs.wheelSpeeds, k, None) for k in ("fl", "fr", "rl", "rr")}
-        except Exception:
-          logger.warning("speed data (carState) error", exc_info=True)
-
-        try:
-          radar = sm['radarState'] if sm.seen['radarState'] else None
-          if radar is not None and radar.leadOne is not None:
-            ld = radar.leadOne
-            self._speed_data["lead"] = {"vLead": ld.vLead, "vLeadK": ld.vLeadK, "vRel": ld.vRel, "dRel": ld.dRel}
-        except Exception:
-          logger.warning("speed data (lead) error", exc_info=True)
-
-        try:
+          sds = sm['selfdriveState'].deprecated if sm.seen['selfdriveState'] else None
           lp = sm['longitudinalPlan'] if sm.seen['longitudinalPlan'] else None
-          if lp is not None:
-            self._speed_data["plan"] = {"vTarget": lp.vTarget, "vCruise": lp.vCruise, "vMax": lp.vMax, "vCurvature": lp.vCurvature, "aTarget": lp.aTarget}
-        except Exception:
-          logger.warning("speed data (plan) error", exc_info=True)
-
-        try:
+          radar = sm['radarState'] if sm.seen['radarState'] else None
           lpsp = sm['longitudinalPlanSP'] if sm.seen['longitudinalPlanSP'] else None
-          if lpsp is not None:
-            sp = {"vTarget": lpsp.vTarget}
-            if lpsp.smartCruiseControl is not None:
-              sp["sccVisionVTarget"] = lpsp.smartCruiseControl.vision.vTarget
-              sp["sccMapVTarget"] = lpsp.smartCruiseControl.map.vTarget
-            if lpsp.speedLimit is not None:
-              sp["speedLimitAssistVTarget"] = lpsp.speedLimit.assist.vTarget
-              slr = lpsp.speedLimit.resolver
-              if slr is not None:
-                self._speed_data["limit"] = {"speedLimit": slr.speedLimit, "speedLimitFinal": slr.speedLimitFinal, "speedLimitOffset": slr.speedLimitOffset, "distToSpeedLimit": slr.distToSpeedLimit, "valid": slr.speedLimitValid}
-            self._speed_data["planSP"] = sp
-        except Exception:
-          logger.warning("speed data (planSP/limit) error", exc_info=True)
-
-        try:
           mapsp = sm['liveMapDataSP'] if sm.seen['liveMapDataSP'] else None
-          if mapsp is not None:
-            self._speed_data["map"] = {"speedLimit": mapsp.speedLimit, "valid": mapsp.speedLimitValid, "speedLimitAhead": mapsp.speedLimitAhead, "aheadValid": mapsp.speedLimitAheadValid, "aheadDist": mapsp.speedLimitAheadDistance}
-        except Exception:
-          logger.warning("speed data (map) error", exc_info=True)
-
-        try:
           cssp = sm['carStateSP'] if sm.seen['carStateSP'] else None
-          if cssp is not None:
-            self._speed_data["carSpeedLimit"] = cssp.speedLimit
-        except Exception:
-          logger.warning("speed data (carStateSP) error", exc_info=True)
-
-        try:
           sdsps = sm['selfdriveStateSP'] if sm.seen['selfdriveStateSP'] else None
+
+          lead = None
+          if radar is not None:
+            ld = radar.leadOne
+            if ld is not None:
+              lead = {"vLead": ld.vLead, "vLeadK": ld.vLeadK, "vRel": ld.vRel, "dRel": ld.dRel}
+
+          plan_sp = None
+          if lpsp is not None:
+            plan_sp = {"vTarget": lpsp.vTarget}
+            if lpsp.smartCruiseControl is not None:
+              plan_sp["sccVisionVTarget"] = lpsp.smartCruiseControl.vision.vTarget
+              plan_sp["sccMapVTarget"] = lpsp.smartCruiseControl.map.vTarget
+            if lpsp.speedLimit is not None:
+              plan_sp["speedLimitAssistVTarget"] = lpsp.speedLimit.assist.vTarget
+
+          slr = lpsp.speedLimit.resolver if lpsp is not None and lpsp.speedLimit is not None else None
+
+          icbm_vtarget = None
           if sdsps is not None and sdsps.intelligentCruiseButtonManagement is not None:
-            self._speed_data["icbmVtarget"] = sdsps.intelligentCruiseButtonManagement.vTarget
+            icbm_vtarget = sdsps.intelligentCruiseButtonManagement.vTarget
+
+          self._speed_data = {
+            "ego": {
+              "speed": sds.vEgo if sds is not None else None,
+              "aEgo": sds.aEgo if sds is not None else None,
+              "standstill": sds.vEgo < 0.01 if sds is not None else None,
+            },
+            "cruise": {
+              "setSpeed": sds.vCruise if sds is not None else None,
+              "clusterSpeed": sds.vCruiseCluster if sds is not None else None,
+            },
+            "lead": lead,
+            "plan": {
+              "vTarget": lp.vTarget if lp is not None else None,
+              "vCruise": lp.vCruise if lp is not None else None,
+              "vMax": lp.vMax if lp is not None else None,
+              "vCurvature": lp.vCurvature if lp is not None else None,
+              "aTarget": lp.aTarget if lp is not None else None,
+            },
+            "planSP": plan_sp,
+            "limit": {
+              "speedLimit": slr.speedLimit if slr is not None else None,
+              "speedLimitFinal": slr.speedLimitFinal if slr is not None else None,
+              "speedLimitOffset": slr.speedLimitOffset if slr is not None else None,
+              "distToSpeedLimit": slr.distToSpeedLimit if slr is not None else None,
+              "valid": slr.speedLimitValid if slr is not None else None,
+            },
+            "map": {
+              "speedLimit": mapsp.speedLimit if mapsp is not None else None,
+              "valid": mapsp.speedLimitValid if mapsp is not None else None,
+              "speedLimitAhead": mapsp.speedLimitAhead if mapsp is not None else None,
+              "aheadValid": mapsp.speedLimitAheadValid if mapsp is not None else None,
+              "aheadDist": mapsp.speedLimitAheadDistance if mapsp is not None else None,
+            },
+            "carSpeedLimit": cssp.speedLimit if cssp is not None else None,
+            "icbmVtarget": icbm_vtarget,
+          }
         except Exception:
-          logger.warning("speed data (icbm) error", exc_info=True)
+          logger.warning("speed data error", exc_info=True)
     except Exception:
       logger.warning("diag loop error", exc_info=True)
 
@@ -1039,13 +1045,18 @@ class PitStopServer:
     return web.json_response({"available": available, "current_description": current_desc, "description": new_desc, "fork_url": fork_url})
 
   async def handle_system_reboot(self, request):
-    subprocess.Popen(["sudo", "reboot"])
-    logger.info("[SYSTEM] reboot requested")
+    Params().put_bool("DoReboot", True)
+    logger.info("[SYSTEM] clean reboot requested via PitStop")
     return web.json_response({"status": "rebooting"})
 
   async def handle_system_restart(self, request):
-    subprocess.Popen(["sudo", "systemctl", "restart", "comma"])
-    logger.info("[SYSTEM] restart requested")
+    Params().put_bool("OnroadCycleRequested", True)
+    logger.info("[SYSTEM] onroad cycle requested via PitStop")
+    return web.json_response({"status": "restarting"})
+
+  async def handle_pitstop_restart(self, request):
+    logger.info("[SYSTEM] PitStop restart requested")
+    threading.Thread(target=lambda: (time.sleep(0.5), os._exit(0))).start()
     return web.json_response({"status": "restarting"})
 
   # ---- CAN API (fused) ----
@@ -1935,6 +1946,7 @@ class PitStopServer:
     app.router.add_get("/api/update", self.handle_update_status)
     app.router.add_post("/api/system/reboot", self.handle_system_reboot)
     app.router.add_post("/api/system/restart", self.handle_system_restart)
+    app.router.add_post("/api/system/restart-pitstop", self.handle_pitstop_restart)
 
     # CAN API (fused)
     app.router.add_get("/api/v1/status", self.handle_can_status)
