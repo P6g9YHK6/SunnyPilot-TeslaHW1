@@ -1767,7 +1767,7 @@ class PitStopServer:
     thermal_blocking = False
     if ds:
       thermal_status = str(ds.thermalStatus).split('.')[-1].lower()
-      thermal_blocking = ds.thermalStatus in (log.DeviceState.ThermalStatus.danger, log.DeviceState.ThermalStatus.overheat)
+      thermal_blocking = ds.thermalStatus in (log.DeviceState.ThermalStatus.overheated, log.DeviceState.ThermalStatus.critical)
 
     free_space_pct = None
     space_blocking = False
@@ -1775,10 +1775,16 @@ class PitStopServer:
       free_space_pct = ds.freeSpacePercent
       space_blocking = free_space_pct < 5 if free_space_pct else False
 
-    terms_accepted = self.params.get_bool("TermsAccepted")
+    try:
+      terms_accepted = self.params.get_bool("TermsAccepted")
+    except Exception:
+      terms_accepted = True
     terms_blocking = not terms_accepted
 
-    offroad_mode = self.params.get_bool("OffroadMode")
+    try:
+      offroad_mode = self.params.get_bool("OffroadMode")
+    except Exception:
+      offroad_mode = False
     offroad_blocking = offroad_mode
 
     panda_blocking = pandas_connected == 0
@@ -2012,7 +2018,7 @@ class PitStopServer:
         "status": "on" if ignition_on else ("blocked" if startup_blocking else "off"),
         "ignition_on": ignition_on,
         "device_started": is_started,
-        "started_ts": started_ts,
+        "started_ts": ds.startedMonoTime / 1e9 if ds and ds.startedMonoTime else None,
         "time_online_s": time_online,
         "winner_branch": next((b["num"] for b in branches if b["winner"]), None),
         "source": ignition_source,
