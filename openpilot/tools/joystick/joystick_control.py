@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import sys
 import argparse
+import math
 import threading
 import time
 import numpy as np
@@ -121,7 +122,7 @@ class Joystick:
       deadzone = STEER_DEADZONE if event[0] == self.axes_order[1] else 0.10
       norm = norm if abs(norm) > deadzone else 0.
       steer_exp = 4 if event[0] == self.axes_order[1] else 3
-      self.axes_values[event[0]] = EXPO * norm ** steer_exp + (1 - EXPO) * norm
+      self.axes_values[event[0]] = EXPO * math.copysign(abs(norm) ** steer_exp, norm) + (1 - EXPO) * norm
     else:
       return False
     return True
