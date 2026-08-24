@@ -41,6 +41,9 @@ dependencies = [
   # joystickd
   "inputs",
 
+  # pitstop
+  "aiohttp",
+
   # sunnypilot
   "pyzmq",  # sunnypilot/system/statsd, sunnypilot/sunnylink/statsd
 
