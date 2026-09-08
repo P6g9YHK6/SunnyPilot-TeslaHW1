@@ -147,6 +147,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"Offroad_UploadsIgnored", {CLEAR_ON_MANAGER_START, JSON}},
     {"PairingEmail", {PERSISTENT, STRING}},
     {"PairingProvider", {PERSISTENT, STRING}},
+    {"ChestnutFlashStatus", {CLEAR_ON_MANAGER_START, STRING}},
+    {"ChestnutOverheated", {CLEAR_ON_MANAGER_START, BOOL}},
     {"Version", {PERSISTENT, STRING}},
 
     // --- sunnypilot params --- //

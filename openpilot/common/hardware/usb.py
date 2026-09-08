@@ -1,4 +1,6 @@
 import os
+from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
 CHESTNUT_FW_VERSION = "8516b768"
@@ -10,10 +12,105 @@ TYPEC_CC_ORIENTATION_PATH = Path("/sys/class/power_supply/usb/typec_cc_orientati
 UDC_PATH = Path("/sys/class/udc")
 PRIMARY_USB_CONTROLLER = "a600000.ssusb"
 
+CHESTNUT_POWERED_VOLTAGE = 5000  # mV
+CHESTNUT_PCIE_READY = 0x78       # ChestnutState.pcieLtssm "link up"
+CHESTNUT_SLOW_USB_MBPS = 5000    # USB 3.0 5 Gbps; below this the link negotiated down
+
 
 def is_chestnut_usb_id(vendor_id: int, product_id: int, include_bootloader: bool = False) -> bool:
   ids = CHESTNUT_USB_IDS + CHESTNUT_ROM_USB_IDS if include_bootloader else CHESTNUT_USB_IDS
   return (vendor_id, product_id) in ids
+
+
+def decode_pcie_ltssm(value: int) -> str:
+  """Label for ChestnutState.pcieLtssm. Only 0x78 (link up) and 0x00 (down) have known
+  meanings; other values stay generic since we have no ASM2464 LTSSM reference."""
+  if value == CHESTNUT_PCIE_READY:
+    return f"Link Up (0x{value:02x})"
+  if value == 0x00:
+    return f"Down / Not Linked (0x{value:02x})"
+  return f"Training / Unknown (0x{value:02x})"
+
+
+class ChestnutState(StrEnum):
+  ABSENT = "absent"
+  BOOTLOADER = "bootloader"
+  FIRMWARE_MISMATCH = "firmware_mismatch"
+  UNCOMPILED = "uncompiled"
+  NOT_READY_POWER = "not_ready_power"
+  NOT_READY_PCIE = "not_ready_pcie"
+  NOT_READY = "not_ready"          # no telemetry yet, or both power+pcie bad
+  DEGRADED_LINK = "degraded_link"  # ready, but USB link below CHESTNUT_SLOW_USB_MBPS
+  READY = "ready"
+  ACTIVE = "active"
+
+
+CHESTNUT_STATE_LABELS: dict[ChestnutState, str] = {
+  ChestnutState.ABSENT: "Not Detected",
+  ChestnutState.BOOTLOADER: "Bootloader / Recovery Mode",
+  ChestnutState.FIRMWARE_MISMATCH: "Firmware Mismatch",
+  ChestnutState.UNCOMPILED: "Model Not Compiled",
+  ChestnutState.NOT_READY_POWER: "Not Ready (Power)",
+  ChestnutState.NOT_READY_PCIE: "Not Ready (PCIe)",
+  ChestnutState.NOT_READY: "Not Ready",
+  ChestnutState.DEGRADED_LINK: "Degraded USB Link",
+  ChestnutState.READY: "Ready",
+  ChestnutState.ACTIVE: "Active",
+}
+
+
+@dataclass
+class ChestnutHardwareInfo:
+  state: ChestnutState
+  present: bool
+  firmware_ok: bool
+  pcie_link_up: bool | None
+  powered: bool | None
+  slow_usb: bool
+  pcie_label: str
+
+
+def get_chestnut_hardware_state(devices: list[dict], state, compiled: bool,
+                                 active: bool = False) -> ChestnutHardwareInfo:
+  """Chestnut's state, from not plugged in through driving the model. `devices` is
+  get_usb_state()'s output, `compiled` is chestnut_compiled(), and `state` is a chestnutState
+  reader or None if no message was received (duck-typed to avoid a cereal import here)."""
+  bootloader_only = any(is_chestnut_usb_id(d["vendorId"], d["productId"], include_bootloader=True)
+                        and not is_chestnut_usb_id(d["vendorId"], d["productId"]) for d in devices)
+  app_devices = [d for d in devices if is_chestnut_usb_id(d["vendorId"], d["productId"])]
+
+  if not app_devices and not bootloader_only:
+    return ChestnutHardwareInfo(ChestnutState.ABSENT, False, False, None, None, False, "—")
+  if bootloader_only and not app_devices:
+    return ChestnutHardwareInfo(ChestnutState.BOOTLOADER, True, False, None, None, False, "—")
+
+  device = next((d for d in app_devices if d["speedMbps"]), app_devices[0])
+  firmware_ok = len(app_devices) == 1 and device["product"] == CHESTNUT_USB_PRODUCT
+  slow_usb = len(app_devices) == 1 and device["speedMbps"] < CHESTNUT_SLOW_USB_MBPS
+
+  if not firmware_ok:
+    return ChestnutHardwareInfo(ChestnutState.FIRMWARE_MISMATCH, True, False, None, None, slow_usb, "—")
+  if not compiled:
+    return ChestnutHardwareInfo(ChestnutState.UNCOMPILED, True, True, None, None, slow_usb, "—")
+  if state is None:
+    return ChestnutHardwareInfo(ChestnutState.NOT_READY, True, True, None, None, slow_usb, "—")
+
+  pcie_link_up = int(state.pcieLtssm) == CHESTNUT_PCIE_READY
+  powered = state.supplyVoltage >= CHESTNUT_POWERED_VOLTAGE and not state.supplyFault
+  pcie_label = decode_pcie_ltssm(int(state.pcieLtssm))
+
+  if not powered and not pcie_link_up:
+    hw_state = ChestnutState.NOT_READY
+  elif not powered:
+    hw_state = ChestnutState.NOT_READY_POWER
+  elif not pcie_link_up:
+    hw_state = ChestnutState.NOT_READY_PCIE
+  elif slow_usb:
+    hw_state = ChestnutState.DEGRADED_LINK
+  else:
+    hw_state = ChestnutState.ACTIVE if active else ChestnutState.READY
+
+  return ChestnutHardwareInfo(hw_state, True, True, pcie_link_up, powered, slow_usb, pcie_label)
 
 
 def get_usb_topology() -> set[str]:
