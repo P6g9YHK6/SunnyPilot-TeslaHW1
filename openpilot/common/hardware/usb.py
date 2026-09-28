@@ -58,6 +58,9 @@ CHESTNUT_STATE_LABELS: dict[ChestnutState, str] = {
   ChestnutState.ACTIVE: "Active",
 }
 
+# States a chestnut model can be selected and run in. Shared by pitstop's GPU card and Models page.
+CHESTNUT_USABLE_STATES = (ChestnutState.READY, ChestnutState.ACTIVE, ChestnutState.DEGRADED_LINK)
+
 
 @dataclass
 class ChestnutHardwareInfo:
