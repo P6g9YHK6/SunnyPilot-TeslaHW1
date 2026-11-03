@@ -43,6 +43,11 @@ class UtilMixin:
       raise ValueError(f"Unknown param '{key}'") from e
 
     sv = str(str_value)
+    # an empty value means back to default, e.g. the Default option of TorqueControlTune
+    if sv == "" and self.params.get_type(key) in (ParamKeyType.FLOAT, ParamKeyType.INT, ParamKeyType.BOOL):
+      self.params.remove(key)
+      logger.debug(f"[PARAM] {key} -> removed")
+      return
     if isinstance(current, bool) or (current is None and sv in ("0", "1")):
       self.params.put_bool(key, sv in ("1", "true", "yes"))
       logger.debug(f"[PARAM] {key} -> bool({sv in ('1', 'true', 'yes')})")

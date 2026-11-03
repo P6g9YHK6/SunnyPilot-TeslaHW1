@@ -80,7 +80,9 @@ class SubscriberMixin:
           'text1': str(sd.alertText1), 'text2': str(sd.alertText2),
           'status': str(sd.alertStatus).split('.')[-1], 'type': str(sd.alertType),
         } if sm.seen['selfdriveState'] else None
-        self._is_engaged = bool(sd.enabled) if sm.seen['selfdriveState'] else False
+        # same as the device UI: MADS lateral-only counts as engaged
+        self._is_engaged = ((sm.seen['selfdriveState'] and bool(sd.enabled)) or
+                            (sm.seen['selfdriveStateSP'] and bool(sm['selfdriveStateSP'].mads.enabled)))
         processes = []
         if sm.seen['managerState']:
           for p in sm['managerState'].processes:

@@ -33,6 +33,8 @@ sections:
   - key: IntelligentCruiseButtonManagement
     widget: toggle
     title: Intelligent Cruise Button Management (ICBM) (Alpha)
+    description: When enabled, sunnypilot will attempt to manage the built-in cruise control buttons by emulating button presses
+      for limited longitudinal control.
     visibility:
     - type: capability
       field: icbm_available
@@ -68,6 +70,7 @@ sections:
   - key: CustomAccIncrementsEnabled
     widget: toggle
     title: Enable Custom ACC Speed Intervals
+    description: Enable custom Short & Long press increments for cruise speed increase/decrease.
     enablement:
     - $ref: '#/macros/offroad'
     - type: any
@@ -107,9 +110,13 @@ sections:
     - key: CustomAccLongPressIncrement
       widget: option
       title: Long Press Increment
-      min: 1
-      max: 10
-      step: 1
+      options:
+      - value: 1
+        label: '1'
+      - value: 5
+        label: '5'
+      - value: 10
+        label: '10'
       enablement:
       - type: param
         key: CustomAccIncrementsEnabled
@@ -126,6 +133,9 @@ sections:
     - key: SpeedLimitMode
       widget: multiple_button
       title: Speed Limit Assist Mode
+      description: 'Off: disables the Speed Limit functions. Information: displays the current road''s speed limit. Warning: warns
+        when exceeding the current road''s speed limit. Assist: adjusts the cruise speed based on the current road''s speed limit
+        when operating the +/- buttons; requires sunnypilot longitudinal control or ICBM.'
       options:
       - value: 0
         label: 'Off'
@@ -162,6 +172,9 @@ sections:
     - key: SpeedLimitPolicy
       widget: multiple_button
       title: Speed Limit Source
+      description: 'Car State Only: use speed limit data only from the car. Map Data Only: use only OpenStreetMaps. Car State Priority:
+        use the car if available, else OpenStreetMaps. Map Data Priority: use OpenStreetMaps if available, else the car. Combined:
+        use combined data from the car and OpenStreetMaps.'
       options:
       - value: 0
         label: Car State Only
@@ -176,6 +189,8 @@ sections:
     - key: SpeedLimitOffsetType
       widget: multiple_button
       title: Speed Limit Offset Type
+      description: 'Off: no offset. Fixed: adds a fixed offset (speed limit + offset). Percentage: adds a percent offset (speed limit
+        + offset % of speed limit).'
       options:
       - value: 0
         label: 'Off'
@@ -186,12 +201,14 @@ sections:
     - key: SpeedLimitValueOffset
       widget: option
       title: Speed Limit Offset Value
+      title_param_suffix:
+        param: SpeedLimitOffsetType
+        values:
+          '1': (km/h or mph, per your unit setting)
+          '2': (%)
       min: -30
       max: 30
       step: 1
-      unit:
-        metric: km/h
-        imperial: mph
       visibility:
       - type: param_compare
         key: SpeedLimitOffsetType

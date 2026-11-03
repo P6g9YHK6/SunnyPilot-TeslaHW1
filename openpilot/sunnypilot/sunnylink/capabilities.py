@@ -12,6 +12,7 @@ from opendbc.car.hyundai.values import CAR as HYUNDAI_CAR, UNSUPPORTED_LONGITUDI
 from opendbc.car.subaru.values import CAR as SUBARU_CAR, SubaruFlags
 from opendbc.car.toyota.values import CAR as TOYOTA_CAR, ToyotaFlags
 from opendbc.sunnypilot.car.interfaces import has_bsm
+from opendbc.car.tesla.values import LEGACY_CARS
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
@@ -39,6 +40,8 @@ CAPABILITY_FIELDS = (
   "is_sp_release",
   "is_development",
   "tesla_has_vehicle_bus",
+  "tesla_mads_stalk",
+  "tesla_coop_steering_available",
   "has_stop_and_go",
   "stock_longitudinal",
   "device_type",
@@ -63,6 +66,8 @@ CAPABILITY_LABELS: dict[str, str] = {
   "is_sp_release": "SP release branch",
   "is_development": "Development branch",
   "tesla_has_vehicle_bus": "Tesla vehicle bus",
+  "tesla_mads_stalk": "Tesla HW1 MADS stalk toggle",
+  "tesla_coop_steering_available": "Tesla cooperative steering",
   "has_stop_and_go": "Stop and Go",
   "stock_longitudinal": "stock longitudinal",
   "device_type": "Device type",
@@ -192,6 +197,8 @@ def generate_capabilities(params: Params | None = None) -> dict:
       # CP.lateralTuning.which() returns the tuning class (pid / torque / indi)
       # which is a separate concept and is not interchangeable.
       caps["steer_control_type"] = str(CP.steerControlType)
+      # the legacy (HW1/2/3 Model S/X) steering message ignores the coop steering control type
+      caps["tesla_coop_steering_available"] = CP.brand == "tesla" and CP.carFingerprint not in LEGACY_CARS
       caps["torque_allowed"] = CP.steerControlType != car.CarParams.SteerControlType.angle
       if not caps["brand"] and CP.brand:
         caps["brand"] = str(CP.brand)
@@ -211,6 +218,7 @@ def generate_capabilities(params: Params | None = None) -> dict:
       caps["icbm_available"] = bool(CP_SP.intelligentCruiseButtonManagementAvailable)
       caps["has_icbm"] = bool(CP_SP.intelligentCruiseButtonManagementAvailable) and params.get_bool("IntelligentCruiseButtonManagement")
       caps["tesla_has_vehicle_bus"] = bool(CP_SP.flags & TeslaFlagsSP.HAS_VEHICLE_BUS)
+      caps["tesla_mads_stalk"] = bool(CP_SP.flags & TeslaFlagsSP.MADS_STALK)
     except Exception:
       cloudlog.exception("capabilities: failed to deserialize CarParamsSPPersistent")
 

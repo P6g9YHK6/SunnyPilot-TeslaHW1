@@ -14,7 +14,8 @@ sections:
   - key: Mads
     widget: toggle
     title: Enable Modular Assistive Driving System (MADS)
-    description: Enable MADS. Disable toggle to revert back to stock sunnypilot engagement/disengagement.
+    description: Enable MADS. Disable toggle to revert back to stock sunnypilot engagement/disengagement. On Tesla HW1, push
+      the cruise stalk away while cruise is not engaged to toggle lateral control.
     enablement:
     - $ref: '#/macros/offroad'
   sub_panels:
@@ -33,6 +34,11 @@ sections:
       enablement:
       - $ref: '#/macros/offroad'
       - $ref: '#/macros/mads_full_platforms'
+      - type: not
+        condition:
+          type: capability
+          field: brand
+          equals: tesla
     - key: MadsUnifiedEngagementMode
       widget: toggle
       title: Unified Engagement Mode (UEM)
@@ -87,7 +93,7 @@ sections:
       min: 0
       max: 10
       step: 1
-      unit: second
+      unit: s
       enablement:
       - type: param
         key: BlinkerPauseLateralControl
@@ -183,9 +189,9 @@ sections:
         values:
           'true': (Real-Time & Offline)
           'false': (Offline Only)
-      min: 0.1
+      min: 0.01
       max: 5.0
-      step: 0.1
+      step: 0.01
       unit: m/s²
       enablement:
       - type: param
@@ -205,7 +211,7 @@ sections:
         values:
           'true': (Real-Time & Offline)
           'false': (Offline Only)
-      min: 0.0
+      min: 0.01
       max: 1.0
       step: 0.01
       enablement:

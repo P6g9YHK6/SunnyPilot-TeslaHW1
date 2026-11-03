@@ -26,13 +26,11 @@ sections:
   - key: LaneTurnValue
     widget: option
     title: Adjust Lane Turn Speed
-    description: Set the maximum speed for lane turn desires.
-    min: 0
+    description: Set the maximum speed for lane turn desires. Default is 19 mph. Stored in mph whatever your unit setting.
+    min: 5
     max: 20
     step: 1
-    unit:
-      metric: km/h
-      imperial: mph
+    unit: mph
     enablement:
     - type: param
       key: LaneTurnDesire

@@ -13,6 +13,7 @@ sections:
   - key: HyundaiLongitudinalTuning
     widget: multiple_button
     title: Custom Longitudinal Tuning
+    description: Selects the longitudinal tuning your vehicle uses.
     options:
     - value: 0
       label: 'Off'
@@ -34,6 +35,7 @@ sections:
   - key: SubaruStopAndGo
     widget: toggle
     title: Stop and Go (Beta)
+    description: Experimental feature to enable auto-resume during stop-and-go for certain supported Subaru platforms.
     enablement:
     - $ref: '#/macros/offroad'
     - type: capability
@@ -42,6 +44,8 @@ sections:
   - key: SubaruStopAndGoManualParkingBrake
     widget: toggle
     title: Stop and Go for Manual Parking Brake (Beta)
+    description: Experimental feature to enable stop and go for Subaru Global models with manual handbrake. Models with electric
+      parking brake should keep this disabled.
     enablement:
     - $ref: '#/macros/offroad'
     - type: capability
@@ -54,6 +58,12 @@ sections:
   - key: TeslaCoopSteering
     widget: toggle
     title: Cooperative Steering (Beta)
+    description: 'Allows the driver to provide limited steering input while sunnypilot is engaged. Only works above 23 km/h (14
+      mph). Warning: may experience steering oscillations below 48 km/h (30 mph) during turns; disable this if you experience them.'
+    visibility:
+    - type: capability
+      field: tesla_coop_steering_available
+      equals: true
     enablement:
     - $ref: '#/macros/offroad'
   - key: TeslaMadsScreenButton

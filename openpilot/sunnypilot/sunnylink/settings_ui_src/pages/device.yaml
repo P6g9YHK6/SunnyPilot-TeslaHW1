@@ -14,6 +14,9 @@ sections:
   - key: OffroadMode
     widget: toggle
     title: Force Offroad Mode
+    description: Keeps the device offroad even with the car on, so sunnypilot can't engage. Disengage first to change this.
+    enablement:
+    - $ref: '#/macros/not_engaged'
   - key: DeviceBootMode
     widget: option
     title: Wake Up Behavior
@@ -21,15 +24,17 @@ sections:
       to engage. Offroad: Device will be in Always Offroad mode after boot/wake-up.'
     options:
     - value: 0
-      label: Standard
+      label: Default
     - value: 1
-      label: Always Offroad
+      label: Offroad
   - key: QuietMode
     widget: toggle
     title: Quiet Mode
+    description: Silences non-critical alert sounds.
   - key: OnroadUploads
     widget: toggle
     title: Onroad Uploads
+    description: Allow uploading driving data while onroad instead of only when offroad.
   - key: MaxTimeOffroad
     widget: option
     title: Max Time Offroad
@@ -59,6 +64,45 @@ sections:
       label: 24h
     - value: 1800
       label: 30h (Default)
+- id: cellular
+  title: Cellular
+  description: Mobile data behavior
+  items:
+  - key: GsmRoaming
+    widget: toggle
+    title: Enable Roaming
+    description: Allow mobile data while roaming. Your carrier may charge for this.
+  - key: GsmMetered
+    widget: toggle
+    title: Cellular Metered
+    description: Treat mobile data as metered, which limits large uploads over cellular.
+  - key: GsmApn
+    widget: info
+    title: APN
+    description: Custom cellular APN. Set this on the device.
+- id: services
+  title: Services
+  description: Local and cloud services
+  items:
+  - key: PitStopEnabled
+    widget: toggle
+    blocked: true
+    title: PitStop Service
+    description: This web UI. Only changeable on the device, so it can't be turned off from here by accident.
+  - key: SunnylinkEnabled
+    widget: toggle
+    blocked: true
+    title: Enable sunnylink
+    description: Master switch for all sunnylink requests. Only changeable on the device, since enabling it may need the consent
+      screen.
+  - key: EnableSunnylinkUploader
+    widget: toggle
+    title: sunnylink Uploader
+    description: Upload driving data to sunnylink when on an unmetered connection. Requires sunnylink to be enabled.
+    enablement:
+    - type: param
+      key: SunnylinkEnabled
+      equals: true
 - id: language
   title: Language
   items:

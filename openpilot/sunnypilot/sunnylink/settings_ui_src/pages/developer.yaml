@@ -59,6 +59,7 @@ sections:
   - key: ShowDebugInfo
     widget: toggle
     title: UI Debug Mode
+    description: Shows touches, FPS and mouse coordinates on the device. Takes effect the next time the UI starts.
 - id: test_maneuvers
   title: Test Maneuvers
   description: 'DANGER: enabling these maneuvers replaces normal driving behavior with deterministic test sequences. Each
@@ -85,19 +86,20 @@ sections:
   items:
   - key: LateralManeuverMode
     widget: toggle
+    blocked: true
     title: '[TEST] Lateral Maneuver Mode'
-    description: Replaces normal lateral control with a deterministic test sequence. NOT for road use.
+    description: Replaces normal lateral control with a deterministic test sequence. NOT for road use. Only changeable on the
+      device, which also turns off the other test modes.
     enablement:
-    - $ref: '#/macros/not_engaged'
-    - type: capability
-      field: torque_allowed
-      equals: true
+    - $ref: '#/macros/offroad'
   - key: LongitudinalManeuverMode
     widget: toggle
+    blocked: true
     title: '[TEST] Longitudinal Maneuver Mode'
-    description: Replaces normal longitudinal control with a deterministic test sequence. NOT for road use.
+    description: Replaces normal longitudinal control with a deterministic test sequence. NOT for road use. Only changeable on
+      the device, which also turns off the other test modes.
     enablement:
-    - $ref: '#/macros/not_engaged'
+    - $ref: '#/macros/offroad'
     - $ref: '#/macros/longitudinal'
 - id: advanced_services
   title: Advanced Settings
@@ -125,7 +127,10 @@ sections:
     - $ref: '#/macros/advanced_only'
   - key: QuickBootToggle
     widget: toggle
+    blocked: true
     title: Quickboot Mode
+    description: Creates a prebuilt file to allow accelerated boot times. Requires updates to be disabled. Only changeable on
+      the device, since it also creates or removes that file.
     visibility:
     - type: not
       condition:

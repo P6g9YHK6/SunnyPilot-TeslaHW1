@@ -67,6 +67,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Diagnos
     self._speed_data = {}
     self._cockpit_data = {}
     self._is_engaged = False
+    self._setting_gates = None
     self._static_version = self._hash_static()
     if not os.path.isdir(PITSTOP_DATA_DIR):
       raise SystemExit(f"ERROR: {PITSTOP_DATA_DIR} does not exist")

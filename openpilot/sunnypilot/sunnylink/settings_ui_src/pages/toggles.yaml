@@ -18,7 +18,7 @@ sections:
     description: Use the sunnypilot system for adaptive cruise control and lane keep driver assistance. Your attention is
       required at all times to use this feature.
     enablement:
-    - $ref: '#/macros/offroad'
+    - $ref: '#/macros/not_engaged'
   - key: IsLdwEnabled
     widget: toggle
     title: Enable Lane Departure Warnings
@@ -41,9 +41,16 @@ sections:
     needs_onroad_cycle: true
     title: Record and Upload Driver Camera
     description: Upload data from the driver facing camera and help improve the driver monitoring algorithm.
+    enablement:
+    - $ref: '#/macros/not_engaged'
+    - type: param
+      key: RecordFrontLock
+      equals: false
   - key: RecordAudio
     widget: toggle
     needs_onroad_cycle: true
     title: Record and Upload Microphone Audio
     description: Record and store microphone audio while driving. The audio will be included in the dashcam video in comma
       connect.
+    enablement:
+    - $ref: '#/macros/not_engaged'
