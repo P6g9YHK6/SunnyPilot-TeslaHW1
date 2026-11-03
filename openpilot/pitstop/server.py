@@ -68,6 +68,9 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Diagnos
     self._cockpit_data = {}
     self._is_engaged = False
     self._setting_gates = None
+    self._panda_states = []
+    self._mads_state = None
+    self._boot_slot = None
     self._static_version = self._hash_static()
     if not os.path.isdir(PITSTOP_DATA_DIR):
       raise SystemExit(f"ERROR: {PITSTOP_DATA_DIR} does not exist")
@@ -97,6 +100,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Diagnos
     app.router.add_get("/api/telemetry", self.handle_telemetry)
     app.router.add_get("/api/gpu", self.handle_gpu)
     app.router.add_get("/api/diag", self.handle_diag)
+    app.router.add_get("/api/health", self.handle_health)
 
     # Telemetry / GPS / Storage
     app.router.add_get("/api/gps", self.handle_gps)

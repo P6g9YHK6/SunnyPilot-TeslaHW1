@@ -51,7 +51,7 @@ class SubscriberMixin:
         'modelV2', 'cameraOdometry', 'driverMonitoringState',
         'lateralTorqueParameters', 'radarState', 'lateralDelay',
         'selfdriveState', 'managerState', 'controlsState',
-        'longitudinalPlanSP', 'liveMapDataSP', 'carStateSP', 'selfdriveStateSP',
+        'longitudinalPlanSP', 'liveMapDataSP', 'carStateSP', 'selfdriveStateSP', 'pandaStates',
       ])
       last_update = 0.0
       while self._running:
@@ -88,12 +88,32 @@ class SubscriberMixin:
           for p in sm['managerState'].processes:
             processes.append({
               'name': str(p.name), 'running': bool(p.running), 'should_run': bool(p.shouldBeRunning),
+              'exit_code': int(p.exitCode),
             })
         self._diag = {
           'services': services,
           'services_ok': all(s['valid'] and s['alive'] and s['freq_ok'] for s in services),
           'alert': alert, 'processes': processes,
         }
+        if sm.seen['pandaStates']:
+          self._panda_states = [{
+            'type': str(ps.pandaType).split('.')[-1], 'safety_model': str(ps.safetyModel).split('.')[-1],
+            'safety_param': int(ps.safetyParam), 'alternative_experience': int(ps.alternativeExperience),
+            'controls_allowed': bool(ps.controlsAllowed), 'controls_allowed_lateral': bool(ps.controlsAllowedLateral),
+            'controls_allowed_longitudinal': bool(ps.controlsAllowedLongitudinal),
+            'ignition_line': bool(ps.ignitionLine), 'ignition_can': bool(ps.ignitionCan),
+            'harness': str(ps.harnessStatus).split('.')[-1], 'heartbeat_lost': bool(ps.heartbeatLost),
+            'voltage_v': round(ps.voltage / 1000., 2), 'current_a': round(ps.current / 1000., 2), 'uptime_s': int(ps.uptime),
+            'safety_tx_blocked': int(ps.safetyTxBlocked), 'safety_rx_invalid': int(ps.safetyRxInvalid),
+            'safety_rx_checks_invalid': bool(ps.safetyRxChecksInvalid), 'faults': [str(f) for f in ps.faults],
+            'fan_power': int(ps.fanPower),
+          } for ps in sm['pandaStates']]
+        if sm.seen['selfdriveStateSP']:
+          mads = sm['selfdriveStateSP'].mads
+          self._mads_state = {
+            'state': str(mads.state).split('.')[-1], 'enabled': bool(mads.enabled),
+            'active': bool(mads.active), 'available': bool(mads.available),
+          }
         if sm.updated['extrinsicsCalibration']:
           lc = sm['extrinsicsCalibration']
           self._calibration = {

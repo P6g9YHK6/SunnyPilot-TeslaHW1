@@ -489,6 +489,59 @@ function renderDiagCard(d) {
   updateLogsErrorBadge();
 }
 
+/* ── System Health card ── */
+function renderHealthCard(h) {
+  const body = document.getElementById('card-health').querySelector('.card-body');
+  const badge = document.getElementById('health-summary-badge');
+  if (!h) { body.textContent = 'No data'; return; }
+
+  badge.className = h.problems.length ? 'diag-badge diag-fail' : 'diag-badge diag-ok';
+  badge.textContent = h.problems.length ? `${h.problems.length} ISSUE${h.problems.length === 1 ? '' : 'S'}` : 'OK';
+
+  const row = (label, value) => `<div class="row"><span class="label">${label}</span><span class="value">${value ?? '—'}</span></div>`;
+  const yn = v => (v === undefined || v === null) ? '—' : (v ? 'Yes' : 'No');
+  const section = title => `<div class="section-title" style="margin-top:0.6rem">${title}</div>`;
+
+  const problemsHtml = h.problems.map(p =>
+    `<div class="diag-alert ${p.severity === 'critical' ? 'diag-alert-crit' : 'diag-alert-warn'}">${escHtml(p.text)}</div>`).join('');
+
+  const s = h.system;
+  const agnos = s.agnos_current === s.agnos_expected ? escHtml(s.agnos_current || '—') : `${escHtml(s.agnos_current || '—')} (needs ${escHtml(s.agnos_expected || '?')})`;
+  const exited = s.exited_processes.map(p => `${escHtml(p.name)} (${p.exit_code})`).join(', ');
+  let html = problemsHtml + section('System')
+    + row('AGNOS', agnos) + row('Boot slot', escHtml(s.boot_slot || '—'))
+    + row('Checkout', `${escHtml(s.checkout)}${s.checkout_is_symlink ? ' (symlinked)' : ''}`)
+    + row('Quickboot', yn(s.prebuilt)) + row('Updates disabled', yn(s.disable_updates))
+    + row('Last manager exit', escHtml(s.last_manager_exit || '—')) + row('Last power drop', escHtml(s.last_power_drop || '—'))
+    + row('Exited with errors', exited || 'None');
+
+  h.pandas.forEach((p, i) => {
+    html += section(h.pandas.length > 1 ? `Panda ${i + 1}` : 'Panda')
+      + row('Type', escHtml(p.type)) + row('Safety mode', `${escHtml(p.safety_model)} (param ${p.safety_param})`)
+      + row('Alternative experience', escHtml(p.alternative_experience_flags.join(', ') || 'None'))
+      + row('Controls allowed', yn(p.controls_allowed))
+      + row('Lateral allowed', yn(p.controls_allowed_lateral)) + row('Longitudinal allowed', yn(p.controls_allowed_longitudinal))
+      + row('Ignition', `line ${yn(p.ignition_line)}, CAN ${yn(p.ignition_can)}`) + row('Harness', escHtml(p.harness))
+      + row('Power', `${p.voltage_v} V, ${p.current_a} A`) + row('Fan power', `${p.fan_power}%`) + row('Uptime', fmtDuration(p.uptime_s))
+      + row('Safety blocked TX', p.safety_tx_blocked) + row('Safety invalid RX', p.safety_rx_invalid)
+      + row('Faults', escHtml(p.faults.join(', ') || 'None'));
+  });
+
+  const m = h.mads;
+  const steering = ['Remain active', 'Pause', 'Disengage'][m.steering_mode] ?? m.steering_mode;
+  html += section('MADS')
+    + row('Setting', m.setting_on ? 'On' : 'Off') + row('State', escHtml(m.state || '—'))
+    + row('Enabled / active', `${yn(m.enabled)} / ${yn(m.active)}`) + row('Stalk toggle', yn(m.stalk_toggle))
+    + row('Unified engagement', yn(m.unified_engagement)) + row('On brake', escHtml(String(steering)));
+
+  const c = h.car;
+  html += section('Car')
+    + row('Fingerprint', escHtml(c.fingerprint || '—')) + row('Openpilot longitudinal', yn(c.op_long))
+    + row('Alpha Longitudinal setting', yn(c.alpha_setting)) + row('PCM cruise', yn(c.pcm_cruise));
+
+  body.innerHTML = html;
+}
+
 /* ── Processes card ── */
 function renderProcessesCard(d) {
   const el = document.getElementById('card-processes').querySelector('.card-body');
@@ -991,6 +1044,7 @@ async function loadDashboard() {
     renderGpuCard(gpu);
     renderDiagCard(diag);
     renderProcessesCard(diag);
+    api('/api/health', { silent: true }).then(renderHealthCard).catch(() => renderHealthCard(null));
     renderGpsCard(gps);
     renderCalibrationCard(calibration);
     renderNetworkCard(network);

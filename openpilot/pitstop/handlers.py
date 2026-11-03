@@ -18,8 +18,11 @@ from openpilot.selfdrive.modeld.helpers import chestnut_compiled
 from openpilot.system.hardware.chestnut.status import GPU_TEMP_LIMIT, MEMORY_TEMP_LIMIT, TEMP_HYSTERESIS
 from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities
 from openpilot.sunnypilot.sunnylink.tools.generate_settings_schema import generate_schema
+from . import health
 from .setting_gates import QUICKBOOT_KEY, collect_setting_gates, debug_modes_to_clear, write_block_reason
 from openpilot.pitstop.schema import generate_openapi_schema
+from openpilot.cereal import custom, messaging
+from opendbc.car.structs import car
 
 from .constants import STATIC_DIR, PITSTOP_DATA_DIR, BACKUP_DIR_NAME, EXTERNAL_PORT, PREBUILT_PATH
 
@@ -55,6 +58,91 @@ class HandlerMixin:
     if self._diag is None:
       return web.json_response({"error": "no diag data"}, status=503)
     return web.json_response(self._diag)
+
+  def _car_params_summary(self) -> dict:
+    summary = {"fingerprint": None, "op_long": None, "pcm_cruise": None, "alpha_available": False, "flags_sp": 0, "safety_param_sp": 0}
+    try:
+      raw = self.params.get("CarParamsPersistent")
+      if raw is not None:
+        CP = messaging.log_from_bytes(raw, car.CarParams)
+        summary.update(fingerprint=str(CP.carFingerprint), op_long=bool(CP.openpilotLongitudinalControl), pcm_cruise=bool(CP.pcmCruise),
+                       alpha_available=bool(CP.alphaLongitudinalAvailable))
+      raw_sp = self.params.get("CarParamsSPPersistent")
+      if raw_sp is not None:
+        CP_SP = messaging.log_from_bytes(raw_sp, custom.CarParamsSP)
+        summary.update(flags_sp=int(CP_SP.flags), safety_param_sp=int(CP_SP.safetyParam))
+    except Exception:
+      logger.exception("failed to read car params")
+    return summary
+
+  async def handle_health(self, request):
+    root = health.repo_root()
+    p = self.params
+    def text(key):
+      try:
+        value = p.get(key)
+      except UnknownKeyName:
+        return None
+      return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value
+
+    try:
+      with open("/VERSION") as f:
+        agnos_current = f.read().strip()
+    except OSError:
+      agnos_current = None
+    agnos_expected = health.expected_agnos_version(root)
+    if self._boot_slot is None:
+      try:
+        self._boot_slot = subprocess.run(["abctl", "--boot_slot"], capture_output=True, text=True, timeout=2).stdout.strip()
+      except (OSError, subprocess.SubprocessError):
+        self._boot_slot = ""
+
+    missing_required = health.bad_files(root, health.REQUIRED_REAL_FILES)
+    missing_small = health.bad_files(root, health.SMALL_MODEL_FILES)
+    missing_big = health.bad_files(root, health.BIG_MODEL_FILES)
+
+    usb_state = get_usb_state()
+    chestnut_seen = any(is_chestnut_usb_id(d["vendorId"], d["productId"], include_bootloader=True) for d in usb_state)
+    try:
+      firmware = json.loads(p.get("ChestnutFlashStatus") or "null")
+    except (ValueError, TypeError):
+      firmware = None
+
+    car_params = self._car_params_summary()
+    caps = generate_capabilities(p)
+    mads_param = p.get_bool("Mads")
+    alpha_param = p.get_bool("AlphaLongitudinalEnabled")
+    processes = (self._diag or {}).get("processes", [])
+    started = not p.get_bool("IsOffroad")
+    pandas = [{**ps, "alternative_experience_flags": health.decode_alternative_experience(ps["alternative_experience"])} for ps in self._panda_states]
+
+    problems = health.find_problems(
+      agnos_current=agnos_current, agnos_expected=agnos_expected, missing_required=missing_required, missing_small=missing_small,
+      missing_big=missing_big, chestnut_present=chestnut_seen, started=started, pandas=pandas, processes=processes,
+      mads_param=mads_param, mads_full_expected=bool(car_params["fingerprint"] and "HW1" in car_params["fingerprint"]),
+      mads_limited=not caps.get("tesla_mads_stalk"), alpha_param=alpha_param if car_params["alpha_available"] else None,
+      op_long=car_params["op_long"], alpha_available=car_params["alpha_available"], firmware=firmware,
+      last_update_exception=text("LastUpdateException"), update_failed_count=int(p.get("UpdateFailedCount") or 0),
+    )
+
+    checkout = "/data/openpilot"
+    return web.json_response({
+      "problems": problems,
+      "system": {
+        "agnos_current": agnos_current, "agnos_expected": agnos_expected, "boot_slot": self._boot_slot,
+        "checkout": root, "checkout_is_symlink": os.path.islink(checkout),
+        "prebuilt": os.path.exists(PREBUILT_PATH), "disable_updates": p.get_bool("DisableUpdates"),
+        "started": started, "last_manager_exit": text("LastManagerExitReason"), "last_power_drop": text("LastPowerDropDetected"),
+        "exited_processes": [{"name": x["name"], "exit_code": x["exit_code"]} for x in processes if x.get("exit_code")],
+      },
+      "pandas": pandas,
+      "mads": {
+        **(self._mads_state or {}), "setting_on": mads_param, "steering_mode": p.get("MadsSteeringMode", return_default=True),
+        "unified_engagement": p.get_bool("MadsUnifiedEngagementMode"), "stalk_toggle": bool(caps.get("tesla_mads_stalk")),
+      },
+      "car": {**car_params, "alpha_setting": alpha_param},
+      "files": {"required": missing_required, "small_model": missing_small, "big_model": missing_big},
+    })
 
   async def handle_gps(self, request):
     g = self._gps_location
