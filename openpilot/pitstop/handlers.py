@@ -959,6 +959,11 @@ class HandlerMixin:
     threading.Thread(target=lambda: (time.sleep(0.5), os._exit(0))).start()
     return web.json_response({"status": "restarting"})
 
+  def _check_can_send_allowed(self) -> None:
+    # sendcan has one publisher, and onroad that's card: a second one crashes it
+    if not self.params.get_bool("IsOffroad"):
+      raise web.HTTPConflict(text="CAN can only be sent while offroad, it would crash card")
+
   async def handle_can_status(self, request):
     try:
       dbc_names = self._can_handler.dbc_names
@@ -975,6 +980,7 @@ class HandlerMixin:
     return web.json_response(self._can_handler.get_signals())
 
   async def handle_can_signal_send(self, request):
+    self._check_can_send_allowed()
     msg_name = request.match_info.get("name")
     try:
       body = await request.json()
@@ -988,6 +994,7 @@ class HandlerMixin:
     return web.json_response(result)
 
   async def handle_can_batch_send(self, request):
+    self._check_can_send_allowed()
     try:
       body = await request.json()
     except Exception:
@@ -1004,6 +1011,7 @@ class HandlerMixin:
     return web.json_response(results)
 
   async def handle_can_raw_send(self, request):
+    self._check_can_send_allowed()
     try:
       body = await request.json()
     except Exception:

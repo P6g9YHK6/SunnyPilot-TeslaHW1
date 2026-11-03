@@ -10,7 +10,8 @@ from opendbc.car.values import PLATFORMS
 class CanApiHandler:
   def __init__(self):
     self.params = Params()
-    self.pm = messaging.PubMaster(['sendcan'])
+    # created on first send: holding a sendcan publisher makes card crash with MultiplePublishersError
+    self.pm = None
     self._packer = None
     self._dbc = None
     self._dbc_names = None
@@ -53,6 +54,8 @@ class CanApiHandler:
     return self._packer
 
   def send_raw(self, address: int, data: bytes, bus: int) -> bool:
+    if self.pm is None:
+      self.pm = messaging.PubMaster(['sendcan'])
     self.pm.send('sendcan', can_list_to_can_capnp([CanData(address, data, bus)], msgtype='sendcan'))
     return True
 
