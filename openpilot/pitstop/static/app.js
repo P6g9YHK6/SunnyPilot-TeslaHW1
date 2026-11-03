@@ -1015,6 +1015,29 @@ let settingsTitles = {};
 let settingsOptionLabels = {};
 const OFFROAD_REASON = 'Requires offroad mode';
 
+/* Settings that warn on hover and ask for confirmation before turning on */
+const SETTING_WARNINGS = {
+  LateralManeuverMode: "Replaces normal steering with a scripted test sequence once engaged, and it won't steer to follow the road. Only use it in a closed area with nothing nearby, and turn it off afterwards.",
+  LongitudinalManeuverMode: "Replaces normal gas and brake control with a scripted test sequence once engaged, and it won't react to traffic. Only use it in a closed area with nothing nearby, and turn it off afterwards.",
+  QuickBootToggle: "Skips the compile step at boot. After an update or any code change the device can run stale binaries, or fail to start, until this is turned off. Only use it on a checkout that's already built.",
+};
+/* Only one may be on at a time. The server enforces this too. */
+const EXCLUSIVE_DEBUG_MODES = ['JoystickDebugMode', 'LongitudinalManeuverMode', 'LateralManeuverMode'];
+
+function queueToggle(key, label, needsCycle) {
+  queueChange(key, '1', label, needsCycle);
+  if (!EXCLUSIVE_DEBUG_MODES.includes(key)) return;
+  EXCLUSIVE_DEBUG_MODES.filter(mode => mode !== key && String(settingsParamCache[mode]) === '1').forEach(mode => {
+    queueChange(mode, '0', settingsTitles[mode] || mode, false);
+  });
+}
+
+let pendingConfirm = null;
+function confirmRiskyToggle() {
+  if (pendingConfirm) queueToggle(pendingConfirm.key, pendingConfirm.label, pendingConfirm.needsCycle);
+  pendingConfirm = null;
+}
+
 /* ---- Pending changes queue ---- */
 let pendingChanges = {};
 // shape: { [key]: { oldValue, newValue, label, needsCycle } }
@@ -1473,6 +1496,8 @@ function renderSettingItem(item, caps, paramCache, status, depth, forceDisabled 
   const isBlocked    = !!item.blocked;
   const blockedBadge = isBlocked ? '<span class="badge-blocked" title="This setting can only be changed on the device itself">Device only</span>' : '';
   const needsAttest  = !!item.requires_attestation;
+  const warning      = SETTING_WARNINGS[key];
+  const warningBadge = warning ? `<span class="badge-warning" title="${escHtml(warning)}">&#9888; Warning</span>` : '';
   const vis = evaluateRules(item.visibility, caps, paramCache, status);
   const enabled = !isBlocked && !forceDisabled && evaluateRules(item.enablement, caps, paramCache, status);
   const parentChecked = paramCache[key];
@@ -1574,7 +1599,7 @@ function renderSettingItem(item, caps, paramCache, status, depth, forceDisabled 
   const favBtn = key ? `<button class="fav-btn ${isFav ? 'active' : ''}" onclick="toggleSettingsFav('${key}', this)" title="Favorite">${isFav ? '★' : '☆'}</button>` : '';
 
   let html = `<div class="section-item ${extraClasses}"${indentStyle}${rowTitle}>`;
-  html += `<div class="item-info"><div class="item-title">${title}${favBtn}${detailBtn}${needsCycle}${offroadOnly}${blockedBadge}${reasonBadge}</div>${descHtml}</div>`;
+  html += `<div class="item-info"><div class="item-title">${title}${favBtn}${detailBtn}${warningBadge}${needsCycle}${offroadOnly}${blockedBadge}${reasonBadge}</div>${descHtml}</div>`;
   html += `<div class="item-control">${controlHtml}</div>`;
   html += `</div>`;
 
@@ -1848,7 +1873,17 @@ function renderSettingsUI() {
       const labelEl = e.target.closest('.section-item')?.querySelector('.item-title');
       const label = labelEl ? labelEl.textContent.trim() : key;
       const needsCycle = e.target.closest('.section-item')?.querySelector('.badge-restart') !== null;
-      queueChange(key, val, label, needsCycle);
+      if (val === '1' && SETTING_WARNINGS[key]) {
+        e.target.checked = false;
+        pendingConfirm = { key, label, needsCycle };
+        showModal(`&#9888; ${escHtml(settingsTitles[key] || key)}`, `<p>${escHtml(SETTING_WARNINGS[key])}</p>`, [
+          { label: 'Cancel', action: '' },
+          { label: 'Turn on', action: 'confirmRiskyToggle()', cls: 'btn-danger' },
+        ]);
+        return;
+      }
+      if (val === '1') queueToggle(key, label, needsCycle);
+      else queueChange(key, val, label, needsCycle);
     });
   });
 

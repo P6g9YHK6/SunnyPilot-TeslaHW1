@@ -6,6 +6,7 @@ import os
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 from aiohttp import web
 
@@ -17,10 +18,10 @@ from openpilot.selfdrive.modeld.helpers import chestnut_compiled
 from openpilot.system.hardware.chestnut.status import GPU_TEMP_LIMIT, MEMORY_TEMP_LIMIT, TEMP_HYSTERESIS
 from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities
 from openpilot.sunnypilot.sunnylink.tools.generate_settings_schema import generate_schema
-from .setting_gates import collect_setting_gates, write_block_reason
+from .setting_gates import QUICKBOOT_KEY, collect_setting_gates, debug_modes_to_clear, write_block_reason
 from openpilot.pitstop.schema import generate_openapi_schema
 
-from .constants import STATIC_DIR, PITSTOP_DATA_DIR, BACKUP_DIR_NAME, EXTERNAL_PORT
+from .constants import STATIC_DIR, PITSTOP_DATA_DIR, BACKUP_DIR_NAME, EXTERNAL_PORT, PREBUILT_PATH
 
 logger = logging.getLogger("pitstop")
 
@@ -499,8 +500,22 @@ class HandlerMixin:
       logger.exception("failed to list params")
       return web.json_response({"error": f"failed to list params: {e}"}, status=500)
 
+  def _apply_setting_side_effects(self, key: str, enabled: bool) -> None:
+    """What the device UI does beyond writing the param. Quickboot's real state is the prebuilt file."""
+    if key == QUICKBOOT_KEY:
+      if enabled and not self.params.get_bool("DisableUpdates"):
+        raise web.HTTPConflict(text=f"{key}: requires updates to be disabled")
+      if enabled:
+        Path(PREBUILT_PATH).touch(exist_ok=True)
+      else:
+        Path(PREBUILT_PATH).unlink(missing_ok=True)
+    for mode in debug_modes_to_clear(key, enabled):
+      self.params.put_bool(mode, False)
+
   async def handle_param_get(self, request):
     key = request.match_info.get("key")
+    if key == QUICKBOOT_KEY:
+      return web.json_response({"key": key, "value": "1" if os.path.exists(PREBUILT_PATH) else "0"})
     try:
       raw = self.params.get(key)
     except Exception:
@@ -527,6 +542,7 @@ class HandlerMixin:
     value = body.get("value")
     if value is None:
       raise web.HTTPBadRequest(text="Missing 'value'")
+    self._apply_setting_side_effects(key, str(value) in ("1", "true", "True"))
     try:
       self._smart_put(key, str(value))
     except (ValueError, TypeError) as e:
@@ -544,6 +560,7 @@ class HandlerMixin:
     value = body.get("value")
     if not isinstance(value, bool):
       raise web.HTTPBadRequest(text="'value' must be boolean")
+    self._apply_setting_side_effects(key, value)
     try:
       self.params.put_bool(key, value)
     except Exception as e:
