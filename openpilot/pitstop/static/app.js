@@ -471,7 +471,7 @@ function renderDiagCard(d) {
   }
 
   const svcRows = d.services.map(s => {
-    const rowCls = !s.alive ? 'diag-row-dead' : (!s.valid || !s.freq_ok) ? 'diag-row-warn' : '';
+    const rowCls = !s.alive ? 'diag-row-dead' : !s.valid ? 'diag-row-warn' : '';
     const readers = s.readers != null
       ? `<span class="diag-readers${s.readers >= 14 ? ' diag-readers-hi' : ''}">${s.readers}/15</span>` : '';
     return `<div class="diag-row ${rowCls}">
@@ -479,7 +479,6 @@ function renderDiagCard(d) {
       <span class="diag-dots">
         <span class="diag-dot ${s.valid?'dot-ok':'dot-fail'}" title="valid">V</span>
         <span class="diag-dot ${s.alive?'dot-ok':'dot-fail'}" title="alive">A</span>
-        <span class="diag-dot ${s.freq_ok?'dot-ok':'dot-fail'}" title="freq">F</span>
       </span>
       ${readers}
     </div>`;
@@ -977,7 +976,6 @@ async function loadCockpit() {
           '<span>Enabled</span><span style="text-align:right">' + enBadge + '</span>',
           '<span>Active</span><span style="text-align:right">' + _cyesno(sds.active) + '</span>',
           '<span>State</span><span style="text-align:right">' + _cval(sds.state) + '</span>',
-          '<span>Experimental</span><span style="text-align:right">' + _cyesno(sds.experimentalMode) + '</span>',
           '<hr style="margin:4px 0;border-color:var(--border);grid-column:1/-1">',
           '<span>Calibration</span><span style="text-align:right">' + calBadge + '</span>',
           '<span>Cal %</span><span style="text-align:right">' + (cal.percent != null ? cal.percent.toFixed(0) + '%' : '—') + '</span>',
