@@ -125,7 +125,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
                       "pcie_link_up": {"type": "boolean", "nullable": True},
                       "pcie_link_label": {"type": "string"},
                       "loading": {"type": "boolean", "description": "ChestnutLoading param - a fresher/more specific signal than hardware_state for mid-boot"},
-                      "model_error": {"type": "boolean", "description": "ChestnutModelError param - the big model failed to load even though hardware was ready"},
+                      "model_error": {"type": "boolean", "description": "true when the big model failed to load (ChestnutActive is false)"},
                       "valid": {"type": "boolean", "nullable": True, "description": "Event.valid on the last chestnutState sample; null if no sample has ever arrived"},
                       "temp_c": {"type": "number"},
                       "memory_temp_c": {"type": "number"},

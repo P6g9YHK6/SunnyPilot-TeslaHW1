@@ -473,7 +473,7 @@ class HandlerMixin:
       chestnut["pcie_link_up"] = hw.pcie_link_up
       chestnut["pcie_link_label"] = hw.pcie_label
       chestnut["loading"] = self.params.get_bool("ChestnutLoading")
-      chestnut["model_error"] = self.params.get_bool("ChestnutModelError")
+      chestnut["model_error"] = self.params.get("ChestnutActive") is False
       if cs is not None:
         overheated_latched = self.params.get_bool("ChestnutOverheated")
         chestnut.update({
