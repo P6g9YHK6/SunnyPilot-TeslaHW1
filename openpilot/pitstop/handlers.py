@@ -291,7 +291,7 @@ class HandlerMixin:
 
   _CHESTNUT_ALERT_KEYS = (
     "Offroad_ChestnutBranch", "Offroad_ChestnutNotDetected", "Offroad_ChestnutOverheated",
-    "Offroad_ChestnutPcieUnavailable", "Offroad_ChestnutUncompiled",
+    "Offroad_ChestnutPcieUnavailable", "Offroad_ChestnutModelError",
     "Offroad_ChestnutUpdateFailed", "Offroad_ChestnutUsbSlow",
   )
 

@@ -347,7 +347,6 @@ function renderGpuCard(g) {
   if (st.max_mode) badges.push('<span class="badge-ign badge-ign-on" title="GPU clock set to hardware max">MAX</span>');
   if (clk.governor) badges.push('<span class="badge-ign badge-ign-unknown">' + escHtml(clk.governor) + '</span>');
   if (st.throttled) badges.push('<span class="badge-ign badge-ign-off" title="currently throttled (thermal pwrlevel)">THERMAL THROTTLED</span>');
-  if (g.power && g.power.throttling_raw) badges.push('<span class="badge-ign badge-ign-off" title="kgsl/throttling raw signal - distinct from the thermal-pwrlevel badge, can fire independently">GPU THROTTLE (raw)</span>');
 
   let rows = `
     <div class="row"><span class="label">Status</span><span class="value"><span style="display:inline-flex;gap:0.3rem;flex-wrap:wrap">${badges.join('') || '—'}</span></span></div>
@@ -1972,9 +1971,13 @@ function renderModelsChestnutBanner(active) {
   }
   const sp = active.staticProvisioning;
   if (sp && sp.outcomes) {
-    const repaired = Object.entries(sp.outcomes).filter(([, outcome]) => outcome === 'refreshed' || outcome === 'failed');
+    const repaired = Object.entries(sp.outcomes).filter(([, outcome]) => outcome === 'refreshed');
     if (repaired.length) {
       parts.push(`<div class="diag-alert diag-alert-warn">Your default model was auto-repaired after the last update (${escHtml(repaired.map(([kind]) => kind).join(', '))}).</div>`);
+    }
+    // only the optional chestnut ("big") model can end up 'failed' without blocking the update
+    if (sp.outcomes.big === 'failed') {
+      parts.push('<div class="diag-alert diag-alert-crit">Chestnut model is missing or incompatible with this build and must be compiled on-device (chestnut linked, parked). Driving uses the on-device model meanwhile.</div>');
     }
   }
   banner.innerHTML = parts.join('');
@@ -2240,7 +2243,12 @@ async function checkDownloadProgress() {
       return;
     }
     const sel = progress.selectedBundle;
-    if (!sel) {
+    // selectedBundle is a plain capnp struct field, never actually null/absent in the
+    // JSON - once main_thread clears it server-side (manager.py's selected_bundle = None),
+    // it serializes as a present-but-default ModelBundle (internalName: ""), which is
+    // truthy in JS. Check internalName instead of sel itself, or this panel never hides
+    // again after the first download of the process's lifetime.
+    if (!sel || !sel.internalName) {
       document.getElementById('model-dl-progress').classList.add('hidden');
       return;
     }
