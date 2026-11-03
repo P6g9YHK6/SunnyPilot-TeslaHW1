@@ -4,6 +4,16 @@ engine (capabilities, dependencies on other params) stays a client-side UI conce
 
 GateRules = dict[str, dict]
 
+# Only one of these may be on at a time, same as the device UI
+EXCLUSIVE_DEBUG_MODES = ("JoystickDebugMode", "LongitudinalManeuverMode", "LateralManeuverMode")
+QUICKBOOT_KEY = "QuickBootToggle"
+
+
+def debug_modes_to_clear(key: str, enabled: bool) -> tuple[str, ...]:
+  if not enabled or key not in EXCLUSIVE_DEBUG_MODES:
+    return ()
+  return tuple(mode for mode in EXCLUSIVE_DEBUG_MODES if mode != key)
+
 
 def collect_setting_gates(schema: dict) -> GateRules:
   gates: GateRules = {}
