@@ -72,8 +72,8 @@ class SubscriberMixin:
                    'lateralTorqueParameters', 'radarState', 'lateralDelay']:
           readers = self._msgq_readers(s)
           services.append({
-            'name': s, 'valid': bool(sm.valid[s]), 'alive': bool(sm.alive[s]),
-            'freq_ok': bool(sm.freq_ok[s]), 'readers': readers,
+            # no freq check: this loop samples at 5Hz, so SubMaster's rate check fails for every faster service
+            'name': s, 'valid': bool(sm.valid[s]), 'alive': bool(sm.alive[s]), 'readers': readers,
           })
         sd = sm['selfdriveState']
         alert = {
@@ -92,7 +92,7 @@ class SubscriberMixin:
             })
         self._diag = {
           'services': services,
-          'services_ok': all(s['valid'] and s['alive'] and s['freq_ok'] for s in services),
+          'services_ok': all(s['valid'] and s['alive'] for s in services),
           'alert': alert, 'processes': processes,
         }
         if sm.seen['pandaStates']:
@@ -174,7 +174,6 @@ class SubscriberMixin:
               "enabled": sd2.enabled if sd2 is not None else None,
               "active": sd2.active if sd2 is not None else None,
               "state": str(sd2.state).split('.')[-1] if sd2 is not None else None,
-              "experimentalMode": sd2.experimentalMode if sd2 is not None else None,
             },
             "calibration": self._calibration,
             "ego": {
