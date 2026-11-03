@@ -950,6 +950,9 @@ class HandlerMixin:
     return web.json_response({"status": "rebooting"})
 
   async def handle_system_restart(self, request):
+    # the cycle is too short for pandad to notice with ignition on, which leaves card waiting on the panda forever
+    if not self.params.get_bool("IsOffroad"):
+      raise web.HTTPConflict(text="Can't restart while the car is on, it can leave the stack stuck. Turn the car off and on instead.")
     Params().put_bool("OnroadCycleRequested", True)
     logger.info("[SYSTEM] onroad cycle requested via PitStop")
     return web.json_response({"status": "restarting"})

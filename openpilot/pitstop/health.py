@@ -101,7 +101,8 @@ def find_problems(*, agnos_current: str | None, agnos_expected: str | None, miss
       problems.append(_problem(WARNING, "mads_safety", "MADS is on in settings, but the panda doesn't have it enabled. Restart sunnypilot to apply it."))
 
   for proc in processes:
-    if proc.get("should_run") and not proc.get("running"):
+    # exit code 0 is a process that finished normally, like updated with updates disabled
+    if proc.get("should_run") and not proc.get("running") and proc.get("exit_code"):
       problems.append(_problem(CRITICAL, "process_down", f"{proc['name']} should be running but isn't (last exit code {proc.get('exit_code', 0)})."))
 
   if mads_param and mads_full_expected and mads_limited:

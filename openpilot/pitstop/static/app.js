@@ -1117,7 +1117,7 @@ function renderPendingBar() {
 
   const cycleCount = entries.filter(([, e]) => e.needsCycle).length;
   const warningHtml = cycleCount
-    ? `<span class="pending-warn">&#9888; ${cycleCount} restart${cycleCount === 1 ? 's' : ''} sunnypilot if the car is on</span>`
+    ? `<span class="pending-warn">&#9888; ${cycleCount} appl${cycleCount === 1 ? 'ies' : 'y'} at the next car start</span>`
     : '';
 
   const listHtml = entries.map(([key, e]) =>
@@ -1158,11 +1158,7 @@ async function applyPendingChanges() {
   } else {
     toast(`${entries.length} setting${entries.length !== 1 ? 's' : ''} saved`, 'success');
   }
-  /* Same as the device UI: restart-required settings take effect by cycling onroad, never while engaged */
-  if (needsCycle && !settingsStatus.is_offroad) {
-    if (settingsStatus.engaged) toast('Restart-required settings apply after you disengage and restart', 'info');
-    else await api('/api/system/restart', { method: 'POST' });
-  }
+  if (needsCycle && !settingsStatus.is_offroad) toast('Restart-required settings apply the next time you start the car', 'info');
   renderPendingBar();
   maybeReEval();
 }
