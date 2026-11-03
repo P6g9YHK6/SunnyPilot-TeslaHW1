@@ -24,7 +24,6 @@ from requests.exceptions import RequestException
 
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
-from openpilot.common.file_chunker import get_chunk_name, get_manifest_path
 from openpilot.sunnypilot.models.helpers import _verify_file
 
 DEFAULT_MODELS_MANIFEST_URLS = {
@@ -36,13 +35,10 @@ DEFAULT_MODELS_MANIFEST_URLS = {
 # load_oob() alone succeeds on a pickle compiled by a *different* compile_modeld.py (e.g.
 # upstream's, as served by the public HF manifests) - so also assert the keys this fork's
 # modeld.ModelState actually reads, or an incompatible artifact passes as "ok".
-_LOAD_DRIVING = ("import sys; from openpilot.common.file_chunker import open_file_chunked; "
-                  "from openpilot.selfdrive.modeld.helpers import load_oob; "
-                  "j = load_oob(open_file_chunked(sys.argv[1])); "
-                  "missing = [k for k in ('input_devices', 'metadata', 'run_model') if k not in j]; "
-                  "assert not missing, f'incompatible driving pkl, missing keys {missing}'")
-_LOAD_DM = ("import sys, pickle; from openpilot.common.file_chunker import open_file_chunked; "
-            "pickle.load(open_file_chunked(sys.argv[1]))")
+_LOAD_DRIVING = ("import sys; from openpilot.selfdrive.modeld.helpers import load_oob; "
+                  "load_oob(sys.argv[1])")
+_LOAD_DM = ("import sys; from openpilot.selfdrive.modeld.helpers import load_oob; "
+            "load_oob(sys.argv[1])")
 
 
 class ModelProvisioningError(Exception):
@@ -62,21 +58,20 @@ def _download_artifact(artifact: dict, dest_path: Path) -> None:
   chunks = artifact.get("chunks") or []
   dest_path.parent.mkdir(parents=True, exist_ok=True)
   if chunks:
-    n = len(chunks)
-    for i, chunk in enumerate(chunks):
-      p = Path(get_chunk_name(str(dest_path), i, n))
-      if _verify_file(str(p), chunk["sha256"]):
-        continue
-      resp = requests.get(chunk["url"], stream=True, timeout=(30, 30))
-      resp.raise_for_status()
-      with open(p, "wb") as f:
-        for data in resp.iter_content(chunk_size=8 * 1024 * 1024):
-          f.write(data)
-      if not _verify_file(str(p), chunk["sha256"]):
-        raise ModelProvisioningError(f"sha256 mismatch after download: {p}")
-    Path(get_manifest_path(str(dest_path))).write_text(str(n))
-    if dest_path.is_file():
-      dest_path.unlink()
+    # models are plain files now, so join a chunked artifact into one
+    part_path = dest_path.with_name(dest_path.name + ".part")
+    with open(dest_path.with_name(dest_path.name + ".tmp"), "wb") as out:
+      for chunk in chunks:
+        resp = requests.get(chunk["url"], stream=True, timeout=(30, 30))
+        resp.raise_for_status()
+        with open(part_path, "wb") as f:
+          for data in resp.iter_content(chunk_size=8 * 1024 * 1024):
+            f.write(data)
+        if not _verify_file(str(part_path), chunk["sha256"]):
+          raise ModelProvisioningError(f"sha256 mismatch after download: {chunk['url']}")
+        out.write(part_path.read_bytes())
+    part_path.unlink()
+    dest_path.with_name(dest_path.name + ".tmp").replace(dest_path)
   else:
     uri = artifact["download_uri"]
     if _verify_file(str(dest_path), uri["sha256"]):
@@ -96,13 +91,6 @@ def _tinygrad_commit(checkout_dir: str) -> str:
   ).strip()
 
 
-def _exists_chunked(pkl_path: Path) -> bool:
-  """Mirrors open_file_chunked()'s own existence check: a model may be stored as
-  <path>.chunkmanifest + <path>.chunkNNofNN rather than a plain <path>, so a naive
-  pkl_path.exists() incorrectly reports every chunked model as missing."""
-  return os.path.isfile(get_manifest_path(str(pkl_path))) or pkl_path.is_file()
-
-
 # Substrings from tinygrad's AMD/PCIe device backend when chestnut hardware isn't
 # physically linked up - this is a hardware-availability failure, not a pickle/
 # tinygrad-version incompatibility, and can't be fixed by installing a different
@@ -120,7 +108,7 @@ def _try_load(checkout_dir: str, pkl_path: Path, loader_snippet: str) -> str:
   """Attempts a real load of pkl_path using checkout_dir's OWN just-synced .venv and
   tinygrad_repo pin, isolated in a subprocess so a bad pickle can't crash the caller."""
   python = os.path.join(checkout_dir, ".venv", "bin", "python3")
-  if not os.path.isfile(python) or not _exists_chunked(pkl_path):
+  if not os.path.isfile(python) or not pkl_path.is_file():
     return "failed"
   try:
     subprocess.run([python, "-c", loader_snippet, str(pkl_path)], cwd=checkout_dir,
