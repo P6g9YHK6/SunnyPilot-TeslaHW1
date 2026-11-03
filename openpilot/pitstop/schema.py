@@ -105,7 +105,6 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
                       "max_pwrlevel": {"type": "integer", "nullable": True},
                       "num_pwrlevels": {"type": "integer", "nullable": True},
                       "reset_count": {"type": "integer", "nullable": True},
-                      "throttling_raw": {"type": "integer", "nullable": True, "description": "raw kgsl/throttling sysfs value: whether thermal throttling is *allowed* (a setting, normally 1), not whether it is happening - see status.throttled for that"},
                     },
                   },
                   "clocks": {"type": "array", "items": {"type": "object", "properties": {"mhz": {"type": "integer"}, "time_ns": {"type": "integer"}, "pct": {"type": "number"}}}},

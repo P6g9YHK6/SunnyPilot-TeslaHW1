@@ -11,9 +11,6 @@ USB_DEVICES_PATH = Path("/sys/bus/usb/devices")
 TYPEC_CC_ORIENTATION_PATH = Path("/sys/class/power_supply/usb/typec_cc_orientation")
 PRIMARY_USB_CONTROLLER = "a600000.ssusb"
 
-# canonical home for chestnut readiness thresholds - previously triplicated (with
-# slightly different literal spellings) across system/hardware/chestnut/status.py
-# and selfdrive/modeld/helpers.py
 CHESTNUT_POWERED_VOLTAGE = 5000  # mV
 CHESTNUT_PCIE_READY = 0x78       # ChestnutState.pcieLtssm "link up"
 CHESTNUT_SLOW_USB_MBPS = 5000    # USB 3.0 5 Gbps; below this the link negotiated down
@@ -25,12 +22,8 @@ def is_chestnut_usb_id(vendor_id: int, product_id: int, include_bootloader: bool
 
 
 def decode_pcie_ltssm(value: int) -> str:
-  """Best-effort human label for ChestnutState.pcieLtssm. Only 0x78 ("link up") and
-  0x00 ("down/detect") are backed by in-repo evidence - no ASM2464 LTSSM reference
-  exists anywhere in this codebase, so every other value is deliberately left
-  generic (with the raw hex still shown) rather than guessed at, the way an earlier
-  ad hoc frontend table did (and got wrong - it never even included 0x78, the one
-  value chestnut_ready() actually treats as meaningful)."""
+  """Label for ChestnutState.pcieLtssm. Only 0x78 (link up) and 0x00 (down) have known
+  meanings; other values stay generic since we have no ASM2464 LTSSM reference."""
   if value == CHESTNUT_PCIE_READY:
     return f"Link Up (0x{value:02x})"
   if value == 0x00:
@@ -64,11 +57,7 @@ CHESTNUT_STATE_LABELS: dict[ChestnutState, str] = {
   ChestnutState.ACTIVE: "Active",
 }
 
-# States a chestnut-sourced model can actually be selected/run in. Shared between
-# pitstop's GPU card ("ready" badge) and Models page (bundle gating + the
-# "unavailable" banner) so the two surfaces can't independently drift on what
-# counts as usable - see the DEGRADED_LINK banner/gating mismatch this was added
-# to fix.
+# States a chestnut model can be selected and run in. Shared by pitstop's GPU card and Models page.
 CHESTNUT_USABLE_STATES = (ChestnutState.READY, ChestnutState.ACTIVE, ChestnutState.DEGRADED_LINK)
 
 
@@ -85,14 +74,9 @@ class ChestnutHardwareInfo:
 
 def get_chestnut_hardware_state(devices: list[dict], state, compiled: bool,
                                  active: bool = False) -> ChestnutHardwareInfo:
-  """Single source of truth for "what state is chestnut in", covering the full
-  lifecycle from not-plugged-in through actively-driving-the-model. `state` is a
-  ChestnutState (cereal) reader (tempC/pcieLtssm/supplyVoltage/supplyFault attrs) or
-  None if no message has ever been received; duck-typed on purpose so this module
-  doesn't need a `cereal` import. `devices` is get_usb_state()'s own return shape
-  (note: distinct from this module's own usb_devices() function, which returns
-  sysfs Paths, not parsed dicts). `compiled` is
-  selfdrive/modeld/helpers.py's chestnut_compiled()."""
+  """Chestnut's state, from not plugged in through driving the model. `devices` is
+  get_usb_state()'s output, `compiled` is chestnut_compiled(), and `state` is a chestnutState
+  reader or None if no message was received (duck-typed to avoid a cereal import here)."""
   bootloader_only = any(is_chestnut_usb_id(d["vendorId"], d["productId"], include_bootloader=True)
                         and not is_chestnut_usb_id(d["vendorId"], d["productId"]) for d in devices)
   app_devices = [d for d in devices if is_chestnut_usb_id(d["vendorId"], d["productId"])]

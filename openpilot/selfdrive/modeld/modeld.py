@@ -271,14 +271,8 @@ def main(demo=False):
 
   st = time.monotonic()
   cloudlog.warning("loading model")
-  # Always load+warm the small model synchronously first, so modeld starts publishing
-  # immediately no matter how long (or whether) the chestnut big-model attempt takes.
-  # Previously the big model was loaded - and BIG_MODEL_TIMEOUT=60s awaited via
-  # loader.join() - BEFORE the small model even started, so modeld published nothing
-  # at all (no modelV2, nothing for selfdrived to engage on) for up to a full minute
-  # whenever chestnut hung or failed (e.g. tinygrad's AMD/USB backend timing out on the
-  # VRAM copy-in - "GPU failed to drain USB copyin chunk 0 (10s, hung GPU?)"). The big
-  # model, if CHESTNUT, now loads in the background and hot-swaps in once/if it's ready.
+  # Load the small model synchronously so modeld publishes right away, however long the
+  # big model takes. If CHESTNUT, the big model loads in the background and hot-swaps in.
   small_model = ModelState(vipc_client_main.width, vipc_client_main.height, False)
   model = small_model
   cloudlog.warning(f"small model loaded in {time.monotonic() - st:.1f}s, modeld starting")

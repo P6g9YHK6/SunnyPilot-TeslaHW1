@@ -58,6 +58,7 @@ class Chestnut:
     self.flashed = False
     self.mismatch = False
     self.last_error: str | None = None
+    self.last_status: dict | None = None
 
   @property
   def flashing(self) -> bool:
@@ -101,10 +102,7 @@ class Chestnut:
     self.thread.start()
 
   def _write_status(self, params: Params, usb_state: list[dict]) -> None:
-    """Purely informational - read by pitstop to show firmware version/update
-    status in the GPU card. hardwared.py remains the only process that ever
-    touches the chestnut USB device; this is a one-way status export, not a
-    control channel."""
+    """One-way export for pitstop's GPU card, written on change only since this runs every loop."""
     detected_version = None
     for d in usb_state:
       if is_chestnut_usb_id(d["vendorId"], d["productId"], include_bootloader=True):
@@ -121,9 +119,10 @@ class Chestnut:
       "flashed": self.flashed,
       "failed": self.failed,
       "last_error": self.last_error,
-      "ts": time.time(),
     }
-    params.put("ChestnutFlashStatus", json.dumps(status))
+    if status != self.last_status:
+      params.put("ChestnutFlashStatus", json.dumps(status))
+      self.last_status = status
 
 
 ThermalBand = namedtuple("ThermalBand", ['min_temp', 'max_temp'])

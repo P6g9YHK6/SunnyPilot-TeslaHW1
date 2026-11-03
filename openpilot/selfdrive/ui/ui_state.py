@@ -231,10 +231,8 @@ class UIState(UIStateSP):
                              ChestnutState.UNCOMPILED if detected else ChestnutState.DISCONNECTED)
       return
 
-    # modeld drives on the small model immediately and loads the big one in the background
-    # (ChestnutLoading=True meanwhile), hot-swapping it in ~35s later - so modelV2.big=False
-    # while loading is expected, not a failure. Loading is checked before modelV2.big, and
-    # FAILED is no longer latched: a late adoption of the big model must clear it.
+    # modelV2.big=False is expected while the big model loads in the background, so check
+    # loading first. FAILED isn't latched since a late hot-swap of the big model must clear it.
     model_seen = self.sm.recv_frame["modelV2"] > self.started_frame
     if not self.chestnut_present:
       self.chestnut_state = ChestnutState.DISCONNECTED
