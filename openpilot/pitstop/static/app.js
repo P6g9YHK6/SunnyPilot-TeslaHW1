@@ -1011,6 +1011,9 @@ let reEvalPending = false;
 let settingsStatusInterval = null;
 let settingsSearchQuery = '';
 let settingsFavorites = [];
+let settingsTitles = {};
+let settingsOptionLabels = {};
+const OFFROAD_REASON = 'Requires offroad mode';
 
 /* ---- Pending changes queue ---- */
 let pendingChanges = {};
@@ -1039,7 +1042,7 @@ function renderPendingBar() {
 
   const cycleCount = entries.filter(([, e]) => e.needsCycle).length;
   const warningHtml = cycleCount
-    ? `<span class="pending-warn">&#9888; ${cycleCount} require${cycleCount === 1 ? 's' : ''} a drive cycle</span>`
+    ? `<span class="pending-warn">&#9888; ${cycleCount} restart${cycleCount === 1 ? 's' : ''} sunnypilot if the car is on</span>`
     : '';
 
   const listHtml = entries.map(([key, e]) =>
@@ -1069,6 +1072,7 @@ async function applyPendingChanges() {
   }));
   const failed = results.filter(r => r.status === 'rejected').length;
   const succeeded = results.filter(r => r.status === 'fulfilled');
+  const needsCycle = succeeded.some(r => pendingChanges[r.value]?.needsCycle);
   succeeded.forEach(r => {
     const change = pendingChanges[r.value];
     if (change) settingsParamCache[r.value] = change.newValue;
@@ -1078,6 +1082,11 @@ async function applyPendingChanges() {
     toast(`${failed} setting${failed !== 1 ? 's' : ''} failed to save`, 'error');
   } else {
     toast(`${entries.length} setting${entries.length !== 1 ? 's' : ''} saved`, 'success');
+  }
+  /* Same as the device UI: restart-required settings take effect by cycling onroad, never while engaged */
+  if (needsCycle && !settingsStatus.is_offroad) {
+    if (settingsStatus.engaged) toast('Restart-required settings apply after you disengage and restart', 'info');
+    else await api('/api/system/restart', { method: 'POST' });
   }
   renderPendingBar();
   maybeReEval();
@@ -1114,7 +1123,7 @@ function evaluateRule(rule, caps, paramCache, status) {
     const v = paramCache[rule.key];
     const eq = rule.equals;
     if (eq === true || eq === 'true') return v === '1' || v === 'true' || v === true;
-    if (eq === false || eq === 'false') return v === '0' || v === 'false' || v === false;
+    if (eq === false || eq === 'false') return v === null || v === undefined || v === '' || v === '0' || v === 'false' || v === false;
     return String(v) === String(eq);
   }
   if (t === 'param_compare') {
@@ -1147,11 +1156,8 @@ function hasOffroadOnly(rules) {
   });
 }
 
-function getDisabledReason(item, caps, paramCache, status, forceDisabled) {
-  if (item.blocked) return 'Can only be changed on the device itself';
-  if (forceDisabled) return 'Not supported in this vehicle configuration';
-  const rules = item.enablement || [];
-  for (const r of rules) {
+function explainRules(rules, caps, paramCache, status) {
+  for (const r of rules || []) {
     if (evaluateRule(r, caps, paramCache, status)) continue;
     const reason = explainRule(r, caps, paramCache, status);
     if (reason) return reason;
@@ -1159,29 +1165,72 @@ function getDisabledReason(item, caps, paramCache, status, forceDisabled) {
   return '';
 }
 
+/* forceDisabled is false, or the reason the item's whole section is disabled */
+function getDisabledReason(item, caps, paramCache, status, forceDisabled) {
+  if (item.blocked) return 'Can only be changed on the device itself';
+  if (forceDisabled) return forceDisabled;
+  return explainRules(item.enablement, caps, paramCache, status);
+}
+
+function settingLabel(key) {
+  return `"${settingsTitles[key] || key}"`;
+}
+
+function valueLabel(key, value) {
+  return settingsOptionLabels[key]?.[String(value)] ?? value;
+}
+
+function isCarIdentity(rule) {
+  return rule.field === 'brand' || rule.field === 'device_type' || rule.field === 'steer_control_type';
+}
+
+function capabilityLabel(field) {
+  return settingsSchema?.capability_labels?.[field] || field;
+}
+
+/* Why a rule that must NOT hold is failing: `condition` currently evaluates true */
+function explainNot(condition, caps, paramCache, status) {
+  const t = condition.type;
+  if (t === 'capability') return isCarIdentity(condition) ? 'Not available on this car' : `Not available with ${capabilityLabel(condition.field)}`;
+  if (t === 'param') {
+    const eq = condition.equals;
+    if (eq === true || eq === 'true') return `Requires ${settingLabel(condition.key)} off`;
+    if (eq === false || eq === 'false') return `Requires ${settingLabel(condition.key)} on`;
+    return `Not available when ${settingLabel(condition.key)} is ${valueLabel(condition.key, eq)}`;
+  }
+  if (t === 'param_compare') return `Not available when ${settingLabel(condition.key)} ${condition.op} ${valueLabel(condition.key, condition.value)}`;
+  if (t === 'offroad_only') return 'Not available while offroad';
+  if (t === 'not') return explainRule(condition.condition, caps, paramCache, status);
+  if (t === 'any') {
+    const hit = (condition.conditions || []).find(c => evaluateRule(c, caps, paramCache, status));
+    return hit ? explainNot(hit, caps, paramCache, status) : '';
+  }
+  if (t === 'all') {
+    const first = (condition.conditions || [])[0];
+    return first ? explainNot(first, caps, paramCache, status) : '';
+  }
+  return '';
+}
+
 function explainRule(rule, caps, paramCache, status) {
-  if (rule.type === 'offroad_only') return 'Requires offroad mode';
-  if (rule.type === 'not_engaged') return 'Cannot change while driving';
-  if (rule.type === 'capability') return `Requires: ${rule.field}`;
+  if (rule.type === 'offroad_only') return OFFROAD_REASON;
+  if (rule.type === 'not_engaged') return 'Disengage first';
+  if (rule.type === 'capability') return isCarIdentity(rule) ? 'Not available on this car' : `Requires ${capabilityLabel(rule.field)}`;
   if (rule.type === 'param') {
     const eq = rule.equals;
-    if (eq === true || eq === 'true') return `Requires: ${rule.key}`;
-    if (eq === false || eq === 'false') return `Requires: ${rule.key} off`;
-    return `Requires: ${rule.key} = ${eq}`;
+    if (eq === true || eq === 'true') return `Requires ${settingLabel(rule.key)} on`;
+    if (eq === false || eq === 'false') return `Requires ${settingLabel(rule.key)} off`;
+    return `Requires ${settingLabel(rule.key)} set to ${valueLabel(rule.key, eq)}`;
   }
-  if (rule.type === 'param_compare') return `Requires: ${rule.key} ${rule.op} ${rule.value}`;
-  if (rule.type === 'not') {
-    const inner = explainRule(rule.condition, caps, paramCache, status);
-    if (inner) return `Requires: not (${inner.replace(/^Requires:\s*/i, '')})`;
-    return '';
-  }
+  if (rule.type === 'param_compare') return `Requires ${settingLabel(rule.key)} ${rule.op} ${valueLabel(rule.key, rule.value)}`;
+  if (rule.type === 'not') return explainNot(rule.condition, caps, paramCache, status);
   if (rule.type === 'any') {
     const reasons = rule.conditions.map(c => {
       if (evaluateRule(c, caps, paramCache, status)) return null;
       return explainRule(c, caps, paramCache, status);
     }).filter(Boolean);
     if (reasons.length === 1) return reasons[0];
-    if (reasons.length > 1) return `Requires: ${reasons.join(' or ')}`;
+    if (reasons.length > 1) return reasons.map((r, i) => (i ? r.charAt(0).toLowerCase() + r.slice(1) : r)).join(', or ');
     return '';
   }
   if (rule.type === 'all') {
@@ -1447,9 +1496,14 @@ function renderSettingItem(item, caps, paramCache, status, depth, forceDisabled 
     const currentVal = String(paramCache[key] ?? '');
     if (opts.length) {
       controlHtml = `<select class="setting-select" data-param="${key}" data-widget="${widget}" data-attestation="${needsAttest ? '1' : ''}" ${!enabled ? 'disabled' : ''}>`;
+      /* Stored values can differ in format ("1.0" vs 1), and may match no option: show them instead of the first option */
+      const isCurrent = v => currentVal === String(v) || (currentVal !== '' && String(v) !== '' && Number(currentVal) === Number(v));
+      if (!opts.some(o => isCurrent(o.value))) {
+        controlHtml += `<option value="${escHtml(currentVal)}" selected disabled>${escHtml(currentVal || '—')}</option>`;
+      }
       opts.forEach(o => {
         const optEnabled = enabled && (widget === 'option' || evaluateRules(o.enablement, caps, paramCache, status));
-        controlHtml += `<option value="${o.value}" ${currentVal === String(o.value) ? 'selected' : ''} ${!optEnabled ? 'disabled' : ''}>${o.label}</option>`;
+        controlHtml += `<option value="${o.value}" ${isCurrent(o.value) ? 'selected' : ''} ${!optEnabled ? 'disabled' : ''}>${o.label}</option>`;
       });
       controlHtml += `</select>`;
     } else if (item.min !== undefined || item.max !== undefined) {
@@ -1487,8 +1541,10 @@ function renderSettingItem(item, caps, paramCache, status, depth, forceDisabled 
 
   const disabledReason = (!enabled || isBlocked) ? getDisabledReason(item, caps, paramCache, status, forceDisabled) : '';
   const extraClasses = `${!enabled && !isBlocked ? 'disabled' : ''} ${isBlocked ? 'blocked' : ''}`;
-  const reasonBadge = (disabledReason && !isBlocked && !hasOffroadOnly(item.enablement || []))
+  /* The Offroad badge already says this one, every other reason needs spelling out */
+  const reasonBadge = (disabledReason && !isBlocked && !(disabledReason === OFFROAD_REASON && offroadOnly))
     ? `<span class="badge-reason">${escHtml(disabledReason)}</span>` : '';
+  const rowTitle = disabledReason ? ` title="${escHtml(disabledReason)}"` : '';
   const indentStyle = depth > 0 ? ` style="padding-left:${1.25 + depth * 1.25}rem"` : '';
 
   /* Collapsible description: show first 100 chars, expand on click */
@@ -1517,7 +1573,7 @@ function renderSettingItem(item, caps, paramCache, status, depth, forceDisabled 
   const isFav = key && settingsFavorites.includes(key);
   const favBtn = key ? `<button class="fav-btn ${isFav ? 'active' : ''}" onclick="toggleSettingsFav('${key}', this)" title="Favorite">${isFav ? '★' : '☆'}</button>` : '';
 
-  let html = `<div class="section-item ${extraClasses}"${indentStyle}>`;
+  let html = `<div class="section-item ${extraClasses}"${indentStyle}${rowTitle}>`;
   html += `<div class="item-info"><div class="item-title">${title}${favBtn}${detailBtn}${needsCycle}${offroadOnly}${blockedBadge}${reasonBadge}</div>${descHtml}</div>`;
   html += `<div class="item-control">${controlHtml}</div>`;
   html += `</div>`;
@@ -1590,7 +1646,11 @@ async function loadSettings() {
     function walkItems(items) {
       if (!items) return;
       items.forEach(item => {
-        if (item.key) neededKeys.add(item.key);
+        if (item.key) {
+          neededKeys.add(item.key);
+          if (item.title) settingsTitles[item.key] = item.title;
+          if (item.options) settingsOptionLabels[item.key] = Object.fromEntries(item.options.map(o => [String(o.value), o.label]));
+        }
         if (item.title_param_suffix && item.title_param_suffix.param) neededKeys.add(item.title_param_suffix.param);
         [item.visibility, item.enablement].forEach(rules => {
           if (rules) walkRules(rules);
@@ -1719,6 +1779,7 @@ function renderSettingsUI() {
     for (const section of panel.sections || []) {
       if (!evaluateRules(section.visibility, caps, pc, st)) continue;
       const sectionEnabled = evaluateRules(section.enablement, caps, pc, st);
+      const sectionReason = sectionEnabled ? false : (explainRules(section.enablement, caps, pc, st) || 'Not supported in this vehicle configuration');
       const sectionTitle = (section.title || '').toLowerCase();
       const sectionDesc = (section.description || '').toLowerCase();
       const sectionMatch = panelMatch || !q || sectionTitle.includes(q) || sectionDesc.includes(q);
@@ -1733,10 +1794,7 @@ function renderSettingsUI() {
       if (!sectionItems.length && !matchingSubPanels.length) continue;
 
       const sectionCount = (section.items || []).length;
-      let sectionHtml = '';
-      if (section.title) sectionHtml += `<div class="section-title">${section.title}</div>`;
-      if (section.description) sectionHtml += `<div class="section-desc">${section.description}</div>`;
-      sectionHtml += renderSubItems(sectionItems, caps, pc, st, 0, !sectionEnabled);
+      let sectionHtml = renderSubItems(sectionItems, caps, pc, st, 0, sectionReason);
       totalItems += sectionCount;
       visibleItems += sectionItems.length;
       for (const sub of matchingSubPanels) {
@@ -1744,9 +1802,14 @@ function renderSettingsUI() {
         const subItems = (sub.items || []).filter(itemMatches);
         totalItems += (sub.items || []).length;
         visibleItems += subItems.length;
-        sectionHtml += renderSubItems(subItems, caps, pc, st, 0, !sectionEnabled);
+        sectionHtml += renderSubItems(subItems, caps, pc, st, 0, sectionReason);
       }
-      panelHtml += `<div class="panel-section">${sectionHtml}</div>`;
+      /* Every item can be hidden on this car: don't leave a heading with nothing under it */
+      if (!sectionHtml) continue;
+      let sectionHead = '';
+      if (section.title) sectionHead += `<div class="section-title">${section.title}</div>`;
+      if (section.description) sectionHead += `<div class="section-desc">${section.description}</div>`;
+      panelHtml += `<div class="panel-section">${sectionHead}${sectionHtml}</div>`;
     }
     if (!panelHtml) continue;
     html += `<div class="panel"><div class="panel-header">${panel.label}</div>${panelHtml}</div>`;

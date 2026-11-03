@@ -17,6 +17,7 @@ from openpilot.selfdrive.modeld.helpers import chestnut_compiled
 from openpilot.system.hardware.chestnut.status import GPU_TEMP_LIMIT, MEMORY_TEMP_LIMIT, TEMP_HYSTERESIS
 from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities
 from openpilot.sunnypilot.sunnylink.tools.generate_settings_schema import generate_schema
+from .setting_gates import collect_setting_gates, write_block_reason
 from openpilot.pitstop.schema import generate_openapi_schema
 
 from .constants import STATIC_DIR, PITSTOP_DATA_DIR, BACKUP_DIR_NAME, EXTERNAL_PORT
@@ -296,12 +297,8 @@ class HandlerMixin:
   )
 
   def _chestnut_offroad_alerts(self) -> list[dict]:
-    """The human-written offroad alert text ChestnutStatus.update() (system/hardware/
-    chestnut/status.py) produces - e.g. distinguishing a crank-voltage-drop power loss
-    from a plain disconnect - written to Params but never previously surfaced anywhere
-    in pitstop. These keys are ParamKeyType.JSON (params_keys.h), so Params.get()
-    already returns a decoded dict (or None if unset) - no json.loads needed/wanted
-    here, unlike ChestnutFlashStatus below which is a plain STRING param."""
+    """Offroad alert text from ChestnutStatus.update(). These are JSON params, so Params.get()
+    already decodes them, unlike the STRING param ChestnutFlashStatus below."""
     alerts = []
     for key in self._CHESTNUT_ALERT_KEYS:
       a = self.params.get(key)
@@ -330,7 +327,6 @@ class HandlerMixin:
     thermal_pwrlevel = self._sysfs_int(f"{kgsl}/thermal_pwrlevel")
     reset_count = self._sysfs_int(f"{kgsl}/reset_count")
     governor = self._sysfs_read(f"{kgsl}/devfreq/governor")
-    throttling = self._sysfs_int(f"{kgsl}/throttling")
 
     gpu_busy = None
     raw_busy = self._sysfs_read(f"{kgsl}/gpubusy")
@@ -448,7 +444,6 @@ class HandlerMixin:
         "max_pwrlevel": max_pwrlevel,
         "num_pwrlevels": num_pwrlevels,
         "reset_count": reset_count,
-        "throttling_raw": throttling,
       },
       "clocks": clocks,
       "temps_c": gpu_temps,
@@ -514,8 +509,17 @@ class HandlerMixin:
       return web.json_response({"key": key, "value": None})
     return web.json_response({"key": key, "value": self._param_to_str(raw)})
 
+  def _check_setting_write(self, key: str) -> None:
+    """The settings page's gates are also enforced here, since a queued change can outlive them (and for the raw params page)."""
+    if self._setting_gates is None:
+      self._setting_gates = collect_setting_gates(generate_schema())
+    reason = write_block_reason(self._setting_gates.get(key), self.params.get_bool("IsOffroad"), self._is_engaged)
+    if reason:
+      raise web.HTTPConflict(text=f"{key}: {reason}")
+
   async def handle_param_set(self, request):
     key = request.match_info.get("key")
+    self._check_setting_write(key)
     try:
       body = await request.json()
     except Exception:
@@ -532,6 +536,7 @@ class HandlerMixin:
 
   async def handle_param_put_bool(self, request):
     key = request.match_info.get("key")
+    self._check_setting_write(key)
     try:
       body = await request.json()
     except Exception:
@@ -547,6 +552,7 @@ class HandlerMixin:
 
   async def handle_param_put_int(self, request):
     key = request.match_info.get("key")
+    self._check_setting_write(key)
     try:
       body = await request.json()
     except Exception:
@@ -562,6 +568,7 @@ class HandlerMixin:
 
   async def handle_param_put_float(self, request):
     key = request.match_info.get("key")
+    self._check_setting_write(key)
     try:
       body = await request.json()
     except Exception:

@@ -16,6 +16,8 @@ sections:
     title: Show Blind Spot Warnings
     description: Enabling this will display warnings when a vehicle is detected in your blind spot as long as your car has
       BSM supported.
+    visibility:
+    - $ref: '#/macros/hide_on_mici'
   - key: TorqueBar
     widget: toggle
     title: Steering Arc
@@ -26,6 +28,8 @@ sections:
     widget: toggle
     title: Display Turn Signals
     description: When enabled, visual turn indicators are drawn on the HUD.
+    visibility:
+    - $ref: '#/macros/hide_on_mici'
   - key: RoadNameToggle
     widget: toggle
     title: Display Road Name
@@ -49,6 +53,8 @@ sections:
   - key: ChevronInfo
     widget: option
     title: Display Metrics Below Chevron
+    description: Display useful metrics below the chevron that tracks the lead car. Only applicable to cars with sunnypilot longitudinal
+      control.
     options:
     - value: 0
       label: 'Off'
@@ -99,13 +105,12 @@ sections:
     widget: toggle
     title: Green Traffic Light Alert (Beta)
     description: 'A chime and on-screen alert will play when the traffic light you are waiting for turns green and you have
-      no vehicle in front of you. On-screen visual alert is only available on comma 3X. Note: This chime is only designed
-      as a notification. It is the driver''s responsibility to observe their environment and make decisions accordingly.'
+      no vehicle in front of you. Note: This chime is only designed as a notification. It is the driver''s responsibility to observe their environment and make decisions accordingly.'
   - key: LeadDepartAlert
     widget: toggle
     title: Lead Departure Alert (Beta)
-    description: 'A chime and on-screen alert will play when you are stopped, and the vehicle in front of you start moving.
-      On-screen visual alert is only available on comma 3X. Note: This chime is only designed as a notification. It is the
+    description: 'A chime and on-screen alert will play when you are stopped, and the vehicle in front of you starts moving.
+      Note: This chime is only designed as a notification. It is the
       driver''s responsibility to observe their environment and make decisions accordingly.'
   - key: RainbowMode
     widget: toggle
