@@ -234,6 +234,13 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
           "responses": {"200": {"description": "OK"}, "400": {"description": "Bad request"}},
         }
       },
+      "/api/health": {
+        "get": {
+          "tags": ["system"],
+          "summary": "System health: detected problems, OS and checkout state, panda safety, MADS and car state",
+          "responses": {"200": {"description": "Health report"}},
+        },
+      },
       "/api/settings/schema": {
         "get": {
           "tags": ["settings"],
