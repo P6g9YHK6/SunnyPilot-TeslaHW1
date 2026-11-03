@@ -165,7 +165,9 @@ class Car:
     cp_bytes = self.CP.to_bytes()
     self.params.put("CarParams", cp_bytes, block=True)
     self.params.put("CarParamsCache", cp_bytes)
-    self.params.put("CarParamsPersistent", cp_bytes)
+    # a car that didn't fingerprint must not replace the real one: the UI clears settings based on these
+    if self.CP.carFingerprint != "MOCK":
+      self.params.put("CarParamsPersistent", cp_bytes)
 
     # Write CarParamsSP for controls
     # convert to pycapnp representation for caching and logging
@@ -173,7 +175,8 @@ class Car:
     cp_sp_bytes = self.CP_SP_capnp.to_bytes()
     self.params.put("CarParamsSP", cp_sp_bytes, block=True)
     self.params.put("CarParamsSPCache", cp_sp_bytes)
-    self.params.put("CarParamsSPPersistent", cp_sp_bytes)
+    if self.CP.carFingerprint != "MOCK":
+      self.params.put("CarParamsSPPersistent", cp_sp_bytes)
 
     self.v_cruise_helper = VCruiseHelper(self.CP, self.CP_SP)
 

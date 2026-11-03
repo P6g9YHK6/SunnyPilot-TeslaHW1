@@ -54,6 +54,7 @@ class TestProblems(unittest.TestCase):
     down = {"name": "modeld", "should_run": True, "running": False, "exit_code": 1}
     self.assertIn("modeld", problems(processes=[down])["process_down"]["text"])
     self.assertEqual({}, problems(processes=[{**down, "should_run": False}]))
+    self.assertEqual({}, problems(processes=[{**down, "exit_code": 0}]))
 
   def test_panda_safety_only_flagged_onroad(self):
     panda = {"safety_model": "silent", "alternative_experience": 0}
