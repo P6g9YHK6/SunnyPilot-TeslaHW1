@@ -96,6 +96,8 @@ class MadsSettingsLayout(Widget):
     if brand == "rivian":
       return True
     elif brand == "tesla":
+      if ui_state.CP_SP is not None and ui_state.CP_SP.flags & TeslaFlagsSP.MADS_STALK:
+        return False
       if ui_state.CP_SP is None or not ui_state.CP_SP.flags & TeslaFlagsSP.HAS_VEHICLE_BUS:
         return True
       screen_button = int(ui_state.params.get("TeslaMadsScreenButton", return_default=True))
