@@ -54,6 +54,19 @@ class TestOsmMapData(OpenpilotTestCase):
     self.assertAlmostEqual(position['longitude'], self.LONGITUDE, delta=1e-6)
     self.assertAlmostEqual(position['bearing'], self.BEARING, delta=1e-6)
 
+  def test_uses_car_gps_without_a_localizer_fix(self, mocker):
+    car_state_sp = mocker.MagicMock(carGpsValid=True, carGpsLatitude=46.5, carGpsLongitude=6.5, carGpsBearing=123.5)
+    location = mocker.MagicMock(hasFix=False)
+    self.map_data.sm = mocker.MagicMock()
+    self.map_data.sm.__getitem__.side_effect = {'gpsLocationSP': location, 'carStateSP': car_state_sp}.__getitem__
+    self.map_data.sm.valid = {'gpsLocationSP': False, 'carStateSP': True}
+    self.map_data.update_location()
+
+    position = self.read_position()
+    self.assertAlmostEqual(position['latitude'], 46.5, delta=1e-6)
+    self.assertAlmostEqual(position['longitude'], 6.5, delta=1e-6)
+    self.assertAlmostEqual(position['bearing'], 123.5, delta=1e-6)
+
   def test_invalid_localizer_keeps_last_known_position(self):
     self.send_location(True)
     self.map_data.tick()

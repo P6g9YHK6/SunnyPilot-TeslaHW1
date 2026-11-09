@@ -24,6 +24,12 @@ class OsmMapData(BaseMapData):
     if self.localizer_valid:
       self.last_bearing = location.bearingDeg
       self.last_position = Coordinate(location.latitude, location.longitude)
+    else:
+      # the device's own GPS has no fix, use the position the car reports if it has one
+      car_state_sp = self.sm['carStateSP']
+      if car_state_sp.carGpsValid:
+        self.last_position = Coordinate(car_state_sp.carGpsLatitude, car_state_sp.carGpsLongitude)
+        self.last_bearing = car_state_sp.carGpsBearing if car_state_sp.carGpsBearing >= 0. else None
 
     if self.last_position is None:
       return

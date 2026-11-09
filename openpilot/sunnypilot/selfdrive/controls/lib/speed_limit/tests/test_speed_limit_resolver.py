@@ -37,6 +37,7 @@ def setup_sm_mock(mocker):
   }, mocker)
   car_state_sp = create_mock({
     'speedLimit': cruise_speed_limit,
+    'carGpsValid': False,
   }, mocker)
   live_map_data = create_mock({
     'speedLimit': live_map_data_limit,
@@ -142,6 +143,18 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     resolver.policy = policy
     sm_mock = mocker.MagicMock()
     sm_mock['gpsLocation'].unixTimestampMillis = (time.monotonic() - 2 * LIMIT_MAX_MAP_DATA_AGE) * 1e3
+    sm_mock['carStateSP'].carGpsValid = False
     resolver._get_from_map_data(sm_mock)
     assert resolver.limit_solutions[SpeedLimitSource.map] == 0.
     assert resolver.distance_solutions[SpeedLimitSource.map] == 0.
+
+  def test_car_gps_keeps_map_data_usable(self, resolver_class, mocker):
+    resolver = resolver_class()
+    sm_mock = mocker.MagicMock()
+    sm_mock['gpsLocation'].unixTimestampMillis = 0
+    sm_mock['carStateSP'].carGpsValid = True
+    sm_mock['liveMapDataSP'].speedLimit = 20.
+    sm_mock['liveMapDataSP'].speedLimitValid = True
+    sm_mock['liveMapDataSP'].speedLimitAheadValid = False
+    resolver._get_from_map_data(sm_mock)
+    assert resolver.limit_solutions[SpeedLimitSource.map] == 20.

@@ -453,6 +453,13 @@ struct BackupManagerSP @0xf98d843bfd7004a3 {
 
 struct CarStateSP @0xb86e6369214c01c8 {
   speedLimit @0 :Float32;
+
+  # position from the car's own GPS, for cars that broadcast it
+  carGpsValid @1 :Bool;
+  carGpsLatitude @2 :Float64;
+  carGpsLongitude @3 :Float64;
+  carGpsBearing @4 :Float32;  # deg, negative if unknown
+  carGpsAccuracy @5 :Float32;  # m
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {
