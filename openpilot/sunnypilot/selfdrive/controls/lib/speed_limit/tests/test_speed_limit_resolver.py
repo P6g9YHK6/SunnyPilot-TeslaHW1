@@ -156,5 +156,6 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     sm_mock['liveMapDataSP'].speedLimit = 20.
     sm_mock['liveMapDataSP'].speedLimitValid = True
     sm_mock['liveMapDataSP'].speedLimitAheadValid = False
+    sm_mock['liveMapDataSP'].speedLimitAheadDistance = 0.
     resolver._get_from_map_data(sm_mock)
     assert resolver.limit_solutions[SpeedLimitSource.map] == 20.
