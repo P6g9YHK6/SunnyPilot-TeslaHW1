@@ -16,7 +16,9 @@ import requests
 
 import openpilot.cereal.messaging as messaging
 from openpilot.common.prefix import OpenpilotPrefix
+from openpilot.selfdrive.navigation.helpers import latest_position
 from openpilot.selfdrive.navigation.mapsd import MapsD
+from openpilot.selfdrive.navigation.osrm import OSRM_HOST, osrm_to_mapbox
 from openpilot.selfdrive.navigation.navd import REROUTE_COUNTER_MIN, ROUTE_RESEND_PERIOD, RouteEngine, set_banner
 from openpilot.selfdrive.navigation.pmtiles import PMTiles, decode_directory, tile_id
 from openpilot.selfdrive.navigation.renderer import MAJOR, MEDIUM, MINOR, SIZE, STREET, TRACK, MapRenderer, draw_segments, mercator, project, stroke_widths
@@ -336,6 +338,25 @@ class TestRouteEngine(unittest.TestCase):
     self.assertIsNone(self.engine.route)
     self.assertNotIn('NavDestination', self.values)
 
+  def test_osrm_without_comma_prime(self):
+    forbidden = MagicMock(status_code=403)
+    osrm = MagicMock(status_code=200)
+    osrm.json.return_value = {'code': 'Ok', 'routes': [{'legs': [{'steps': [
+      {'geometry': {'coordinates': [[0, 0], [0.001, 0]]}, 'distance': 111, 'duration': 10, 'name': 'A St', 'maneuver': {'type': 'depart'}},
+      {'geometry': {'coordinates': [[0.001, 0], [0.002, 0]]}, 'distance': 111, 'duration': 10, 'name': 'B St',
+       'maneuver': {'type': 'turn', 'modifier': 'right'}},
+      {'geometry': {'coordinates': [[0.002, 0], [0.002, 0]]}, 'distance': 0, 'duration': 0, 'name': '', 'maneuver': {'type': 'arrive'}},
+    ]}]}]}
+    with patch('requests.get', side_effect=[forbidden, osrm, osrm]) as get:
+      self.engine.calculate_route((0.002, 0))
+      self.engine.calculate_route((0.002, 0))  # comma isn't asked again
+    self.assertEqual(get.call_count, 3)
+    self.assertTrue(get.call_args.args[0].startswith(OSRM_HOST + '/route/v1/driving/0,0;0.002,0'))
+    self.engine.send_instruction()
+    instruction = self.last_message('navInstruction').navInstruction
+    self.assertEqual((instruction.maneuverPrimaryText, instruction.maneuverType, instruction.maneuverModifier), ('B St', 'turn', 'right'))
+    self.assertAlmostEqual(instruction.timeRemaining, 20, delta=0.05)
+
   def test_failed_request_clears_route(self):
     self.load_route()
     self.response.raise_for_status.side_effect = requests.HTTPError('test failure')
@@ -479,6 +500,40 @@ class TestRouteTracking(unittest.TestCase):
     self.assertAlmostEqual(tracker.snap(9 * m, 150 * m)[2], 0, places=3)
     self.assertAlmostEqual(tracker.progress, 150, delta=0.5)
     self.assertAlmostEqual(RouteTracker(route).snap(9 * m, 150 * m)[2], 180, places=3)
+
+
+class TestOsrm(unittest.TestCase):
+  def test_banner_is_the_next_maneuver(self):
+    step = lambda kind, name='', **m: {'geometry': {'coordinates': []}, 'distance': 50, 'duration': 5, 'name': name,  # noqa: E731
+                                       'maneuver': {'type': kind, **m}}
+    steps = osrm_to_mapbox({'code': 'Ok', 'routes': [{'legs': [{'steps': [
+      step('depart', 'A St'), step('roundabout', 'B St', modifier='right', exit=2), step('off ramp', modifier='slight right'), step('arrive')]}]}]})
+    banners = [s['bannerInstructions'] for s in steps['routes'][0]['legs'][0]['steps']]
+    self.assertEqual([b[0]['primary']['text'] for b in banners[:3]], ['Take the 2nd exit onto B St', 'Take the ramp slight right', 'You have arrived'])
+    self.assertEqual(banners[3], [])
+    self.assertEqual(osrm_to_mapbox({'code': 'NoRoute'}), {'routes': []})
+
+
+class TestLatestPosition(unittest.TestCase):
+  def sm(self, device_fix: bool, car_valid: bool):
+    sm = MagicMock()
+    now = time.monotonic()
+    sm.valid = {'gpsLocation': device_fix, 'gpsLocationExternal': False, 'carStateSP': True}
+    sm.recv_time = dict.fromkeys(sm.valid, now)
+    sm.logMonoTime = dict.fromkeys(sm.valid, 123)
+    messages = {
+      'gpsLocation': SimpleNamespace(hasFix=device_fix, latitude=1., longitude=2., bearingDeg=30.),
+      'gpsLocationExternal': SimpleNamespace(hasFix=False),
+      'carStateSP': SimpleNamespace(carGpsValid=car_valid, carGpsLatitude=47.3, carGpsLongitude=8.5, carGpsBearing=-1.),
+    }
+    sm.__getitem__.side_effect = messages.__getitem__
+    return sm
+
+  def test_sources(self):
+    self.assertEqual(latest_position(self.sm(True, True))[:3], (1., 2., 30.))  # the device's fix first
+    position = latest_position(self.sm(False, True))
+    self.assertEqual((position.latitude, position.longitude, position.bearing, position.source), (47.3, 8.5, None, 'carStateSP'))
+    self.assertIsNone(latest_position(self.sm(False, False)))
 
 
 if __name__ == '__main__':

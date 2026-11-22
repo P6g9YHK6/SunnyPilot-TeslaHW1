@@ -4,7 +4,7 @@ import pyray as rl
 from msgq.visionipc import VisionIpcClient
 from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.common.constants import CV
-from openpilot.selfdrive.navigation.helpers import latest_gps_source
+from openpilot.selfdrive.navigation.helpers import latest_position
 from openpilot.selfdrive.navigation.renderer import EGO, ROUTE_INTENSITY, SIZE
 from openpilot.selfdrive.ui.mici.onroad.cameraview import CONNECTION_RETRY_INTERVAL
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -69,7 +69,7 @@ class NavigationPanel(Widget):
   def _draw_status(self, rect):
     """What the map is waiting on, in place of the map."""
     statuses = (
-      ('GPS fix', latest_gps_source(ui_state.sm) is not None),
+      ('GPS fix', latest_position(ui_state.sm) is not None),
       ('Route', self.routing),
       ('Map frames', self.map_ready),
     )
