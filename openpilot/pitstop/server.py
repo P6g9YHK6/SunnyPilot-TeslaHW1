@@ -13,6 +13,7 @@ from .handlers import HandlerMixin
 from .subscribers import SubscriberMixin
 from .models import ModelMixin
 from .osm import OsmMixin
+from .navigation import NavigationMixin
 from .diagnostics import DiagnosticMixin
 from .logs import LogMixin
 from .utils import UtilMixin
@@ -51,7 +52,7 @@ async def access_log_middleware(request, handler):
     raise
 
 
-class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, DiagnosticMixin, LogMixin, UtilMixin):
+class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, DiagnosticMixin, LogMixin, UtilMixin):
 
   def __init__(self):
     self.params = Params()
@@ -87,6 +88,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Diagnos
       self._chestnut_state_loop,
       self._diag_loop,
       self._gps_location_loop,
+      self._nav_loop,
     ):
       threading.Thread(target=target, daemon=True).start()
 
@@ -174,6 +176,18 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Diagnos
     app.router.add_post("/api/osm/select", self.handle_osm_select)
     app.router.add_post("/api/osm/download", self.handle_osm_download)
     app.router.add_post("/api/osm/delete", self.handle_osm_delete)
+
+    # Navigation (point to point, what comma connect's navigation does)
+    app.router.add_get("/api/nav/status", self.handle_nav_status)
+    app.router.add_post("/api/nav/destination", self.handle_nav_set_destination)
+    app.router.add_delete("/api/nav/destination", self.handle_nav_clear_destination)
+    app.router.add_get("/api/nav/search", self.handle_nav_search)
+    app.router.add_put("/api/nav/places/{slot}", self.handle_nav_place)
+    app.router.add_delete("/api/nav/places/{slot}", self.handle_nav_place)
+    app.router.add_post("/api/nav/favorites", self.handle_nav_favorites)
+    app.router.add_delete("/api/nav/favorites", self.handle_nav_favorites)
+    app.router.add_delete("/api/nav/recents", self.handle_nav_clear_recents)
+    app.router.add_post("/api/nav/token", self.handle_nav_token)
 
     # Vehicle
     app.router.add_get("/api/vehicle", self.handle_vehicle)
