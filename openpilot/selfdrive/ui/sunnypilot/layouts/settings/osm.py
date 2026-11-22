@@ -151,7 +151,7 @@ class OSMLayout(Widget):
     self._country_btn.action_item.set_value(ui_state.params.get("OsmLocationTitle") or "")
     self._state_btn.action_item.set_value(ui_state.params.get("OsmStateTitle") or "")
 
-    pending = ui_state.params.get_bool("OsmDbUpdatesCheck")
+    pending = ui_state.params.get_bool("OsmDbUpdatesCheck") or ui_state.params.get_bool("OsmDownloadPending")
     if downloading or pending:
       if downloading:
         device._reset_interactive_timeout()
@@ -160,7 +160,7 @@ class OSMLayout(Widget):
       progress = ui_state.params.get("OSMDownloadProgress")
       total = progress.get('total_files', 0) if progress else 0
       done = progress.get('downloaded_files', 0) if progress else 0
-      failed = total > 0 and not downloading and done < total
+      failed = total > 0 and not downloading and not pending and done < total
 
       if total > 0:
         progress_perc = max(0.0, min(100.0, (done / total) * 100.0))
