@@ -131,6 +131,28 @@ class TestHandlers(unittest.TestCase):
     urlopen.assert_not_called()
     self.assertEqual((47.1, 8.2), (res["results"][0]["latitude"], res["results"][0]["longitude"]))
 
-  def test_token_switches_routing(self):
-    self.assertEqual("mapbox", run(self.server.handle_nav_token(request("POST", "/", {"token": "pk.abc"})))["routing"])
+  def test_token_is_tested_before_saving(self):
+    good, bad = {"ok": True, "message": "ok"}, {"ok": False, "message": "Mapbox refused"}
+    with mock.patch.object(Server, "_nav_test_token", return_value=good):
+      self.assertEqual("mapbox", run(self.server.handle_nav_token(request("POST", "/", {"token": "pk.abc"})))["routing"])
     self.assertEqual("osm", run(self.server.handle_nav_token(request("POST", "/", {"token": ""})))["routing"])
+    with mock.patch.object(Server, "_nav_test_token", return_value=bad):
+      res = asyncio.run(self.server.handle_nav_token(request("POST", "/", {"token": "pk.bad"})))
+      self.assertEqual(422, res.status)
+      self.assertNotIn("NavMapboxToken", self.params.values)
+      run(self.server.handle_nav_token(request("POST", "/", {"token": "pk.bad", "force": True})))
+      self.assertEqual("pk.bad", self.params.values["NavMapboxToken"])
+    with self.assertRaises(web.HTTPBadRequest):
+      asyncio.run(self.server.handle_nav_token(request("POST", "/", {"token": "nonsense"})))
+
+  def test_token_test_reports_mapbox_errors(self):
+    import urllib.error
+    self.server._nav_position = None
+    for code, words in ((401, "invalid"), (403, "allowed")):
+      err = urllib.error.HTTPError("u", code, "x", {}, None)
+      with mock.patch("urllib.request.urlopen", side_effect=err):
+        result = self.server._nav_test_token("pk.x")
+      self.assertFalse(result["ok"])
+      self.assertIn(words, result["message"])
+    with self.assertRaises(web.HTTPBadRequest):  # nothing entered and nothing saved
+      asyncio.run(self.server.handle_nav_token_test(request("POST", "/", {})))

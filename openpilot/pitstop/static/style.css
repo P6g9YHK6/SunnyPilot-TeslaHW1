@@ -2026,8 +2026,15 @@ html:not([data-theme="light"]) #nav-map .leaflet-tile-pane { filter: invert(1) h
 .nav-place-actions { display: flex; gap: 0.3rem; flex-shrink: 0; }
 
 .nav-routing { font-size: 0.8rem; color: var(--text-dim); }
-.nav-routing summary { cursor: pointer; padding: 0.25rem 0; }
-.nav-routing p { margin: 0.5rem 0; line-height: 1.45; }
+.nav-routing h3 span { color: var(--text); text-transform: none; letter-spacing: 0; }
+.nav-routing p { margin: 0 0 0.6rem; line-height: 1.45; }
+.nav-token-saved { margin-bottom: 0.5rem; }
+.nav-token-saved code { color: var(--text); }
+.nav-token-actions { display: flex; gap: 0.4rem; align-items: center; margin-top: 0.5rem; flex-wrap: wrap; }
+.nav-token-help { margin-left: auto; color: var(--accent); font-size: 0.8rem; }
+.nav-token-result { margin-top: 0.5rem; min-height: 1em; }
+.nav-token-result.ok { color: var(--green); }
+.nav-token-result.bad { color: var(--red); }
 
 @media (max-width: 860px) {
   .nav-layout { grid-template-columns: 1fr; }
