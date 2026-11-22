@@ -10,6 +10,9 @@ from openpilot.common.params import Params
 
 from .constants import PITSTOP_DATA_DIR
 
+# mapd takes its download request from the memory params
+MEM_PARAMS_PATH = "/dev/shm/params"
+
 logger = logging.getLogger("pitstop")
 
 
@@ -79,7 +82,13 @@ class OsmMixin:
         }
       except Exception:
         download_progress = None
-    downloading = bool(self.params.get("OSMDownloadLocations"))
+    try:
+      requested = bool(Params(MEM_PARAMS_PATH).get("OSMDownloadLocations"))
+    except Exception:
+      requested = False
+    # pending covers the time before mapd picks it up, a wait for wifi, and a restart after a stall
+    pending = self.params.get_bool("OsmDownloadPending") or self.params.get_bool("OsmDbUpdatesCheck")
+    downloading = requested or pending
     country = self.params.get("OsmLocationName") or ""
     state = self.params.get("OsmStateName") or ""
     country_title = self.params.get("OsmLocationTitle") or ""
@@ -99,6 +108,7 @@ class OsmMixin:
       "state": state, "state_title": state_title,
       "size_bytes": self._get_map_size(),
       "downloading": downloading, "progress": download_progress,
+      "waiting_for_wifi": pending and not requested and self.params.get_bool("NetworkMetered"),
       "last_checked": last_checked,
     })
 
@@ -176,7 +186,8 @@ class OsmMixin:
         shutil.rmtree(offline_path)
       except Exception:
         pass
-    for param in ("OsmDownloadedDate", "OsmLocal", "OsmLocationName", "OsmLocationTitle", "OsmStateName", "OsmStateTitle"):
+    for param in ("OsmDownloadedDate", "OsmLocal", "OsmLocationName", "OsmLocationTitle", "OsmStateName", "OsmStateTitle",
+                  "OsmDownloadPending"):
       self.params.remove(param)
     logger.info("[OSM] maps deleted")
     return web.json_response({"status": "ok"})

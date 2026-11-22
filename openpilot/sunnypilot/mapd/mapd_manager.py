@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import json
 import platform
+import signal
 import os
 import glob
 import shutil
@@ -20,6 +21,7 @@ from openpilot.sunnypilot.mapd.live_map_data.osm_map_data import OsmMapData
 from openpilot.common.hardware.hw import Paths
 from openpilot.sunnypilot.mapd import MAPD_PATH
 from openpilot.sunnypilot.mapd.mapd_installer import VERSION, update_installed_version
+from openpilot.sunnypilot.mapd.download_supervisor import DownloadSupervisor
 
 # PFEIFER - MAPD {{
 params = Params()
@@ -71,6 +73,7 @@ def clear_downloaded_maps() -> None:
 def request_refresh_osm_location_data(nations: list[str], states: list[str] | None = None) -> None:
   params.put("OsmDownloadedDate", str(datetime.now().timestamp()), block=True)
   params.put_bool("OsmDbUpdatesCheck", False, block=True)
+  params.remove("OSMDownloadProgress")  # mapd only writes it once the first file is in, don't show the last run's
 
   osm_download_locations = {
     "nations": nations,
@@ -110,13 +113,91 @@ def filter_nations_and_states(nations: list[str], states: list[str] | None = Non
   return nations, states or []
 
 
-def update_osm_db() -> None:
+
+
+def selected_location() -> tuple[list[str], list[str]]:
+  country = params.get("OsmLocationName", return_default=True)
+  state = params.get("OsmStateName", return_default=True)
+  return filter_nations_and_states([country], [state])
+
+
+def clear_other_location_data(location: str) -> None:
+  """Map tiles are only ever added to the offline folder, so switching country would keep the old one's
+  tiles forever (and they are what mapd keeps using). Wipe them when the downloaded location differs."""
+  offline = f"{Paths.mapd_root()}/offline"
+  marker = f"{Paths.mapd_root()}/offline_location"  # beside the folder, mapd owns its contents
+  try:
+    with open(marker) as f:
+      if f.read() == location:
+        return
+  except OSError:
+    pass
+  if os.path.isdir(offline):
+    cloudlog.warning(f"mapd: offline map data is not for {location}, removing it")
+    shutil.rmtree(offline, ignore_errors=True)
+  with open(marker, "w") as f:
+    f.write(location)
+
+
+def request_download() -> None:
+  nations, states = selected_location()
+  clear_other_location_data(json.dumps({"nations": nations, "states": states}))
+  request_refresh_osm_location_data(nations, states)
+
+
+def download_progress() -> tuple[int, int]:
+  progress = params.get("OSMDownloadProgress") or {}
+  return int(progress.get("downloaded_files", 0)), int(progress.get("total_files", 0))
+
+
+def download_activity() -> tuple:
+  # the partial file in tmp grows while a tile downloads, the offline folder changes as tiles land
+  sizes = 0
+  for root in (f"{Paths.mapd_root()}/tmp", f"{Paths.mapd_root()}/offline"):
+    for dirpath, _, filenames in os.walk(root):
+      for name in filenames:
+        try:
+          sizes += os.path.getsize(os.path.join(dirpath, name))
+        except OSError:
+          pass
+  return download_progress(), sizes
+
+
+def restart_mapd() -> None:
+  # the manager starts it again; match the binary itself so the car stack is never touched
+  target = os.path.realpath(MAPD_PATH)
+  for pid in os.listdir("/proc"):
+    if not pid.isdigit():
+      continue
+    try:
+      if os.path.realpath(f"/proc/{pid}/exe") == target:
+        os.kill(int(pid), signal.SIGKILL)
+        cloudlog.warning(f"mapd: killed stalled mapd (pid {pid})")
+    except OSError:
+      pass
+
+
+def make_download_supervisor() -> DownloadSupervisor:
+  return DownloadSupervisor(
+    is_pending=lambda: params.get_bool("OsmDownloadPending"),
+    set_pending=lambda v: params.put_bool("OsmDownloadPending", v),
+    is_metered=lambda: params.get_bool("NetworkMetered"),
+    request=request_download,
+    progress=download_progress,
+    activity=download_activity,
+    restart_mapd=restart_mapd,
+    log=cloudlog.warning,
+  )
+
+
+def update_osm_db(supervisor: DownloadSupervisor) -> None:
+  # OsmDbUpdatesCheck is the button (UI, sunnylink, pitstop), OsmDownloadPending keeps the job alive across reboots
   if params.get_bool("OsmDbUpdatesCheck"):
     cleanup_old_osm_data(get_files_for_cleanup())
-    country = params.get("OsmLocationName", return_default=True)
-    state = params.get("OsmStateName", return_default=True)
-    filtered_nations, filtered_states = filter_nations_and_states([country], [state])
-    request_refresh_osm_location_data(filtered_nations, filtered_states)
+    params.put_bool("OsmDownloadPending", True)
+    params.put_bool("OsmDbUpdatesCheck", False)
+    supervisor.requested = False
+  supervisor.update()
 
   if not mem_params.get("OSMDownloadBounds"):
     mem_params.put("OSMDownloadBounds", "", block=True)
@@ -132,6 +213,7 @@ def main_thread():
 
   rk = Ratekeeper(1, print_delay_threshold=None)
   live_map_sp = OsmMapData()
+  supervisor = make_download_supervisor()
 
   # Create folder needed for OSM
   try:
@@ -148,8 +230,9 @@ def main_thread():
     if params.get("Mapd_ClearCache"):
       clear_downloaded_maps()
       params.remove("Mapd_ClearCache")
+      params.remove("OsmDownloadPending")
 
-    update_osm_db()
+    update_osm_db(supervisor)
     live_map_sp.tick()
     rk.keep_time()
 

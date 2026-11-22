@@ -3137,7 +3137,9 @@ function updateMapProgress() {
     if (total > 0) pct = Math.round((done / total) * 100);
 
     progressFill.style.width = pct + '%';
-    progressText.textContent = `${pct}% (${done}/${total} files)`;
+    if (mapsData.waiting_for_wifi) progressText.textContent = 'Waiting for Wi-Fi (maps are large, not downloaded on a metered network)';
+    else if (!total) progressText.textContent = 'Starting download...';
+    else progressText.textContent = `${pct}% (${done}/${total} files)`;
 
     pollMapProgress();
   } else {
