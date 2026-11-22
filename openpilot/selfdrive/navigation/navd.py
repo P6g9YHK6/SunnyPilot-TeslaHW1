@@ -9,7 +9,8 @@ from openpilot.common.api import API_HOST, Api
 from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
-from openpilot.selfdrive.navigation.helpers import latest_gps_source
+from openpilot.selfdrive.navigation.helpers import latest_position
+from openpilot.selfdrive.navigation.osrm import OSRM_HOST, osrm_params, osrm_to_mapbox
 from openpilot.selfdrive.navigation.route import along_path, local_meters
 
 REROUTE_DISTANCE = 25
@@ -50,20 +51,21 @@ class RouteEngine:
     self.recompute_hold = 0
     self.reroute_counter = 0
 
-    self.mapbox_token = os.environ.get("MAPBOX_TOKEN")
+    self.mapbox_token = os.environ.get("MAPBOX_TOKEN") or self.params.get("NavMapboxToken") or None
     self.api = Api(self.params.get("DongleId")) if self.mapbox_token is None else None
     self.mapbox_host = "https://api.mapbox.com" if self.mapbox_token is not None else API_HOST.rstrip('/') + '/v1/nav'
+    # comma's routing is a comma prime feature; without it (a 403) route with OpenStreetMap instead
+    self.use_osrm = False
 
   def update(self):
     self.sm.update(0)
 
-    source = latest_gps_source(self.sm)
-    if source is not None:
-      gps = self.sm[source]
-      self.last_position, self.last_bearing = (gps.longitude, gps.latitude), gps.bearingDeg
+    position = latest_position(self.sm)
+    if position is not None:
+      self.last_position, self.last_bearing = (position.longitude, position.latitude), position.bearing
     route = self.route
     try:
-      self.recompute_route(gps_ok=source is not None)
+      self.recompute_route(gps_ok=position is not None)
       self.send_instruction()
     except Exception:
       cloudlog.exception("navd.failed_to_compute")
@@ -101,31 +103,39 @@ class RouteEngine:
     if lang is not None:
       lang = lang.replace('main_', '')
 
-    token = self.mapbox_token
-    if self.api is not None:
-      token = self.api.get_token()
-
-    params = {
-      'access_token': token,
-      'geometries': 'geojson',
-      'overview': 'full',
-      'steps': 'true',
-      'banner_instructions': 'true',
-      'alternatives': 'false',
-      'language': lang,
-    }
-    if self.last_bearing is not None:
-      params['bearings'] = f"{(self.last_bearing + 360) % 360:.0f},90;"
-
     coords_str = ';'.join(f'{lon},{lat}' for lon, lat in (self.last_position, destination))
-    url = self.mapbox_host + '/directions/v5/mapbox/driving-traffic/' + coords_str
     try:
-      resp = requests.get(url, params=params, timeout=10)
+      if self.use_osrm:
+        resp = requests.get(f"{OSRM_HOST}/route/v1/driving/{coords_str}", params=osrm_params(self.last_bearing), timeout=10)
+      else:
+        token = self.mapbox_token
+        if self.api is not None:
+          token = self.api.get_token()
+
+        params = {
+          'access_token': token,
+          'geometries': 'geojson',
+          'overview': 'full',
+          'steps': 'true',
+          'banner_instructions': 'true',
+          'alternatives': 'false',
+          'language': lang,
+        }
+        if self.last_bearing is not None:
+          params['bearings'] = f"{(self.last_bearing + 360) % 360:.0f},90;"
+
+        url = self.mapbox_host + '/directions/v5/mapbox/driving-traffic/' + coords_str
+        resp = requests.get(url, params=params, timeout=10)
+        if resp.status_code == 403 and self.mapbox_token is None:
+          cloudlog.warning("comma navigation is not available on this device, routing with OpenStreetMap")
+          self.use_osrm = True
+          self.recompute_hold = 0
+          return self.calculate_route(destination)
       if resp.status_code != 200:
         cloudlog.event("API request failed", status_code=resp.status_code, text=resp.text, error=True)
       resp.raise_for_status()
 
-      r = resp.json()
+      r = osrm_to_mapbox(resp.json()) if self.use_osrm else resp.json()
       if len(r['routes']):
         self.route = r['routes'][0]['legs'][0]['steps']
         self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
@@ -212,7 +222,7 @@ class RouteEngine:
 
 def main():
   pm = messaging.PubMaster(['navInstruction', 'navRoute'])
-  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal'])
+  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'carStateSP'])
 
   rk = Ratekeeper(1.0)
   route_engine = RouteEngine(sm, pm)
