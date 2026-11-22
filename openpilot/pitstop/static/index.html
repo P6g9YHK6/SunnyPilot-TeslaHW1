@@ -16,6 +16,7 @@
       <button class="nav-btn" data-page="settings">Settings</button>
       <button class="nav-btn" data-page="models">Models</button>
       <button class="nav-btn" data-page="vehicle">Vehicle</button>
+      <button class="nav-btn" data-page="navigate">Navigate</button>
       <button class="nav-btn" data-page="maps">Maps</button>
       <button class="nav-btn" data-page="backup">Backups</button>
       <button class="nav-btn" data-page="params">Params</button>
@@ -188,6 +189,49 @@
         </div>
         <div class="map-last-checked">
           <span>Last checked: </span><span id="map-last-checked">Never</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="page-navigate" class="page">
+      <h1>Navigate</h1>
+      <p class="page-desc">Choose a destination and openpilot routes to it, the same as comma connect's navigation</p>
+      <div id="nav-notice"></div>
+      <div class="nav-layout">
+        <div class="nav-side">
+          <div class="card nav-current" id="nav-current"><div class="card-body">Loading...</div></div>
+          <div class="nav-search-row">
+            <div class="search-wrap search-wrap--full">
+              <input type="text" id="nav-search" placeholder="Search a place, or paste coordinates or a map link" enterkeyhint="search"
+                     onkeydown="if(event.key==='Enter')navSearch()">
+              <button class="search-clear" onclick="navClearSearch()" title="Clear search">&#10005;</button>
+            </div>
+            <button class="btn btn-primary" onclick="navSearch()">Search</button>
+          </div>
+          <div id="nav-results"></div>
+          <div class="nav-quick" id="nav-quick"></div>
+          <div class="nav-list-section">
+            <h3>Favorites</h3>
+            <div id="nav-favorites"></div>
+          </div>
+          <div class="nav-list-section">
+            <h3>Recent <button class="btn btn-sm nav-h3-btn" id="nav-recents-clear" onclick="navClearRecents()">Clear</button></h3>
+            <div id="nav-recents"></div>
+          </div>
+          <details class="nav-routing">
+            <summary>Routing: <span id="nav-routing-name">…</span></summary>
+            <p id="nav-routing-desc"></p>
+            <div class="nav-search-row">
+              <div class="search-wrap search-wrap--full">
+                <input type="password" id="nav-token" placeholder="Mapbox access token (optional)" autocomplete="off">
+              </div>
+              <button class="btn" onclick="navSaveToken()">Save</button>
+            </div>
+          </details>
+        </div>
+        <div class="nav-map-wrap">
+          <div id="nav-map"></div>
+          <div id="nav-map-fallback" class="nav-map-fallback">Loading map…</div>
         </div>
       </div>
     </div>

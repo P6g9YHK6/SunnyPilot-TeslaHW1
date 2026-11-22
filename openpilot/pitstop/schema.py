@@ -19,6 +19,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
       {"name": "models", "description": "Model download and management"},
       {"name": "signals", "description": "DBC-decoded CAN signal sending"},
       {"name": "can", "description": "Raw CAN frame sending"},
+      {"name": "navigation", "description": "Point to point navigation"},
     ],
     "paths": {
       "/api/status": {
@@ -483,6 +484,23 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
       },
     },
   }
+
+  place = {"type": "object", "required": ["latitude", "longitude"], "properties": {
+    "latitude": {"type": "number", "minimum": -90, "maximum": 90}, "longitude": {"type": "number", "minimum": -180, "maximum": 180},
+    "name": {"type": "string"}, "address": {"type": "string"}}}
+  place_body = {"required": True, "content": {"application/json": {"schema": place}}}
+  schema["paths"].update({
+    "/api/nav/status": {"get": {"tags": ["navigation"], "summary": "Destination, position, next maneuver, route and saved places",
+                                "responses": {"200": {"description": "Navigation state"}}}},
+    "/api/nav/destination": {
+      "post": {"tags": ["navigation"], "summary": "Navigate to a place (what athena's setNavDestination does)", "requestBody": place_body,
+               "responses": {"200": {"description": "Destination set"}, "400": {"description": "Invalid coordinates"}}},
+      "delete": {"tags": ["navigation"], "summary": "Stop navigating", "responses": {"200": {"description": "Destination cleared"}}},
+    },
+    "/api/nav/search": {"get": {"tags": ["navigation"], "summary": "Search places (OpenStreetMap), or parse coordinates / a map link",
+                                "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}],
+                                "responses": {"200": {"description": "Results"}, "503": {"description": "Search unavailable"}}}},
+  })
 
   if dbc is not None:
     for msg in dbc.msgs.values():
