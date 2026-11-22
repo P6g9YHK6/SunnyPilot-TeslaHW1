@@ -3658,12 +3658,13 @@ function renderNav() {
     mapbox: ['Mapbox (your token)', 'Routes come from Mapbox with your access token, including live traffic.'],
     comma: ['comma', "Routes come from comma's navigation service (comma prime)."],
     osm: ['OpenStreetMap', "This device has no comma prime, which comma's routing needs, so routes come from the free OpenStreetMap " +
-      'routing service (no live traffic). A Mapbox access token, free for personal use, adds traffic. It applies from the next drive.'],
+      'routing service (no live traffic). A Mapbox access token (free tier: 100,000 routes a month) adds live traffic.'],
   }[s.routing] || [s.routing, ''];
   document.getElementById('nav-routing-name').textContent = routing[0];
   document.getElementById('nav-routing-desc').textContent = routing[1];
-  const token = document.getElementById('nav-token');
-  if (document.activeElement !== token) token.placeholder = s.mapbox_token_set ? 'Token saved (enter a new one, or leave empty and save to remove)' : 'Mapbox access token (optional)';
+  document.getElementById('nav-token-saved').innerHTML = s.mapbox_token_set
+    ? `Saved token: <code>${escHtml(s.mapbox_token_masked)}</code>` : 'No Mapbox token saved.';
+  document.getElementById('nav-token-remove').style.display = s.mapbox_token_set ? '' : 'none';
 
   updateNavMap();
 }
@@ -3793,12 +3794,51 @@ async function navEnable() {
   } catch {}
 }
 
-async function navSaveToken() {
-  const input = document.getElementById('nav-token');
+function navTokenResult(ok, msg) {
+  const el = document.getElementById('nav-token-result');
+  el.className = 'nav-token-result ' + (ok ? 'ok' : 'bad');
+  el.textContent = msg;
+}
+
+async function navTestToken() {
+  const token = document.getElementById('nav-token').value.trim();
+  if (!token && !navState?.mapbox_token_set) { navTokenResult(false, 'Enter a token first.'); return; }
+  navTokenResult(true, token ? 'Testing the entered token…' : 'Testing the saved token…');
   try {
-    await api('/api/nav/token', { method: 'POST', body: JSON.stringify({ token: input.value.trim() }) });
-    toast(input.value.trim() ? 'Mapbox token saved, used from the next drive' : 'Mapbox token removed', 'success');
+    const r = await api('/api/nav/token/test', { method: 'POST', body: JSON.stringify({ token }), silent: true });
+    navTokenResult(r.ok, r.message);
+  } catch (e) { navTokenResult(false, e.message); }
+}
+
+async function navSaveToken(force) {
+  const input = document.getElementById('nav-token');
+  const token = input.value.trim();
+  if (!token) { navTokenResult(false, 'Enter a token to save.'); return; }
+  navTokenResult(true, 'Testing before saving…');
+  try {
+    const res = await fetch('/api/nav/token', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                                body: JSON.stringify({ token, force: !!force }) });
+    const text = await res.text();
+    let r = {}; try { r = JSON.parse(text); } catch { r = { message: text }; }
+    if (res.status === 422) {
+      navTokenResult(false, r.message);
+      showModal('Token test failed', `<p>${escHtml(r.message)}</p><p>Save it anyway? Routing falls back to OpenStreetMap while Mapbox refuses it.</p>`, [
+        { label: 'Cancel', action: '', cls: '' },
+        { label: 'Save anyway', action: 'navSaveToken(true)', cls: 'btn-danger' },
+      ]);
+      return;
+    }
+    if (!res.ok) { navTokenResult(false, r.message || text); return; }
     input.value = '';
+    navTokenResult(true, 'Saved. navd uses it from the next drive (or after a restart while driving).');
+    refreshNav(true);
+  } catch (e) { navTokenResult(false, e.message); }
+}
+
+async function navRemoveToken() {
+  try {
+    await api('/api/nav/token', { method: 'POST', body: JSON.stringify({ token: '' }) });
+    navTokenResult(true, 'Token removed, routing with ' + (navState?.routing === 'comma' ? 'comma' : 'OpenStreetMap') + ' from the next drive.');
     refreshNav(true);
   } catch {}
 }

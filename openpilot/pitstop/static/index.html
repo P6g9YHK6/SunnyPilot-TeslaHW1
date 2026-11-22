@@ -218,16 +218,23 @@
             <h3>Recent <button class="btn btn-sm nav-h3-btn" id="nav-recents-clear" onclick="navClearRecents()">Clear</button></h3>
             <div id="nav-recents"></div>
           </div>
-          <details class="nav-routing">
-            <summary>Routing: <span id="nav-routing-name">…</span></summary>
+          <div class="card nav-routing">
+            <h3>Routing: <span id="nav-routing-name">…</span></h3>
             <p id="nav-routing-desc"></p>
+            <div class="nav-token-saved" id="nav-token-saved"></div>
             <div class="nav-search-row">
               <div class="search-wrap search-wrap--full">
-                <input type="password" id="nav-token" placeholder="Mapbox access token (optional)" autocomplete="off">
+                <input type="password" id="nav-token" placeholder="Mapbox access token (pk.…)" autocomplete="off" spellcheck="false">
               </div>
-              <button class="btn" onclick="navSaveToken()">Save</button>
             </div>
-          </details>
+            <div class="nav-token-actions">
+              <button class="btn btn-sm" onclick="navTestToken()">Test</button>
+              <button class="btn btn-sm btn-primary" onclick="navSaveToken()">Save</button>
+              <button class="btn btn-sm btn-danger" id="nav-token-remove" onclick="navRemoveToken()">Remove</button>
+              <a class="nav-token-help" href="https://account.mapbox.com/access-tokens/" target="_blank" rel="noopener">Get a token</a>
+            </div>
+            <div class="nav-token-result" id="nav-token-result"></div>
+          </div>
         </div>
         <div class="nav-map-wrap">
           <div id="nav-map"></div>
