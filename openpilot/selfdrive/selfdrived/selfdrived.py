@@ -30,6 +30,8 @@ from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
 from openpilot.sunnypilot import get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.controller import IntelligentCruiseButtonManagement
+from openpilot.sunnypilot.selfdrive.car.set_speed_follow import SetSpeedFollower
+from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.sunnypilot.selfdrive.selfdrived.button_state_tracker import ButtonStateTracker
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 
@@ -175,6 +177,7 @@ class SelfdriveD:
 
     self.mads = ModularAssistiveDrivingSystem(self)
     self.icbm = IntelligentCruiseButtonManagement(self.CP, self.CP_SP)
+    self.set_speed_follower = SetSpeedFollower(self.CP.brand == "tesla" and bool(self.CP_SP.flags & TeslaFlagsSP.SET_SPEED_FOLLOW))
 
     self.car_events_sp = CarSpecificEventsSP(self.CP, self.CP_SP)
 
@@ -519,6 +522,7 @@ class SelfdriveD:
         self.events.add(EventName.personalityChanged)
 
     self.icbm.run(CS, self.sm['carControl'], self.sm['longitudinalPlanSP'], self.is_metric)
+    self.set_speed_follower.update(CS, self.sm['longitudinalPlanSP'], self.is_metric)
 
   def data_sample(self):
     _car_state = messaging.recv_one(self.car_state_sock)
@@ -624,9 +628,14 @@ class SelfdriveD:
     mads.available = self.mads.enabled_toggle
 
     icbm = ss_sp.intelligentCruiseButtonManagement
-    icbm.state = self.icbm.state
-    icbm.sendButton = self.icbm.cruise_button
-    icbm.vTarget = self.icbm.v_target
+    if self.set_speed_follower.enabled:  # the same channel to the car, vTarget in m/s
+      icbm.state = self.set_speed_follower.state
+      icbm.sendButton = self.set_speed_follower.cruise_button
+      icbm.vTarget = self.set_speed_follower.v_target
+    else:
+      icbm.state = self.icbm.state
+      icbm.sendButton = self.icbm.cruise_button
+      icbm.vTarget = self.icbm.v_target
 
     self.button_state_tracker.publish(ss_sp)
 

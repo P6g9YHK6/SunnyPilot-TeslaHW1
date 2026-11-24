@@ -2556,6 +2556,25 @@
               "type": "offroad_only"
             }
           ]
+        },
+        {
+          "key": "TeslaSetSpeedFollowsLimit",
+          "widget": "toggle",
+          "needs_onroad_cycle": true,
+          "title": "Set Speed Follows the Speed Limit (Alpha)",
+          "description": "While cruise is on, sunnypilot presses the cruise stalk up or down so the car's own set speed matches the current speed limit plus your offset (Speed Limit settings), shown on the dash as usual. Moving the stalk yourself pauses it until the limit changes; braking or the accelerator pause it too. The car's minimum set speed still applies. Warning: this sends stalk presses on the car's CAN bus; watch the set speed on the first drives and turn it off if the car reports a steering column or cruise fault.",
+          "visibility": [
+            {
+              "type": "capability",
+              "field": "tesla_mads_stalk",
+              "equals": true
+            }
+          ],
+          "enablement": [
+            {
+              "type": "offroad_only"
+            }
+          ]
         }
       ]
     },
