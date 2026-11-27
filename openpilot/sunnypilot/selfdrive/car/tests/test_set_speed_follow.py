@@ -3,7 +3,8 @@ from types import SimpleNamespace
 
 from openpilot.cereal import custom
 from opendbc.car.structs import car
-from openpilot.sunnypilot.selfdrive.car.set_speed_follow import SetSpeedFollower
+from openpilot.common.realtime import DT_CTRL
+from openpilot.sunnypilot.selfdrive.car.set_speed_follow import STABLE_TIME, SetSpeedFollower
 
 State = custom.IntelligentCruiseButtonManagement.IntelligentCruiseButtonManagementState
 Send = custom.IntelligentCruiseButtonManagement.SendButtonState
@@ -23,10 +24,25 @@ class TestSetSpeedFollower(unittest.TestCase):
   def setUp(self):
     self.f = SetSpeedFollower(True)
 
-  def step(self, set_kph, limit_kph, **kwargs):
+  def step(self, set_kph, limit_kph, frames=int(STABLE_TIME / DT_CTRL) + 1, **kwargs):
+    # by default long enough for the limit to count as stable
     valid = kwargs.pop("valid", True)
-    self.f.update(cs(set_kph, **kwargs), lp(limit_kph, valid), True)
+    for _ in range(frames):
+      self.f.update(cs(set_kph, **kwargs), lp(limit_kph, valid), True)
     return self.f.cruise_button
+
+  def test_flickering_limit_is_ignored(self):
+    self.assertEqual(Send.none, self.step(80, 80))
+    for limit in (60, 80, 60, 80):  # each held 1 s, like the junction in drive 00001317
+      self.assertEqual(Send.none, self.step(80, limit, frames=int(1.0 / DT_CTRL)))
+    self.assertEqual(Send.none, self.step(80, 60, frames=int(1.9 / DT_CTRL)))
+    self.assertEqual(Send.decrease, self.step(80, 60, frames=int(0.2 / DT_CTRL)))  # held 2 s now
+
+  def test_flicker_does_not_end_a_manual_override(self):
+    self.step(80, 80)
+    self.step(70, 80, frames=1, buttons=[ButtonType.decelCruise])
+    self.assertEqual(Send.none, self.step(70, 60, frames=int(1.0 / DT_CTRL)))
+    self.assertEqual(Send.none, self.step(70, 80))
 
   def test_follows_up_and_down(self):
     self.assertEqual(Send.increase, self.step(50, 80))
@@ -42,7 +58,7 @@ class TestSetSpeedFollower(unittest.TestCase):
 
   def test_manual_change_wins_until_the_limit_changes(self):
     self.assertEqual(Send.increase, self.step(60, 80))
-    self.assertEqual(Send.none, self.step(60, 80, buttons=[ButtonType.decelCruise]))
+    self.assertEqual(Send.none, self.step(60, 80, frames=1, buttons=[ButtonType.decelCruise]))
     for _ in range(5):
       self.assertEqual(Send.none, self.step(55, 80))  # the driver's 55 stays
     self.assertEqual(Send.increase, self.step(55, 100))  # a new limit: follow again
