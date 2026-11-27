@@ -460,6 +460,9 @@ struct CarStateSP @0xb86e6369214c01c8 {
   carGpsLongitude @3 :Float64;
   carGpsBearing @4 :Float32;  # deg, negative if unknown
   carGpsAccuracy @5 :Float32;  # m
+
+  # the car's own follow distance setting, 1 (closest) to 7 (farthest), 0 if unknown
+  accFollowDistance @6 :UInt8;
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {

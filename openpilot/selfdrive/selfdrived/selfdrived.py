@@ -31,6 +31,7 @@ from openpilot.sunnypilot import get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.controller import IntelligentCruiseButtonManagement
 from openpilot.sunnypilot.selfdrive.car.set_speed_follow import SetSpeedFollower
+from openpilot.sunnypilot.selfdrive.car.follow_distance import FollowDistanceDial
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.sunnypilot.selfdrive.selfdrived.button_state_tracker import ButtonStateTracker
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
@@ -109,10 +110,15 @@ class SelfdriveD:
                                    'carOutput', 'driverMonitoringState', 'longitudinalPlan', 'deviceMotion', 'lateralDelay',
                                    'managerState', 'vehicleParameters', 'radarState', 'lateralTorqueParameters',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug', 'userBookmark',
-                                   'lateralManeuverPlan', 'modelDataV2SP', 'longitudinalPlanSP'] + \
+                                   'lateralManeuverPlan', 'modelDataV2SP', 'longitudinalPlanSP', 'carStateSP'] + \
                                    self.camera_packets + self.sensor_packets + self.gps_packets,
                                   ignore_alive=ignore, ignore_avg_freq=ignore,
                                   ignore_valid=ignore, frequency=int(1/DT_CTRL))
+    # only read for the follow distance dial: never a reason for a comm issue
+    self.sm.ignore_alive.append('carStateSP')
+    self.sm.ignore_avg_freq.append('carStateSP')
+    self.sm.ignore_valid.append('carStateSP')
+    self.follow_distance_dial = FollowDistanceDial()
 
     # read params
     self.is_metric = self.params.get_bool("IsMetric")
@@ -520,6 +526,14 @@ class SelfdriveD:
         self.personality = (self.personality - 1) % 3
         self.params.put('LongitudinalPersonality', self.personality)
         self.events.add(EventName.personalityChanged)
+
+      # the car's follow distance dial picks the personality when it's moved
+      personality, changed = self.follow_distance_dial.update(self.sm['carStateSP'].accFollowDistance, self.personality)
+      if personality != self.personality:
+        self.personality = personality
+        self.params.put('LongitudinalPersonality', self.personality)
+        if changed:
+          self.events.add(EventName.personalityChanged)
 
     self.icbm.run(CS, self.sm['carControl'], self.sm['longitudinalPlanSP'], self.is_metric)
     self.set_speed_follower.update(CS, self.sm['longitudinalPlanSP'], self.is_metric)
