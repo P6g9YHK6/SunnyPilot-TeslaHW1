@@ -9,6 +9,7 @@ from openpilot.cereal import log, custom
 
 from opendbc.car import structs
 from opendbc.car.hyundai.values import HyundaiFlags
+from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.common.params import Params
 from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake, read_steering_mode_param, MADS_NO_ACC_MAIN_BUTTON
 from openpilot.sunnypilot.mads.state import StateMachine, GEARS_ALLOW_PAUSED_SILENT
@@ -48,6 +49,10 @@ class ModularAssistiveDrivingSystem:
     if self.CP.brand == "tesla":
       self.allow_always = True
 
+    # Tesla HW1 cruise stalk: a pull with cruise off is cruise only, a pull with cruise on or the side button turns
+    # steering on (never off), pushing away turns everything off and a firm wheel turn only ends steering
+    self.stalk_switching = self.CP.brand == "tesla" and bool(self.CP_SP.flags & TeslaFlagsSP.MADS_STALK)
+
     if self.CP.brand in MADS_NO_ACC_MAIN_BUTTON:
       self.no_main_cruise = True
 
@@ -80,6 +85,10 @@ class ModularAssistiveDrivingSystem:
   def block_unified_engagement_mode(self) -> bool:
     # UEM disabled
     if not self.unified_engagement_mode:
+      return True
+
+    # engaging cruise never brings steering with it, the stalk asks for steering on its own
+    if self.stalk_switching:
       return True
 
     if self.enabled:
@@ -168,6 +177,12 @@ class ModularAssistiveDrivingSystem:
           self.events_sp.add(EventNameSP.lkasEnable)
 
     for be in CS.buttonEvents:
+      if self.stalk_switching:
+        if be.pressed and be.type == ButtonType.lkas and not self.enabled:
+          self.events_sp.add(EventNameSP.lkasEnable)
+        elif be.pressed and be.type == ButtonType.cancel and self.enabled:
+          self.events_sp.add(EventNameSP.lkasDisable)
+        continue
       if be.type == ButtonType.cancel:
         if not self.selfdrive.enabled and self.selfdrive.enabled_prev:
           self.events_sp.add(EventNameSP.manualLongitudinalRequired)
