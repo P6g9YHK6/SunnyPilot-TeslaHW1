@@ -116,7 +116,7 @@ class SelfdriveD:
                                   ignore_valid=ignore, frequency=int(1/DT_CTRL))
     # only read for the follow distance dial: never a reason for a comm issue
     self.sm.ignore_alive.append('carStateSP')
-    self.sm.ignore_avg_freq.append('carStateSP')
+    self.sm.ignore_average_freq.append('carStateSP')
     self.sm.ignore_valid.append('carStateSP')
     self.follow_distance_dial = FollowDistanceDial()
 
