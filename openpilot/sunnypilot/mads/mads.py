@@ -11,6 +11,7 @@ from opendbc.car import structs
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.common.params import Params
+from openpilot.selfdrive.selfdrived.events import ET
 from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake, read_steering_mode_param, MADS_NO_ACC_MAIN_BUTTON
 from openpilot.sunnypilot.mads.state import StateMachine, GEARS_ALLOW_PAUSED_SILENT
 
@@ -98,6 +99,13 @@ class ModularAssistiveDrivingSystem:
       return True
 
     return False
+
+  def remove_steering_faults_while_off(self) -> None:
+    # HW1 stalk scheme, cruise only: the wheel turn that ends steering makes EPAS inhibit for a moment. That fault is
+    # about steering, which is off, so it must neither alert nor soft disable cruise.
+    if self.stalk_switching and (not self.enabled or self.events_sp.has(EventNameSP.lkasDisable)):
+      self.events.remove(EventName.steerTempUnavailable)
+      self.events.remove(EventName.steerTempUnavailableSilent)
 
   def get_wrong_car_mode(self, alert_only: bool) -> None:
     if alert_only:
@@ -231,7 +239,13 @@ class ModularAssistiveDrivingSystem:
     self.update_events(CS)
 
     if not self.CP.passive and self.selfdrive.initialized:
+      enabled_prev = self.enabled
       self.enabled, self.active = self.state_machine.update()
+
+      # HW1 stalk scheme: steering joins while cruise is already engaged, so the usual engage sound (played only
+      # when openpilot isn't engaged yet) never comes. Play it for steering joining.
+      if self.stalk_switching and self.enabled and not enabled_prev and self.selfdrive.enabled:
+        self.selfdrive.state_machine.current_alert_types.append(ET.ENABLE)
 
     # Copy of previous SelfdriveD states for MADS events handling
     self.selfdrive.enabled_prev = self.selfdrive.enabled
