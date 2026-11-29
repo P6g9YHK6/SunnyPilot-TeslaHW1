@@ -7,7 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 
 from openpilot.cereal import log, custom
 from opendbc.car import structs
-from openpilot.selfdrive.selfdrived.events import Events
+from openpilot.selfdrive.selfdrived.events import Events, ET
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake
 from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
@@ -101,6 +101,53 @@ class TestStalkSwitching(OpenpilotTestCase):
     mads.enabled = True
     mads.update_events(make_car_state((ButtonType.lkas, True)))
     assert sd.events_sp.has(EventNameSP.lkasDisable)
+
+
+class TestFeedback(OpenpilotTestCase):
+  def _steering_joins(self, mocker, stalk, cruise):
+    mads, sd = make_mads(mocker, stalk)
+    sd.initialized = True
+    sd.state_machine.current_alert_types = []
+    sd.enabled = sd.enabled_prev = cruise
+    mads.update(make_car_state((structs.CarState.ButtonEvent.Type.lkas, True)))
+    return mads, sd
+
+  def test_engage_sound_when_steering_joins_cruise(self, mocker):
+    mads, sd = self._steering_joins(mocker, stalk=True, cruise=True)
+    assert mads.enabled
+    assert ET.ENABLE in sd.state_machine.current_alert_types
+
+  def test_no_extra_sound_without_cruise(self, mocker):
+    # with cruise off the MADS state machine already adds it once
+    mads, sd = self._steering_joins(mocker, stalk=True, cruise=False)
+    assert mads.enabled
+    assert sd.state_machine.current_alert_types.count(ET.ENABLE) == 1
+
+
+class TestSteeringFaultWhileOff(OpenpilotTestCase):
+  FAULTS = (EventName.steerTempUnavailable, EventName.steerTempUnavailableSilent)
+
+  def _run(self, mocker, stalk=True, steering=False, disabling=False):
+    mads, sd = make_mads(mocker, stalk)
+    mads.enabled = steering
+    for e in self.FAULTS:
+      sd.events.add(e)
+    if disabling:
+      sd.events_sp.add(EventNameSP.lkasDisable)
+    mads.remove_steering_faults_while_off()
+    return [sd.events.has(e) for e in self.FAULTS]
+
+  def test_ignored_with_steering_off(self, mocker):
+    assert self._run(mocker) == [False, False]
+
+  def test_ignored_on_the_frame_steering_ends(self, mocker):
+    assert self._run(mocker, steering=True, disabling=True) == [False, False]
+
+  def test_kept_with_steering_on(self, mocker):
+    assert self._run(mocker, steering=True) == [True, True]
+
+  def test_kept_without_the_flag(self, mocker):
+    assert self._run(mocker, stalk=False) == [True, True]
 
 
 class TestWheelTurn(OpenpilotTestCase):

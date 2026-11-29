@@ -287,6 +287,7 @@ class SelfdriveD:
 
       car_events_sp = self.car_events_sp.update(CS, self.events).to_msg()
       self.events_sp.add_from_msg(car_events_sp)
+      self.mads.remove_steering_faults_while_off()
 
       if self.CP.notCar:
         # wait for everything to init first
