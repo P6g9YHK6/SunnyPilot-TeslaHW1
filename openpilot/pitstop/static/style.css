@@ -1219,6 +1219,27 @@ html[data-theme="hc"] .btn-download { border-width: 2px; }
 .toast.success { border-color: rgba(62,207,142,0.4); background: var(--green-dim); color: var(--green); }
 .toast.error   { border-color: rgba(248,113,113,0.4); background: var(--red-dim);   color: var(--red);   }
 
+/* Connection banner: shown while the comma can't be reached */
+.conn-banner {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin: 0;
+  padding: 0.7rem 1rem;
+  border-bottom: 1px solid transparent;
+  font-size: 0.9rem;
+}
+.conn-banner.hidden { display: none; }
+.conn-banner.offline { background: var(--red-dim); color: var(--red); border-color: rgba(248,113,113,0.4); }
+.conn-banner.restored { background: var(--green-dim); color: var(--green); border-color: rgba(62,207,142,0.4); }
+.conn-banner .conn-text { display: flex; flex-direction: column; gap: 0.15rem; flex: 1; }
+.conn-banner .conn-meta { opacity: 0.8; font-size: 0.8rem; }
+.conn-banner .btn { flex-shrink: 0; }
+.toast { cursor: pointer; }
+
 /* ─── Responsive / Touch ────────────────────────────────────────── */
 
 /* Tablet portrait + large phone landscape (600–900px) */

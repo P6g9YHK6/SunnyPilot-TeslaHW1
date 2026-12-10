@@ -81,3 +81,32 @@ class TestProblems(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class TestErrorMiddleware:
+  def test_api_crash_becomes_readable_json(self):
+    import asyncio
+    import json
+    from aiohttp.test_utils import make_mocked_request
+    from openpilot.pitstop.server import access_log_middleware
+
+    async def broken(request):
+      raise NameError("name 'Paths' is not defined")
+
+    resp = asyncio.run(access_log_middleware(make_mocked_request("GET", "/api/storage"), broken))
+    assert resp.status == 500
+    body = json.loads(resp.body)
+    assert body["error"] == "NameError: name 'Paths' is not defined"
+    assert body["path"] == "/api/storage"
+
+  def test_non_api_crash_still_raises(self):
+    import asyncio
+    import pytest
+    from aiohttp.test_utils import make_mocked_request
+    from openpilot.pitstop.server import access_log_middleware
+
+    async def broken(request):
+      raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+      asyncio.run(access_log_middleware(make_mocked_request("GET", "/"), broken))
