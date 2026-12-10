@@ -1,7 +1,7 @@
 name: sunnypilot prebuilt action
 
 env:
-  BUILD_DIR: ${{ (github.ref_name == 'dev' || github.ref_name == 'master') && format('{0}/build', github.workspace) || '/data/openpilot' }}
+  BUILD_DIR: ${{ format('{0}/build', github.workspace) }}
   OUTPUT_DIR: ${{ github.workspace }}/output
   CI_DIR: ${{ github.workspace }}/release/ci
   SCONS_CACHE_DIR: ${{ github.workspace }}/release/ci/scons_cache
@@ -116,7 +116,9 @@ jobs:
     concurrency:
       group: build-${{ github.head_ref || github.ref_name }}
       cancel-in-progress: false
-    runs-on: ${{ (github.ref_name == 'dev' || github.ref_name == 'master') && 'ubuntu-24.04-arm' || '[self-hosted, linux]' }}
+    # always a GitHub cloud runner: this job wipes BUILD_DIR and touches /AGNOS, never run it on a device.
+    # The device-only part (QCOM model compilation) comes from comma-device.yaml, see below.
+    runs-on: ubuntu-24.04-arm
     outputs:
       new_branch: ${{ needs.prepare_strategy.outputs.new_branch }}
       version: ${{ needs.prepare_strategy.outputs.version }}
@@ -138,8 +140,7 @@ jobs:
           repository: ${{ github.event.pull_request.head.repo.fork && github.event.pull_request.head.repo.full_name || github.repository }}
       - run: git lfs pull
 
-      - name: Install dependencies (cloud runner)
-        if: ${{ github.ref_name == 'dev' || github.ref_name == 'master' }}
+      - name: Install dependencies
         run: ./tools/op.sh setup
 
       - name: Cache SCons
@@ -184,9 +185,6 @@ jobs:
           echo "-------"
           if [[ "${{ runner.debug }}" == "1" ]]; then
             printenv
-          fi
-          if [[ "${{ github.ref_name }}" != "dev" && "${{ github.ref_name }}" != "master" ]]; then
-            PYTHONPATH=$PYTHONPATH:${{ github.workspace }}/ ${{ github.workspace }}/scripts/manage-powersave.py --disable
           fi
 
       - name: Provision camerad build headers (CI-only)
@@ -323,38 +321,32 @@ jobs:
           fi
 
       - name: Replace CPU-compiled tinygrad models with real QCOM-compiled ones
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          # tinygrad model compilation (selfdrive/modeld/SConscript) picks its
-          # backend via `Device.get_available_devices()` on the machine doing
-          # the BUILD. This runner has no Qualcomm Adreno GPU, so it silently
-          # falls back to DEV=CPU:LLVM, which compiles the model with whatever
-          # ARM64 instructions this runner's CPU has - a real device's older
-          # Kryo 385 cores can't execute all of them (SIGILL at runtime, no
-          # stacktrace, since it's raw JIT-compiled code being executed).
-          #
-          # Same class of problem as the camera headers, different shape: this
-          # one can't be fixed by providing a missing file, since it requires
-          # actually talking to a real Adreno GPU (/dev/kgsl-3d0) to compile
-          # against. Neither this pipeline nor any of this fork's other CI has
-          # that. Upstream sunnypilot solves it with a self-hosted runner on
-          # real tici hardware; StarPilot (another fork) explicitly skips
-          # recompiling this one artifact in CI and sources it from a real
-          # device instead (their SP_SKIP_DM_TINYGRAD_PKL) - same approach here.
-          #
-          # These were compiled directly on real mici hardware (confirmed
-          # `Device.get_available_devices()` includes QCOM there) using the
-          # exact flags/commands selfdrive/modeld/SConscript specifies, for
-          # both driving and dmonitoring models plus both dm_warp resolutions.
-          #
-          # These must be regenerated on the device whenever the tinygrad_repo pin changes:
-          # pickles built against another tinygrad don't load.
-          CACHE_SHA=867c50a90e715ed81806897799f76f9ecb37b8bd
-          git fetch --depth 1 origin "$CACHE_SHA"
+          # Models compiled here use the CPU:LLVM fallback (no Adreno GPU on this runner), which a device's older Kryo
+          # cores can't execute (SIGILL). The comma device workflow (comma-device.yaml) compiles them on a real device
+          # for the same commit, so wait for that run and use its models.
+          RUN_ID=""
+          for i in $(seq 1 120); do
+            RUN=$(gh run list -R "$GITHUB_REPOSITORY" --workflow comma-device.yaml --commit "$GITHUB_SHA" \
+                  --json databaseId,status,conclusion --jq '.[0] // empty')
+            if [ -n "$RUN" ]; then
+              STATUS=$(echo "$RUN" | jq -r .status); CONCLUSION=$(echo "$RUN" | jq -r .conclusion)
+              if [ "$STATUS" = "completed" ]; then
+                [ "$CONCLUSION" = "success" ] || { echo "::error::comma device run ended with '$CONCLUSION', no device-compiled models"; exit 1; }
+                RUN_ID=$(echo "$RUN" | jq -r .databaseId); break
+              fi
+            fi
+            echo "waiting for the comma device run for $GITHUB_SHA ($i/120)..."; sleep 60
+          done
+          [ -n "$RUN_ID" ] || { echo "::error::no finished comma device run for $GITHUB_SHA after 2 h (is the car parked and the runner set up?)"; exit 1; }
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n "models-$GITHUB_SHA" -D "$RUNNER_TEMP/qcom_models"
           MODELS_DIR="${BUILD_DIR}/openpilot/selfdrive/modeld/models"
           for f in driving_tinygrad.pkl dmonitoring_model_tinygrad.pkl \
                    driving_warp_1344x760_tinygrad.pkl driving_warp_1928x1208_tinygrad.pkl \
                    dm_warp_1344x760_tinygrad.pkl dm_warp_1928x1208_tinygrad.pkl; do
-            git show "$CACHE_SHA:$f" > "${MODELS_DIR}/$f"
+            cp "$RUNNER_TEMP/qcom_models/$f" "${MODELS_DIR}/$f"
           done
 
       - name: Fix locationd RUNPATH (CI-only)
@@ -503,7 +495,6 @@ jobs:
             --exclude='openpilot/third_party/*x86*' \
             --exclude='openpilot/third_party/*Darwin*' \
             --delete-excluded \
-            ${{ (github.ref_name == 'dev' || github.ref_name == 'master') && '' || '--chown=comma:comma' }} \
             ${BUILD_DIR}/ ${OUTPUT_DIR}/
 
       - name: 'Tar.gz files'
@@ -517,10 +508,6 @@ jobs:
           name: prebuilt
           path: prebuilt.tar.gz
 
-      - name: Re-enable powersave
-        if: ${{ always() && github.ref_name != 'dev' && github.ref_name != 'master' }}
-        run: |
-          PYTHONPATH=$PYTHONPATH:${{ github.workspace }}/ ${{ github.workspace }}/scripts/manage-powersave.py --enable
 
 
   prepare_chestnut:

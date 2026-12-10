@@ -16,7 +16,7 @@ name: comma device
 
 on:
   push:
-    branches: [ dev ]
+    branches: [ dev, master ]  # the prebuilt workflow takes its device-compiled models from these runs
   workflow_dispatch:
 
 permissions:
