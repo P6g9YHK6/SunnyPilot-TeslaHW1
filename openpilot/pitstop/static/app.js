@@ -157,44 +157,157 @@ function adjFont(delta) {
 }
 
 /* ---------- API helper ---------- */
+/* ---------- Connection to the comma ---------- */
+// Every request reports here, polls included, so a lost connection shows even when nobody clicked anything.
+const conn = { online: true, lastOk: Date.now(), reason: '', retryTimer: null, tickTimer: null, nextRetry: 0, attempts: 0 };
+const CONN_RETRY_S = 5;
+
+function _ago(ms) {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s ago`;
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  return `${Math.round(s / 3600)} h ago`;
+}
+
+function _connExplain(reason) {
+  if (!navigator.onLine) {
+    return ['This phone or computer has no network connection.',
+            'Turn Wi-Fi back on, or join the same Wi-Fi as the comma.'];
+  }
+  if (reason === 'timeout') {
+    return ['The comma is connected but too slow to answer.',
+            'It may be starting up, building, updating or very busy, or the Wi-Fi signal is weak. Give it a minute.'];
+  }
+  return ["Can't reach the comma.",
+          'It may be off or asleep (it powers down a while after the car is switched off), rebooting, ' +
+          'or this device is on a different Wi-Fi than the comma.'];
+}
+
+function _renderConnBanner() {
+  const el = document.getElementById('conn-banner');
+  if (!el) return;
+  if (conn.online) return;
+  const [title, hint] = _connExplain(conn.reason);
+  const wait = Math.max(0, Math.ceil((conn.nextRetry - Date.now()) / 1000));
+  el.className = 'conn-banner offline';
+  el.innerHTML = `
+    <div class="conn-text">
+      <strong>${escHtml(title)}</strong>
+      <span>${escHtml(hint)}</span>
+      <span class="conn-meta">Last answer ${escHtml(_ago(Date.now() - conn.lastOk))}. ` +
+      `${wait > 0 ? `Trying again in ${wait} s` : 'Trying now'} (attempt ${conn.attempts}).</span>
+    </div>
+    <button class="btn btn-sm" onclick="connRetryNow()">Retry now</button>`;
+}
+
+function _connScheduleRetry() {
+  clearTimeout(conn.retryTimer);
+  conn.nextRetry = Date.now() + CONN_RETRY_S * 1000;
+  conn.retryTimer = setTimeout(connRetryNow, CONN_RETRY_S * 1000);
+}
+
+async function connRetryNow() {
+  clearTimeout(conn.retryTimer);
+  conn.attempts += 1;
+  conn.nextRetry = 0;
+  _renderConnBanner();
+  try {
+    const controller = new AbortController();
+    const t = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch('/api/status', { signal: controller.signal, cache: 'no-store' });
+    clearTimeout(t);
+    if (res) { connOk(); return; }  // any answer, even an error, means the comma is reachable
+  } catch (e) {
+    conn.reason = e.name === 'AbortError' ? 'timeout' : 'unreachable';
+  }
+  if (!conn.online) { _connScheduleRetry(); _renderConnBanner(); }
+}
+
+function connLost(reason) {
+  conn.reason = reason;
+  if (conn.online) {
+    conn.online = false;
+    conn.attempts = 0;
+    clearInterval(conn.tickTimer);
+    conn.tickTimer = setInterval(_renderConnBanner, 1000);
+    _connScheduleRetry();
+  }
+  _renderConnBanner();
+}
+
+function connOk() {
+  conn.lastOk = Date.now();
+  if (conn.online) return;
+  conn.online = true;
+  clearTimeout(conn.retryTimer);
+  clearInterval(conn.tickTimer);
+  const el = document.getElementById('conn-banner');
+  if (el) {
+    el.className = 'conn-banner restored';
+    el.innerHTML = '<div class="conn-text"><strong>Connected to the comma again.</strong></div>';
+    setTimeout(() => { if (conn.online) el.className = 'conn-banner hidden'; }, 3000);
+  }
+  loadPage(currentPage, true);
+}
+
+window.addEventListener('offline', () => connLost('unreachable'));
+window.addEventListener('online', () => { if (!conn.online) connRetryNow(); });
+
+// Turns a failed answer from the comma into a sentence that says what happened and what to do.
+function _friendlyError(status, path, body) {
+  let detail = (body || '').trim();
+  try { const j = JSON.parse(detail); detail = j.error || j.message || detail; } catch {}
+  detail = detail.replace(/^\d{3}:\s*/, '');
+  if (/^<!DOCTYPE|^<html/i.test(detail) || /Internal Server Error|Server got itself in trouble/i.test(detail)) detail = '';
+  const what = path.replace(/^\/api\//, '').split('?')[0];
+  if (status === 404) {
+    return `The comma doesn't know "${what}". It may be running older code than this page: reload the page, or update the comma.`;
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return 'PitStop on the comma is restarting or overloaded. Try again in a few seconds.';
+  }
+  if (status >= 500) {
+    return `PitStop hit an error on the comma while loading "${what}"${detail ? `: ${detail}` : ''}. The details are on the Log page.`;
+  }
+  if (status === 409) return detail || 'Not possible right now (the car may be on). Try again when the car is parked.';
+  if (status === 401 || status === 403) return detail || 'The comma refused this request.';
+  return detail || `The comma answered "${status}" for "${what}".`;
+}
+
 async function api(path, opts = {}) {
   const silent = opts.silent;
   const fetchOpts = { ...opts };
   delete fetchOpts.silent;
   const isFormData = fetchOpts.body instanceof FormData;
+  let res;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15000);
     fetchOpts.signal = controller.signal;
-    const res = await fetch(path, {
+    res = await fetch(path, {
       headers: { 'Accept': 'application/json', ...(fetchOpts.body && !isFormData ? { 'Content-Type': 'application/json' } : {}) },
       ...fetchOpts,
     });
-    clearTimeout(timeout);
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(text || `${res.status} ${res.statusText}`);
-    }
-    const ct = res.headers.get('content-type') || '';
-    if (ct.includes('application/json')) return await res.json();
-    return await res.text();
   } catch (e) {
-    if (!silent) {
-      const isNetError = e.name === 'AbortError'
-        || e.message.includes('Failed to fetch')
-        || e.message.includes('NetworkError')
-        || e.message.includes('TypeError')
-        || e.message.includes('network');
-      if (isNetError) {
-        const ts = new Date().toLocaleTimeString();
-        const reason = e.name === 'AbortError' ? 'timeout' : 'unreachable';
-        toast(`Error: ${path} @ ${ts} — ${reason}`, 'error');
-      } else {
-        toast(`Error: ${e.message}`, 'error');
-      }
-    }
-    throw e;
+    // no answer at all: the banner explains it, a toast per request would only repeat it
+    connLost(e.name === 'AbortError' ? 'timeout' : 'unreachable');
+    const err = new Error(e.name === 'AbortError' ? 'The comma took too long to answer' : "Can't reach the comma");
+    err.network = true;
+    throw err;
+  } finally {
+    clearTimeout(timeout);
   }
+  connOk();
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    const err = new Error(_friendlyError(res.status, path, text));
+    err.status = res.status;
+    if (!silent) toast(err.message, 'error');
+    throw err;
+  }
+  const ct = res.headers.get('content-type') || '';
+  if (ct.includes('application/json')) return await res.json();
+  return await res.text();
 }
 
 /* ---------- Toast ---------- */
@@ -203,8 +316,11 @@ function toast(msg, type = 'info') {
   el.textContent = msg;
   el.className = 'toast ' + type;
   el.classList.remove('hidden');
+  el.onclick = () => el.classList.add('hidden');
+  el.title = 'Tap to dismiss';
   clearTimeout(el._timer);
-  el._timer = setTimeout(() => el.classList.add('hidden'), 3000);
+  // errors stay long enough to read
+  el._timer = setTimeout(() => el.classList.add('hidden'), type === 'error' ? 9000 : 3000);
 }
 
 /* ---------- Modal ---------- */
@@ -1770,7 +1886,7 @@ async function loadSettings() {
     renderSettingsUI();
   } catch (e) {
     console.error('loadSettings error:', e);
-    container.innerHTML = '<p>Could not load settings schema.</p><pre style="color:var(--red);font-size:0.8rem;margin-top:0.5rem">' + e.message + '</pre>';
+    container.innerHTML = '<p>Could not load settings schema.</p><pre style="color:var(--red);font-size:0.8rem;margin-top:0.5rem">' + escHtml(e.message) + '</pre>';
   }
 }
 

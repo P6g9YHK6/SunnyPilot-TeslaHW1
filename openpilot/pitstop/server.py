@@ -45,11 +45,13 @@ async def access_log_middleware(request, handler):
     if request.path.startswith("/api/"):
       logger.warning(f"[{ex.status}] {request.method} {request.path} ({elapsed:.0f}ms)")
     raise
-  except Exception:
+  except Exception as e:
     elapsed = (time.time() - t0) * 1000
-    if request.path.startswith("/api/"):
-      logger.exception(f"[500] {request.method} {request.path} ({elapsed:.0f}ms)")
-    raise
+    if not request.path.startswith("/api/"):
+      raise
+    logger.exception(f"[500] {request.method} {request.path} ({elapsed:.0f}ms)")
+    # a readable answer for the page, the traceback is on the Log page
+    return web.json_response({"error": f"{type(e).__name__}: {e}"[:300], "path": request.path}, status=500)
 
 
 class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, DiagnosticMixin, LogMixin, UtilMixin):
