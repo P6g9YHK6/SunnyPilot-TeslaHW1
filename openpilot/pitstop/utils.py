@@ -6,22 +6,22 @@ import os
 from openpilot.common.params import ParamKeyType
 
 from .constants import STATIC_DIR
+from .base import PitStopBase
 
 logger = logging.getLogger("pitstop")
 
 
-class UtilMixin:
+class UtilMixin(PitStopBase):
 
   @staticmethod
   def _hash_static():
     h = hashlib.md5()
-    for f in ('app.js', 'index.html', 'style.css'):
-      p = os.path.join(STATIC_DIR, f)
-      try:
-        with open(p, 'rb') as fh:
-          h.update(fh.read())
-      except FileNotFoundError:
-        pass
+    for root, dirs, files in os.walk(STATIC_DIR):
+      dirs.sort()
+      for f in sorted(files):
+        if f.endswith(('.js', '.html', '.css')):
+          with open(os.path.join(root, f), 'rb') as fh:
+            h.update(fh.read())
     return h.hexdigest()[:8]
 
   @staticmethod

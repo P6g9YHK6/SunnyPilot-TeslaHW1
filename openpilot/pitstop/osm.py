@@ -9,6 +9,7 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
 
 from .constants import PITSTOP_DATA_DIR
+from .base import PitStopBase
 
 # mapd takes its download request from the memory params
 MEM_PARAMS_PATH = "/dev/shm/params"
@@ -16,7 +17,7 @@ MEM_PARAMS_PATH = "/dev/shm/params"
 logger = logging.getLogger("pitstop")
 
 
-class OsmMixin:
+class OsmMixin(PitStopBase):
 
   def _osm_get_cache_path(self, name: str) -> str:
     return os.path.join(PITSTOP_DATA_DIR, f"osm_{name}.json")

@@ -4,11 +4,12 @@ import os
 import subprocess
 
 from openpilot.common.hardware.hw import Paths
+from .base import PitStopBase
 
 logger = logging.getLogger("pitstop")
 
 
-class LogMixin:
+class LogMixin(PitStopBase):
 
   def _read_swaglog(self, limit=500, min_level=0, search=None, proc=None):
     import glob

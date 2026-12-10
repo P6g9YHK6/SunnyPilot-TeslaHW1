@@ -2,11 +2,12 @@ import logging
 import time
 
 from openpilot.cereal import messaging
+from .base import PitStopBase
 
 logger = logging.getLogger("pitstop")
 
 
-class SubscriberMixin:
+class SubscriberMixin(PitStopBase):
 
   def _subscriber_loop(self, topic, attr, field):
     logger.info(f"[LOOP] {topic} subscriber started")
