@@ -159,6 +159,10 @@ exclude = [
 ]
 lint.flake8-implicit-str-concat.allow-multiline = false
 
+[tool.ruff.lint.per-file-ignores]
+# pitstop: small local file reads and short git calls in its handlers, and wall clock times shown to the user
+"openpilot/pitstop/**" = ["ASYNC221", "ASYNC230", "ASYNC240", "TID251"]
+
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "time.time".msg = "Use time.monotonic. time.time can skip due to its reference clock, you probably want a monotonic clock"
 "raylib_nb.measure_text_ex".msg = "Use openpilot.system.ui.lib.text_measure"

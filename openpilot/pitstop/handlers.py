@@ -10,6 +10,7 @@ from pathlib import Path
 
 from aiohttp import web
 
+from openpilot.common.hardware.hw import Paths
 from openpilot.common.hardware.usb import (CHESTNUT_SLOW_USB_MBPS, CHESTNUT_USABLE_STATES, ChestnutState, CHESTNUT_STATE_LABELS,
                                             get_chestnut_hardware_state, get_usb_state, is_chestnut_usb_id)
 from openpilot.common.params import Params, ParamKeyFlag, ParamKeyType, UnknownKeyName
