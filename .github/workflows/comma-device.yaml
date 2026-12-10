@@ -68,7 +68,10 @@ jobs:
           echo "VIRTUAL_ENV=$GITHUB_WORKSPACE/.venv" >> "$GITHUB_ENV"
 
       - name: Build (models compiled on the device GPU)
-        run: nice -n 10 scons -j$(nproc) cache_dir="$HOME/scons_cache"
+        # 8 compilers next to a running openpilot run the device out of memory and Android's low memory
+        # killer takes out clang++; scons resumes where it stopped, so retry once with fewer jobs
+        run: |
+          nice -n 10 scons -j4 cache_dir="$HOME/scons_cache" || nice -n 10 scons -j2 cache_dir="$HOME/scons_cache"
 
       - name: Default model loads
         run: PYTHONPATH=$GITHUB_WORKSPACE python -m unittest openpilot.sunnypilot.models.tests.test_default_model
