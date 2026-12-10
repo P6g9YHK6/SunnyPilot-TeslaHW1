@@ -95,7 +95,7 @@ class TestHandlers(unittest.TestCase):
     self.assertEqual("osm", status["routing"])
 
     run(self.server.handle_nav_clear_destination(request("DELETE", "/api/nav/destination")))
-    self.assertNotIn("NavDestination", self.params.values)
+    assert "NavDestination" not in self.params.values
 
   def test_destination_set_elsewhere_has_no_stale_name(self):
     run(self.server.handle_nav_set_destination(request("POST", "/", {"name": "Old", "latitude": 1, "longitude": 1})))
@@ -140,7 +140,7 @@ class TestHandlers(unittest.TestCase):
     with mock.patch.object(Server, "_nav_test_token", return_value=bad):
       res = asyncio.run(self.server.handle_nav_token(request("POST", "/", {"token": "pk.bad"})))
       self.assertEqual(422, res.status)
-      self.assertNotIn("NavMapboxToken", self.params.values)
+      assert "NavMapboxToken" not in self.params.values
       run(self.server.handle_nav_token(request("POST", "/", {"token": "pk.bad", "force": True})))
       self.assertEqual("pk.bad", self.params.values["NavMapboxToken"])
     with self.assertRaises(web.HTTPBadRequest):
@@ -154,6 +154,6 @@ class TestHandlers(unittest.TestCase):
       with mock.patch("urllib.request.urlopen", side_effect=err):
         result = self.server._nav_test_token("pk.x")
       self.assertFalse(result["ok"])
-      self.assertIn(words, result["message"])
+      assert words in result["message"]
     with self.assertRaises(web.HTTPBadRequest):  # nothing entered and nothing saved
       asyncio.run(self.server.handle_nav_token_test(request("POST", "/", {})))
