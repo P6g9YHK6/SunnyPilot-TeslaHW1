@@ -50,27 +50,27 @@ class TestProblems(unittest.TestCase):
     self.assertEqual(["lfs", "alpha_long"], [p["key"] for p in found])
 
   def test_big_model_only_matters_with_chestnut(self):
-    self.assertNotIn("big_model", problems(missing_big={"x": "pointer"}))
-    self.assertIn("big_model", problems(missing_big={"x": "pointer"}, chestnut_present=True))
+    assert "big_model" not in problems(missing_big={"x": "pointer"})
+    assert "big_model" in problems(missing_big={"x": "pointer"}, chestnut_present=True)
 
   def test_process_down(self):
     down = {"name": "modeld", "should_run": True, "running": False, "exit_code": 1}
-    self.assertIn("modeld", problems(processes=[down])["process_down"]["text"])
+    assert "modeld" in problems(processes=[down])["process_down"]["text"]
     self.assertEqual({}, problems(processes=[{**down, "should_run": False}]))
     self.assertEqual({}, problems(processes=[{**down, "exit_code": 0}]))
 
   def test_panda_safety_only_flagged_onroad(self):
     panda = {"safety_model": "silent", "alternative_experience": 0}
     self.assertEqual({}, problems(pandas=[panda]))
-    self.assertIn("panda_safety", problems(pandas=[panda], started=True))
+    assert "panda_safety" in problems(pandas=[panda], started=True)
 
   def test_mads_not_in_panda(self):
     panda = {"safety_model": "teslaLegacy", "alternative_experience": 0}
-    self.assertIn("mads_safety", problems(pandas=[panda], started=True, mads_param=True))
+    assert "mads_safety" in problems(pandas=[panda], started=True, mads_param=True)
     self.assertEqual({}, problems(pandas=[{**panda, "alternative_experience": 1024}], started=True, mads_param=True))
 
   def test_alpha_mismatch(self):
-    self.assertIn("alpha_long", problems(alpha_available=True, alpha_param=False, op_long=True))
+    assert "alpha_long" in problems(alpha_available=True, alpha_param=False, op_long=True)
     self.assertEqual({}, problems(alpha_available=True, alpha_param=True, op_long=True))
 
   def test_gpu_firmware(self):
@@ -86,7 +86,7 @@ if __name__ == "__main__":
   unittest.main()
 
 
-class TestErrorMiddleware:
+class TestErrorMiddleware(unittest.TestCase):
   def test_api_crash_becomes_readable_json(self):
     import asyncio
     import json
@@ -104,12 +104,11 @@ class TestErrorMiddleware:
 
   def test_non_api_crash_still_raises(self):
     import asyncio
-    import pytest
     from aiohttp.test_utils import make_mocked_request
     from openpilot.pitstop.server import access_log_middleware
 
     async def broken(request):
       raise RuntimeError("boom")
 
-    with pytest.raises(RuntimeError):
+    with self.assertRaises(RuntimeError):
       asyncio.run(access_log_middleware(make_mocked_request("GET", "/"), broken))
