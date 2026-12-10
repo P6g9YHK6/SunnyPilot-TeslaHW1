@@ -29,7 +29,6 @@ function renderTelemetryCard(t) {
     <div class="row"><span class="label">Fingerprint</span><span class="value" style="font-size:0.72rem">${car.fingerprint || '—'}</span></div>
     ${car.vin ? `<div class="row"><span class="label">VIN</span><span class="value" style="font-size:0.72rem">${car.vin}</span></div>` : ''}
     <div class="row"><span class="label">Speed</span><span class="value">${fmtMps(motion.speed_ms)}${standstillBadge}</span></div>
-    <div class="row"><span class="label">Gear</span><span class="value">${motion.gear || '—'}</span></div>
   `;
 }
 
