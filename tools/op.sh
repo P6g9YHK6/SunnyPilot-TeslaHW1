@@ -37,7 +37,7 @@ function op_load_fork_config() {
   [[ ! -f "$conf" ]] && return
   FORK_COUNT=0
   while IFS=' ' read -r num repo branch comment; do
-    [[ -z "$num" || "$num" =~ ^# ]] && continue
+    [[ "$num" =~ ^[0-9]+$ ]] || continue  # skips blanks, comments and malformed lines
     FORKS[$num]="${repo%/*}"
     REPOS[$num]="${repo#*/}"
     BRANCHES[$num]="$branch"
@@ -809,7 +809,11 @@ function op_use_fork() {
       shopt -s dotglob
       mv /data/openpilot/* "$existing_path/"
       shopt -u dotglob
-      rmdir /data/openpilot || echo "Warning: could not remove /data/openpilot (running process?), symlinking over it"
+      if ! rmdir /data/openpilot; then
+        # ln -sfn onto a directory would put the link inside it instead of replacing it
+        echo -e "[${RED}✗${NC}] Could not remove /data/openpilot (still in use?). Stop openpilot and run the switch again."
+        return 1
+      fi
     else
       local bak="/data/openpilot.orig.$(date +%s)"
       read -r -p "Migrate unknown /data/openpilot to $bak? [y/N] " confirm
@@ -844,7 +848,15 @@ function op_use_fork() {
         "$py" -c "from Crypto.Hash import SHA512" 2>/dev/null && break
         py=""
       done
-      PYTHONPATH=$(pwd) "${py:-python3}" system/hardware/tici/agnos.py system/hardware/tici/agnos.json --swap || true
+      # current layout first, then the old one for older forks
+      local agnos_py agnos_json
+      for agnos_py in openpilot/common/hardware/comma/agnos.py system/hardware/tici/agnos.py; do [ -f "$agnos_py" ] && break; done
+      for agnos_json in openpilot/common/hardware/comma/agnos.json system/hardware/tici/agnos.json; do [ -f "$agnos_json" ] && break; done
+      if [ -f "$agnos_py" ]; then
+        PYTHONPATH=$(pwd) "${py:-python3}" "$agnos_py" "$agnos_json" --swap || echo -e "[${RED}✗${NC}] OS update failed, run it again before starting openpilot"
+      else
+        echo -e "[${RED}✗${NC}] agnos.py not found in this fork, update the OS manually"
+      fi
     fi
   fi
   echo ""
