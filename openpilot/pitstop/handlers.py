@@ -304,14 +304,15 @@ class HandlerMixin(LogMixin, UtilMixin):
 
   async def handle_telemetry(self, request):
     ds = self._device_state
-    cs = None
-    cp = None
+    car_info = {"brand": None, "fingerprint": None, "vin": None}
     try:
-      gear = str(cs.gearShifter) if cs is not None else None
-      if gear and '.' in gear:
-        gear = gear.split('.')[-1]
+      raw = self.params.get("CarParamsPersistent")
+      if raw is not None:
+        CP = messaging.log_from_bytes(raw, car.CarParams)
+        car_info = {"brand": str(CP.brand) or None, "fingerprint": str(CP.carFingerprint) or None, "vin": str(CP.carVin) or None}
     except Exception:
-      gear = None
+      logger.exception("failed to read car params")
+    ego = (self._speed_data or {}).get("ego") or {}
     try:
       net_type = str(ds.networkType).split('.')[-1] if ds is not None else None
     except Exception:
@@ -323,15 +324,8 @@ class HandlerMixin(LogMixin, UtilMixin):
     return web.json_response({
       "ignition": bool(ds.started) if ds is not None else None,
       "started": bool(ds.started) if ds is not None else None,
-      "car": {
-        "brand": str(cp.brand) if cp is not None else None,
-        "fingerprint": str(cp.carFingerprint) if cp is not None else None,
-        "vin": str(cp.carVin) if cp is not None else None,
-      },
-      "motion": {
-        "speed_ms": float(cs.vEgo) if cs is not None else None, "gear": gear,
-        "standstill": bool(cs.standstill) if cs is not None else None,
-      },
+      "car": car_info,
+      "motion": {"speed_ms": ego.get("speed"), "standstill": ego.get("standstill")},
       "device": {
         "temp_c": float(ds.maxTempC) if ds is not None else None,
         "memory_pct": float(ds.memoryUsagePercent) if ds is not None else None,
