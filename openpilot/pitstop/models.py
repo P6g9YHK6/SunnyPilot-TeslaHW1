@@ -149,8 +149,8 @@ class ModelMixin:
     bundles, _ = await self._active_source_bundles_async()
     bundle = next((b for b in bundles if b.index == index), None)
     if bundle is None:
-      raise web.HTTPBadRequest(text=f"index {index} not in the current model catalog "
-                                     f"(chestnut_present={self._chestnut_present()}); refresh the list and retry")
+      detail = f"(chestnut_present={self._chestnut_present()})"
+      raise web.HTTPBadRequest(text=f"index {index} not in the current model catalog {detail}; refresh the list and retry")
     if not bundle.ref:
       raise web.HTTPInternalServerError(text=f"Bundle '{bundle.internalName}' has no ref; cannot select")
     self.params.put("ModelManager_DownloadRef", bundle.ref)

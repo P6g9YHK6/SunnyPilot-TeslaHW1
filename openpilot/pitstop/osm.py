@@ -154,7 +154,7 @@ class OsmMixin:
     try:
       body = await request.json()
     except Exception:
-      raise web.HTTPBadRequest(text="Invalid JSON")
+      raise web.HTTPBadRequest(text="Invalid JSON") from None
     country = body.get("country")
     state = body.get("state")
     if state:
