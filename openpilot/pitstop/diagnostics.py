@@ -161,7 +161,8 @@ class DiagnosticMixin:
       space_blocking = free_space_pct < 5 if free_space_pct else False
 
     try:
-      terms_accepted = self.params.get_bool("TermsAccepted")
+      terms_version = self.params.get("TermsVersion")
+      terms_accepted = terms_version is None or self.params.get("HasAcceptedTerms") == terms_version
     except Exception:
       terms_accepted = True
     terms_blocking = not terms_accepted
