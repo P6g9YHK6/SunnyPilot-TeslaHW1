@@ -1,0 +1,102 @@
+name: comma device
+
+# Builds and tests on a real comma device through a self-hosted runner, so the models are compiled for its
+# GPU (QCOM). GitHub's cloud runners can't do that.
+#
+# Off unless you set it up, so forks without a runner never queue a job. To use it:
+#   1. On the device: cd /data/actions-runner && ./config.sh --url https://github.com/<you>/<repo> \
+#        --token <token from Settings > Actions > Runners > New self-hosted runner> --labels comma --unattended
+#      (the runner is in /data/actions-runner; if it is missing, download the linux-arm64 runner there first)
+#   2. Reboot. openpilot starts the runner while the car is parked and stops it, with any job, when it goes onroad
+#      (openpilot/system/ci_runner.py). touch /data/actions-runner/disabled to turn it off.
+#   3. Repo Settings > Secrets and variables > Actions > Variables: COMMA_DEVICE_RUNNER = true
+#
+# Security: the repo is public and this runner sits in a car. Jobs only start for pushes and manual runs by the
+# repo owner, never for pull requests, and a job refuses to run unless the car is parked.
+
+on:
+  push:
+    branches: [ dev ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comma-device-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 1
+  TMPDIR: /data/tmp_ci
+  UV_PYTHON_INSTALL_DIR: /data/uv_python
+  # the big model is prebuilt and huge; the build and tests below don't need it
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: lfs.fetchexclude
+  GIT_CONFIG_VALUE_0: openpilot/selfdrive/modeld/models/big_driving_tinygrad.pkl
+
+jobs:
+  build_and_test:
+    name: build and test on device
+    if: vars.COMMA_DEVICE_RUNNER == 'true' && github.actor == github.repository_owner
+    runs-on: [ self-hosted, linux, ARM64, comma ]
+    timeout-minutes: 150
+    steps:
+      - name: Check the car is parked
+        run: |
+          test -f /AGNOS || { echo "::error::not a comma device"; exit 1; }
+          test "$(cat /data/params/d/IsOffroad 2>/dev/null)" = "1" || { echo "::error::car is onroad"; exit 1; }
+          rm -rf "$TMPDIR" && mkdir -p "$TMPDIR"
+          echo "free space on /data: $(df -h /data | awk 'NR==2{print $4}')"
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+          lfs: false  # AGNOS has no git-lfs; lfs.py below
+
+      - name: Get LFS files
+        run: |
+          ./lfs.py install
+          for i in 1 2 3; do ./lfs.py pull && exit 0; sleep 10; done; exit 1
+
+      - name: Install Python packages
+        run: |
+          uv sync --frozen --all-extras
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          echo "VIRTUAL_ENV=$GITHUB_WORKSPACE/.venv" >> "$GITHUB_ENV"
+
+      - name: Build (models compiled on the device GPU)
+        run: nice -n 10 scons -j$(nproc) cache_dir="$HOME/scons_cache"
+
+      - name: Default model loads
+        run: PYTHONPATH=$GITHUB_WORKSPACE python -m unittest openpilot.sunnypilot.models.tests.test_default_model
+
+      - name: Panda safety tests (Tesla)
+        working-directory: opendbc_repo
+        run: SAFETY_UBSAN_TRAP=1 PYTHONPATH=. python -m unittest opendbc.safety.tests.test_tesla
+
+      - name: Car tests (Tesla)
+        working-directory: opendbc_repo
+        run: PYTHONPATH=. python -m unittest opendbc.car.tesla.tests.test_tesla
+
+      - name: PitStop tests
+        run: PYTHONPATH=$GITHUB_WORKSPACE python -m unittest discover -s openpilot/pitstop/tests -t .
+
+      - name: Upload the compiled models
+        uses: actions/upload-artifact@v4
+        with:
+          name: models-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            openpilot/selfdrive/modeld/models/*_tinygrad.pkl
+            !openpilot/selfdrive/modeld/models/big_*
+
+      - name: Clean up
+        if: always()
+        run: |
+          rm -rf "$TMPDIR"
+          find opendbc_repo/opendbc/safety/tests/libsafety -name '*.os' -delete 2>/dev/null || true
+          # keep the scons cache from growing without bound
+          find "$HOME/scons_cache" -type f -atime +14 -delete 2>/dev/null || true
