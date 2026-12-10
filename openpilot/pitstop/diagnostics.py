@@ -7,11 +7,12 @@ from aiohttp import web
 
 from openpilot.common.basedir import BASEDIR
 from openpilot.cereal import messaging, log
+from .logs import LogMixin
 
 logger = logging.getLogger("pitstop")
 
 
-class DiagnosticMixin:
+class DiagnosticMixin(LogMixin):
 
   def _get_car_list(self) -> dict:
     car_list_path = os.path.join(BASEDIR, "sunnypilot", "selfdrive", "car", "car_list.json")

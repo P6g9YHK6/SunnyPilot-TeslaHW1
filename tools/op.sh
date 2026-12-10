@@ -23,7 +23,8 @@ fi
 # =====================
 # FORK CONFIG
 # =====================
-declare -A FORKS REPOS BRANCHES COMMENTS
+# indexed by fork number; plain arrays so this also loads on bash 3 (macOS)
+FORKS=(); REPOS=(); BRANCHES=(); COMMENTS=()
 FORK_COUNT=0
 FORKS_CONF="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null && pwd)/forks.conf"
 UNDECLARED_COUNT=0
@@ -55,7 +56,7 @@ function op_ensure_forks_dir() {
   fi
   echo -e "Fork directory /data/$FORKS_DIR does not exist."
   echo -e "This will be used to store all fork repositories."
-  read -p "Create /data/$FORKS_DIR? [Y/n] " confirm
+  read -r -p "Create /data/$FORKS_DIR? [Y/n] " confirm
   case "$confirm" in
     n|N|no|NO) echo -e " ↳ [${RED}✗${NC}] Aborted. Edit tools/forks.conf or create /data/$FORKS_DIR manually."; return 1 ;;
     *) op_run_command mkdir -p "/data/$FORKS_DIR" ;;
@@ -91,7 +92,7 @@ function retry() {
 }
 
 function op_run_command() {
-  CMD="$@"
+  CMD="$*"
 
   echo -e "${BOLD}Running command →${NC} $CMD │"
   local i
@@ -442,15 +443,15 @@ function op_repo_key() {
 }
 
 function op_repo_path() {
-  echo "/data/${FORKS_DIR}/$(op_repo_key $1)"
+  echo "/data/${FORKS_DIR}/$(op_repo_key "$1")"
 }
 
 function op_detect_active() {
   if [ -L /data/openpilot ]; then
     local target
     target=$(readlink /data/openpilot)
-    for i in $(seq 1 $FORK_COUNT); do
-      local rp=$(op_repo_path $i)
+    for i in $(seq 1 "$FORK_COUNT"); do
+      local rp=$(op_repo_path "$i")
       if [ "$rp" = "$target" ]; then
         local cur_branch
         cur_branch=$(git -C "$rp" branch --show-current 2>/dev/null || true)
@@ -465,11 +466,11 @@ function op_update_fork() {
   local i=$1 rp branch
 
   if [ "$i" = "all" ]; then
-    for n in $(seq 1 $FORK_COUNT); do
-      op_repo_downloaded $n && op_update_fork $n
+    for n in $(seq 1 "$FORK_COUNT"); do
+      op_repo_downloaded "$n" && op_update_fork "$n"
     done
     op_scan_undeclared
-    for u in $(seq 1 $UNDECLARED_COUNT); do
+    for u in $(seq 1 "$UNDECLARED_COUNT"); do
       op_update_fork "U$u"
     done
     return
@@ -482,7 +483,7 @@ function op_update_fork() {
     rp="/data/${FORKS_DIR}/${UNDECLARED_KEYS[$idx]}"
     branch="${UNDECLARED_BRANCHES[$idx]}"
   else
-    rp=$(op_repo_path $i)
+    rp=$(op_repo_path "$i")
     branch="${BRANCHES[$i]}"
   fi
 
@@ -503,7 +504,7 @@ function op_fork_ahead_behind() {
     rp="/data/${FORKS_DIR}/${UNDECLARED_KEYS[$idx]}"
     branch="${UNDECLARED_BRANCHES[$idx]}"
   else
-    rp=$(op_repo_path $i)
+    rp=$(op_repo_path "$i")
     branch="${BRANCHES[$i]}"
   fi
 
@@ -534,8 +535,8 @@ function op_info_fork() {
     key="${UNDECLARED_KEYS[$idx]}"
     branch="${UNDECLARED_BRANCHES[$idx]}"
   else
-    rp=$(op_repo_path $i)
-    key=$(op_repo_key $i)
+    rp=$(op_repo_path "$i")
+    key=$(op_repo_key "$i")
     branch="${BRANCHES[$i]}"
   fi
 
@@ -570,8 +571,8 @@ function op_purge_fork() {
     key="${UNDECLARED_KEYS[$idx]}"
     branch="${UNDECLARED_BRANCHES[$idx]}"
   else
-    rp=$(op_repo_path $i)
-    key=$(op_repo_key $i)
+    rp=$(op_repo_path "$i")
+    key=$(op_repo_key "$i")
     branch="${BRANCHES[$i]}"
   fi
 
@@ -586,8 +587,8 @@ function op_purge_fork() {
     [ "$same_repo" -le 1 ] && do_rmrf=1
   else
     local shared=0
-    for j in $(seq 1 $FORK_COUNT); do
-      [ "$(op_repo_key $j)" = "$key" ] && shared=$((shared + 1))
+    for j in $(seq 1 "$FORK_COUNT"); do
+      [ "$(op_repo_key "$j")" = "$key" ] && shared=$((shared + 1))
     done
     [ "$shared" -le 1 ] && do_rmrf=1
   fi
@@ -598,7 +599,7 @@ function op_purge_fork() {
   fi
 
   echo "Purge $(echo "$key" | tr '_' '/'):$branch?"
-  read -p "Are you sure? [y/N] " confirm
+  read -r -p "Are you sure? [y/N] " confirm
   case "$confirm" in
     y|Y|yes|YES) ;;
     *) echo "Aborted."; return ;;
@@ -612,17 +613,17 @@ function op_purge_fork() {
 }
 
 function op_repo_downloaded() {
-  local rp=$(op_repo_path $1)
+  local rp=$(op_repo_path "$1")
   [ -d "$rp" ] && git -C "$rp" rev-parse -q --verify "${BRANCHES[$1]}" >/dev/null 2>&1 && return 0
   return 1
 }
 
 function op_list_forks() {
   local active=$(op_detect_active)
-  for i in $(seq 1 $FORK_COUNT); do
+  for i in $(seq 1 "$FORK_COUNT"); do
     local mark="" status="" note=""
     [ "$active" = "$i" ] && mark=" ${GREEN}<-- ACTIVE${NC}"
-    if op_repo_downloaded $i; then
+    if op_repo_downloaded "$i"; then
       status=" (downloaded)"
     else
       status=" (not downloaded)"
@@ -647,11 +648,11 @@ function op_list_forks() {
 
 function op_fork_status() {
   local active=$(op_detect_active)
-  for i in $(seq 1 $FORK_COUNT); do
+  for i in $(seq 1 "$FORK_COUNT"); do
     local mark="" diff="" note=""
     [ "$active" = "$i" ] && mark=" ${GREEN}<-- ACTIVE${NC}"
-    if op_repo_downloaded $i; then
-      diff=$(op_fork_ahead_behind $i)
+    if op_repo_downloaded "$i"; then
+      diff=$(op_fork_ahead_behind "$i")
       [ -n "$diff" ] && diff=" ${RED}($diff)${NC}" || diff=" (up to date)"
     else
       diff=" (not downloaded)"
@@ -690,8 +691,8 @@ function op_scan_undeclared() {
 
   # Build lookup of declared branches per repo_key
   declare -A decl_branches
-  for i in $(seq 1 $FORK_COUNT); do
-    local key=$(op_repo_key $i)
+  for i in $(seq 1 "$FORK_COUNT"); do
+    local key=$(op_repo_key "$i")
     decl_branches[$key]="${decl_branches[$key]:+${decl_branches[$key]} }${BRANCHES[$i]}"
   done
 
@@ -759,7 +760,7 @@ function op_use_fork() {
     op_run_command git checkout -f "$branch"
     op_submodule_update
   else
-    rp=$(op_repo_path $i)
+    rp=$(op_repo_path "$i")
     mkdir -p "/data/${FORKS_DIR}"
     if [ ! -d "$rp" ]; then
       op_run_command git clone -b "${BRANCHES[$i]}" --depth 1 --single-branch \
@@ -784,7 +785,7 @@ function op_use_fork() {
       echo -e "${RED}Warning: OS will be updated from $current_agnos to $target_agnos${NC}"
     fi
   fi
-  read -p "Proceed with switch and reboot? [y/N] " confirm
+  read -r -p "Proceed with switch and reboot? [y/N] " confirm
   case "$confirm" in
     y|Y|yes|YES) ;;
     *) echo "Aborted."; return ;;
@@ -798,7 +799,7 @@ function op_use_fork() {
     if [ -n "$existing_url" ] && [ -n "$existing_branch" ]; then
       existing_repo=$(echo "$existing_url" | sed 's|.*/\([^/]*/[^.]*\)\.git|\1|' | tr '/' '_')
       existing_path="/data/${FORKS_DIR}/${existing_repo}"
-      read -p "Migrate existing /data/openpilot ($existing_repo/$existing_branch) to $existing_path? [y/N] " confirm
+      read -r -p "Migrate existing /data/openpilot ($existing_repo/$existing_branch) to $existing_path? [y/N] " confirm
       case "$confirm" in
         y|Y|yes|YES) ;;
         *) echo "Aborted."; return ;;
@@ -811,7 +812,7 @@ function op_use_fork() {
       rmdir /data/openpilot || echo "Warning: could not remove /data/openpilot (running process?), symlinking over it"
     else
       local bak="/data/openpilot.orig.$(date +%s)"
-      read -p "Migrate unknown /data/openpilot to $bak? [y/N] " confirm
+      read -r -p "Migrate unknown /data/openpilot to $bak? [y/N] " confirm
       case "$confirm" in
         y|Y|yes|YES) ;;
         *) echo "Aborted."; return ;;
@@ -880,21 +881,21 @@ function op_fork_from_url() {
 
   # Check if already declared in forks.conf (exact owner+repo+branch match)
   local n found_n=0 repo_known=0
-  for n in $(seq 1 $FORK_COUNT); do
+  for n in $(seq 1 "$FORK_COUNT"); do
     if [ "${FORKS[$n]}" = "$owner" ] && [ "${REPOS[$n]}" = "$repo" ]; then
       repo_known=1
       if [ "${BRANCHES[$n]}" = "$branch" ]; then found_n=$n; break; fi
     fi
   done
-  if [ $found_n -gt 0 ]; then
+  if [ "$found_n" -gt 0 ]; then
     echo "Already in forks.conf as entry #${found_n}: ${owner}/${repo} @ ${branch}"
-    op_use_fork $found_n
+    op_use_fork "$found_n"
     return
   fi
 
   # Unknown fork (or known repo, new branch) — propose saving
   echo ""
-  if [ $repo_known -eq 1 ]; then
+  if [ "$repo_known" -eq 1 ]; then
     echo "  Known repo, new branch: ${owner}/${repo} @ ${branch}"
     echo "  (Repo entry exists in forks.conf at a different branch — will fetch new branch on switch)"
   else
@@ -902,16 +903,16 @@ function op_fork_from_url() {
     echo "  Clone URL:    https://github.com/${owner}/${repo}.git"
   fi
   echo ""
-  read -p "Save to forks.conf as a new entry? [y/N] " save_ans
+  read -r -p "Save to forks.conf as a new entry? [y/N] " save_ans
   if [[ "$save_ans" =~ ^[yY] ]]; then
     local new_n=$((FORK_COUNT + 1))
     echo "${new_n} ${owner}/${repo} ${branch}" >> "$FORKS_CONF" || { echo "Failed to write to $FORKS_CONF"; return 1; }
     echo "Saved as entry #${new_n}."
     op_load_fork_config
-    op_use_fork $new_n
+    op_use_fork "$new_n"
   else
     # Switch ad-hoc without saving
-    read -p "Switch to ${owner}/${repo} (${branch}) without saving? [y/N] " adhoc_ans
+    read -r -p "Switch to ${owner}/${repo} (${branch}) without saving? [y/N] " adhoc_ans
     [[ "$adhoc_ans" =~ ^[yY] ]] || return
     local rp="/data/${FORKS_DIR}/${owner}_${repo}"
     mkdir -p "/data/${FORKS_DIR}"
@@ -935,7 +936,7 @@ function op_fork_from_url() {
 }
 
 function op_fork() {
-  if [ $FORK_COUNT -eq 0 ]; then
+  if [ "$FORK_COUNT" -eq 0 ]; then
     echo -e "[${RED}✗${NC}] No forks configured. Edit tools/forks.conf."
     return
   fi
@@ -968,7 +969,7 @@ function op_fork() {
     [0-9]*|U[0-9]*)
       if [[ "$1" =~ ^U[0-9]+$ ]]; then
         op_use_fork "$1"
-      elif [ "$1" -ge 1 ] && [ "$1" -le $FORK_COUNT ] 2>/dev/null; then
+      elif [ "$1" -ge 1 ] && [ "$1" -le "$FORK_COUNT" ] 2>/dev/null; then
         op_use_fork "$1"
       else
         echo "Invalid fork number. Use 1-$FORK_COUNT or U<N>."
@@ -981,14 +982,14 @@ function op_fork() {
 
   # interactive menu (no args or unmatched)
   op_fork_menu
-  read -p "Select: " opt arg
+  read -r -p "Select: " opt arg
   case $opt in
     e|E|exit|quit) return ;;
     u|U)    [ -n "$arg" ] && op_update_fork "$arg" || echo "Usage: u <N|UN|all>" ;;
     p|P)    [ -n "$arg" ] && op_purge_fork "$arg" || echo "Usage: p <N|UN>" ;;
     i|I)    [ -n "$arg" ] && op_info_fork "$arg" || echo "Usage: i <N|UN>" ;;
     s|S)    op_fork_status ;;
-    [1-9][0-9]*|[1-9]|U[0-9]*|u[0-9]*) op_use_fork "${opt^^}" ;;
+    [1-9][0-9]*|[1-9]|U[0-9]*|u[0-9]*) op_use_fork "$(echo "$opt" | tr "[:lower:]" "[:upper:]")" ;;
     *)      echo "Invalid option" ;;
   esac
 }

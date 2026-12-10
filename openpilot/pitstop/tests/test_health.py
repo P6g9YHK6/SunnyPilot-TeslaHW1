@@ -1,12 +1,14 @@
 import os
 import tempfile
 import unittest
+from typing import Any
 
 from openpilot.pitstop import health
 
 
 def problems(**overrides):
-  args = {"agnos_current": "19.9", "agnos_expected": "19.9", "missing_required": {}, "missing_small": {}, "missing_big": {}, "chestnut_present": False,
+  args: dict[str, Any] = {"agnos_current": "19.9", "agnos_expected": "19.9", "missing_required": {}, "missing_small": {}, "missing_big": {},
+          "chestnut_present": False,
           "started": False, "pandas": [], "processes": [], "mads_param": False, "mads_full_expected": False, "mads_limited": False, "alpha_param": None,
           "op_long": None, "alpha_available": False, "firmware": None, "last_update_exception": None, "update_failed_count": 0}
   return {p["key"]: p for p in health.find_problems(**{**args, **overrides})}

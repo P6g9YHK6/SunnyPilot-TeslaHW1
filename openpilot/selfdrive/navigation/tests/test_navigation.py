@@ -540,8 +540,11 @@ class TestLatestPosition(unittest.TestCase):
     return sm
 
   def test_sources(self):
-    self.assertEqual(latest_position(self.sm(True, True))[:3], (1., 2., 30.))  # the device's fix first
+    position = latest_position(self.sm(True, True))
+    assert position is not None
+    self.assertEqual(position[:3], (1., 2., 30.))  # the device's fix first
     position = latest_position(self.sm(False, True))
+    assert position is not None
     self.assertEqual((position.latitude, position.longitude, position.bearing, position.source), (47.3, 8.5, None, 'carStateSP'))
     self.assertIsNone(latest_position(self.sm(False, False)))
 

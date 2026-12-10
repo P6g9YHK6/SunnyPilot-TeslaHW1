@@ -24,8 +24,9 @@ def main() -> int:
   """
   failed = False
   for name, value, limit in (
-    ("Direct dependencies (all extras)", direct, 39),
-    ("Total dependencies", len(packages), 85),
+    # fork: +1 direct and +7 total for aiohttp and its dependencies, the PitStop web server
+    ("Direct dependencies (all extras)", direct, 40),
+    ("Total dependencies", len(packages), 92),
     ("Venv size (MiB)", size / 1024**2, 570),
   ):
     print(f"{name}: {value:g} (limit: {limit})")

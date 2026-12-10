@@ -21,6 +21,7 @@ from aiohttp import web
 from openpilot.cereal import messaging
 from openpilot.selfdrive.navigation.helpers import latest_position
 
+from .base import PitStopBase
 from .constants import PITSTOP_DATA_DIR
 
 logger = logging.getLogger("pitstop")
@@ -86,8 +87,8 @@ def downsample(points: list, n: int) -> list:
   return [points[round(i * step)] for i in range(n)]
 
 
-class NavigationMixin:
-  _nav_position = None
+class NavigationMixin(PitStopBase):
+  _nav_position: dict | None = None
   _nav_instruction = None
   _nav_route: list = []
   _nav_lock = threading.Lock()

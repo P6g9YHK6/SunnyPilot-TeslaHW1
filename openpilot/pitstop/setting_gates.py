@@ -18,7 +18,7 @@ def debug_modes_to_clear(key: str, enabled: bool) -> tuple[str, ...]:
 def collect_setting_gates(schema: dict) -> GateRules:
   gates: GateRules = {}
 
-  def add_items(items: list[dict], parent_rules: list[dict]) -> None:
+  def add_items(items: list[dict] | None, parent_rules: list[dict]) -> None:
     for item in items or []:
       if key := item.get("key"):
         gates[key] = {"blocked": bool(item.get("blocked")), "rules": [*parent_rules, *(item.get("enablement") or [])]}

@@ -1,4 +1,5 @@
 import asyncio
+from email.message import Message
 import json
 import tempfile
 import unittest
@@ -149,7 +150,7 @@ class TestHandlers(unittest.TestCase):
     import urllib.error
     self.server._nav_position = None
     for code, words in ((401, "invalid"), (403, "allowed")):
-      err = urllib.error.HTTPError("u", code, "x", {}, None)
+      err = urllib.error.HTTPError("u", code, "x", Message(), None)
       with mock.patch("urllib.request.urlopen", side_effect=err):
         result = self.server._nav_test_token("pk.x")
       self.assertFalse(result["ok"])

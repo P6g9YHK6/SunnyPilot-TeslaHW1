@@ -26,6 +26,8 @@ from openpilot.cereal import custom, messaging
 from opendbc.car.structs import car
 
 from .constants import STATIC_DIR, PITSTOP_DATA_DIR, BACKUP_DIR_NAME, EXTERNAL_PORT, PREBUILT_PATH
+from .logs import LogMixin
+from .utils import UtilMixin
 
 logger = logging.getLogger("pitstop")
 
@@ -53,7 +55,7 @@ SwaggerUIBundle({
 </html>"""
 
 
-class HandlerMixin:
+class HandlerMixin(LogMixin, UtilMixin):
 
   async def handle_diag(self, request):
     if self._diag is None:

@@ -109,7 +109,7 @@ class RouteEngine:
         resp = requests.get(f"{OSRM_HOST}/route/v1/driving/{coords_str}", params=osrm_params(self.last_bearing), timeout=10)
       else:
         token = self.mapbox_token
-        if token is None:
+        if self.api is not None:
           token = self.api.get_token()
 
         params = {

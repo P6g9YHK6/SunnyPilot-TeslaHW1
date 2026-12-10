@@ -35,10 +35,8 @@ DEFAULT_MODELS_MANIFEST_URLS = {
 # load_oob() alone succeeds on a pickle compiled by a *different* compile_modeld.py (e.g.
 # upstream's, as served by the public HF manifests) - so also assert the keys this fork's
 # modeld.ModelState actually reads, or an incompatible artifact passes as "ok".
-_LOAD_DRIVING = ("import sys; from openpilot.selfdrive.modeld.helpers import load_oob; "
-                  "load_oob(sys.argv[1])")
-_LOAD_DM = ("import sys; from openpilot.selfdrive.modeld.helpers import load_oob; "
-            "load_oob(sys.argv[1])")
+_LOAD_DRIVING = "import sys; from openpilot.selfdrive.modeld.helpers import load_oob; load_oob(sys.argv[1])"
+_LOAD_DM = "import sys; from openpilot.selfdrive.modeld.helpers import load_oob; load_oob(sys.argv[1])"
 
 
 class ModelProvisioningError(Exception):
@@ -166,8 +164,8 @@ def verify_and_refresh_static_models(checkout_dir: str, chestnut: bool = False) 
     manifest = _fetch_manifest(kind)
     if manifest.get("tinygrad_ref") != _tinygrad_commit(checkout_dir):
       raise ModelProvisioningError(
-        f"default-models manifest tinygrad_ref does not match {checkout_dir}'s tinygrad_repo "
-        f"pin; refusing to install a known-incompatible model")
+        f"default-models manifest tinygrad_ref does not match {checkout_dir}'s tinygrad_repo " +
+        "pin; refusing to install a known-incompatible model")
     artifact = manifest["bundles"][0]["models"][0]["artifact"]
     _download_artifact(artifact, pkl_path)
     result = _try_load(checkout_dir, pkl_path, loader)
@@ -175,4 +173,4 @@ def verify_and_refresh_static_models(checkout_dir: str, chestnut: bool = False) 
       raise ModelProvisioningError(f"freshly-downloaded {pkl_path} still fails to load")
     outcomes[kind] = "refreshed" if result == "ok" else result
 
-  Params().put("ModelStaticProvisioningStatus", json.dumps({"outcomes": outcomes, "ts": time.time()}))
+  Params().put("ModelStaticProvisioningStatus", json.dumps({"outcomes": outcomes, "ts": time.time()}))  # noqa: TID251 - wall clock time shown in PitStop

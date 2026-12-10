@@ -11,11 +11,12 @@ from openpilot.sunnypilot.models.model_name import DEFAULT_MODEL
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.hardware.usb import CHESTNUT_USABLE_STATES, CHESTNUT_STATE_LABELS, get_chestnut_hardware_state, get_usb_state
 from openpilot.selfdrive.modeld.helpers import chestnut_compiled
+from .base import PitStopBase
 
 logger = logging.getLogger("pitstop")
 
 
-class ModelMixin:
+class ModelMixin(PitStopBase):
 
   def _require_offroad(self):
     if not self.params.get_bool("IsOffroad"):

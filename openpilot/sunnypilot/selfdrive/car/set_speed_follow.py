@@ -33,13 +33,14 @@ class SetSpeedFollower:
     self.v_target = 0.  # m/s, the set speed to reach
     self.paused_target: float | None = None  # the target when the driver took over
     self.paused = False
-    self.candidate: tuple[float, int] | None = None  # (target m/s, rounded) not yet stable
+    self.candidate: tuple[float | None, int] | None = None  # (target m/s, rounded) not yet stable
     self.candidate_frames = 0
-    self.stable: tuple[float, int] | None = None
+    self.stable: tuple[float | None, int] | None = None
 
   def _stable_target(self, target: float | None, rounded: int | None) -> tuple[float | None, int | None]:
     key = None if rounded is None else (target, rounded)
-    if (key is None) != (self.candidate is None) or (key is not None and key[1] != self.candidate[1]):
+    cand = self.candidate
+    if (key is None) != (cand is None) or (key is not None and cand is not None and key[1] != cand[1]):
       self.candidate, self.candidate_frames = key, 0
     else:
       self.candidate_frames += 1
