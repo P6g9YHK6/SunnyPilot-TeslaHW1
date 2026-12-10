@@ -56,8 +56,10 @@ class TestOsmMapData(OpenpilotTestCase):
 
   def test_uses_car_gps_without_a_localizer_fix(self, mocker):
     car_state_sp = mocker.MagicMock(carGpsValid=True, carGpsLatitude=46.5, carGpsLongitude=6.5, carGpsBearing=123.5)
-    location = mocker.MagicMock(status=log.LiveLocationKalman.Status.uninitialized)
-    self.map_data.sm = {'liveLocationKalman': location, 'carStateSP': car_state_sp}
+    location = mocker.MagicMock(hasFix=False)
+    self.map_data.sm = mocker.MagicMock()
+    self.map_data.sm.__getitem__.side_effect = {'gpsLocationSP': location, 'carStateSP': car_state_sp}.__getitem__
+    self.map_data.sm.valid = {'gpsLocationSP': False, 'carStateSP': True}
     self.map_data.update_location()
 
     position = self.read_position()
