@@ -32,31 +32,44 @@ If AGNOS versions differ, `op fork <N>` updates the OS automatically before rebo
 ## Upstream Updates
 | Upstream | Branch | Last Commit |
 |----------|--------|-------------|
-| [sunnyhaibin/sunnypilot](https://github.com/sunnyhaibin/sunnypilot) | `master` | `94ed0608e` (2026-08-24) |
-| [sunnyhaibin/opendbc](https://github.com/sunnyhaibin/opendbc) | `master` | `bfe770e38` (2026-08-24) |
+| [sunnypilot/sunnypilot](https://github.com/sunnypilot/sunnypilot) | `master` | `7f5446a81` (2026-12-09) |
+| [sunnypilot/opendbc](https://github.com/sunnypilot/opendbc) | `master` | `c9f9841e` (2026-12-05) |
 | [xnor-tech/openpilot](https://github.com/xnor-tech/openpilot) | `xnor-dev` | `eae878da2` (2026-04-25) |
 | [xnor-tech/opendbc](https://github.com/xnor-tech/opendbc) | `master-xnor` | `78039539` (2026-04-25) |
 | [xnor-tech/panda](https://github.com/xnor-tech/panda) | `master-xnor` | `56920ec6` (2026-04-11) |
+
+Needs AGNOS 20.8 since the 2026-12 sync. The device updates itself on the first boot.
 
 ## Tesla Documentation
 | File | Purpose |
 |------|---------|
 | [`imports_to_maintain.md`](https://github.com/P6g9YHK6/opendbc/blob/master/opendbc/car/tesla/imports_to_maintain.md) | Tracks all HW1 changes from xnor-tech/StarPilot that must be preserved across upstream merges, with diff commands and merge checklist |
-| [`todo_HW1.md`](https://github.com/P6g9YHK6/opendbc/blob/master/opendbc/car/tesla/todo_HW1.md) | Comprehensive improvement TODO list for Tesla HW1 (AP1) (Model S/X 2014-16) covering missing signals, safety, longitudinal/lateral control, UI, and more |
+| [`todo_HW1.md`](https://github.com/P6g9YHK6/opendbc/blob/master/opendbc/car/tesla/todo_HW1.md) | Improvement TODO list for Tesla HW1 (AP1) (Model S/X 2014-16) covering missing signals, safety, longitudinal/lateral control, UI, and more |
 
 ## Features
-- **Support for Tesla Legacy:** Yes
-- **`op fork`:** Yes
-- **Bridge Toggle:** Yes
-- **Planned:**
-  - [ ] Feature parity with other openpilot-supported cars
-  - [ ] HW2/AP2 support
-  - [ ] Pre-AP support
-  - [ ] Local web UI independent from SunnyLink
-  - [ ] Prototype replacement of Tesla app
+### Tesla HW1
+- **Steering and cruise on HW1/AP1**, through the xnor harness.
+- **Cruise stalk switching:** a pull of the stalk while cruising turns steering on, the side button toggles it, a firm wheel turn ends steering only and cruise stays. Full MADS settings work on HW1.
+- **Set speed follows the speed limit (optional):** openpilot moves the car's own cruise set speed with stalk presses once a new limit has held for 2 s.
+- **Follow distance dial** on the stalk picks the driving personality.
+- **Blind spots from the parking sensors:** the corner and rear side sensors feed openpilot's blind spot checks, so lane changes wait for a clear side and the "Car in Blindspot" warning works.
+- **Car GPS fallback:** maps and navigation use the car's own GPS when the device has no fix.
+
+### Device
+- **PitStop:** a local web UI on the device (port 80), independent from sunnylink. Settings, diagnostics and system health, offline map downloads, navigation, model management, backups, updates and a CAN API.
+- **Navigation without comma prime:** set a destination from PitStop, routed from the car's position (OSRM, or Mapbox with your own token).
+- **Chestnut (USB GPU):** the big driving model runs on the chestnut accessory, with its status, link speed and GPU telemetry in PitStop. Upstream turned the big model off in 2026-12, this fork keeps it on.
+- **`op fork`:** switch between forks from the device.
+
+### Planned
+- [ ] Feature parity with other openpilot-supported cars
+- [ ] HW2/AP2 support
+- [ ] Pre-AP support
+- [x] Local web UI independent from SunnyLink (PitStop)
+- [ ] Prototype replacement of Tesla app
 
 <h3>GitHub Sponsor</h3>
 
 ## Other Documentation
-- [commaai/openpilot wiki - Tesla](https://github.com/commaai/openpilot/wiki/Tesla) — Official commaai documentation on Tesla hardware compatibility, flashing, and general openpilot/Tesla usage. Useful reference for HW1/HW2 support setup and troubleshooting.
-- [CARS.md](https://github.com/commaai/openpilot/blob/master/docs/CARS.md) — Official list of supported vehicles and their feature coverage in openpilot.
+- [commaai/openpilot wiki - Tesla](https://github.com/commaai/openpilot/wiki/Tesla): official commaai documentation on Tesla hardware compatibility, flashing, and general openpilot/Tesla usage. Useful reference for HW1/HW2 support setup and troubleshooting.
+- [CARS.md](https://github.com/commaai/openpilot/blob/master/docs/CARS.md): official list of supported vehicles and their feature coverage in openpilot.
