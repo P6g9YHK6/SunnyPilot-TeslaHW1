@@ -28,6 +28,7 @@ concurrency:
 
 env:
   CI: 1
+  PYTHONPATH: ${{ github.workspace }}  # the build runs python helpers that import openpilot, like tests.yaml
   TMPDIR: /data/tmp_ci
   UV_PYTHON_INSTALL_DIR: /data/uv_python
   # the big model is prebuilt and huge; the build and tests below don't need it
