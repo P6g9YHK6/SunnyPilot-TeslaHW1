@@ -92,7 +92,7 @@ class DiagnosticMixin:
     try:
       body = await request.json()
     except Exception:
-      raise web.HTTPBadRequest(text="Invalid JSON")
+      raise web.HTTPBadRequest(text="Invalid JSON") from None
     platform_name = body.get("platform")
     if not platform_name:
       raise web.HTTPBadRequest(text="Missing 'platform'")

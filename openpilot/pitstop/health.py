@@ -82,7 +82,8 @@ def find_problems(*, agnos_current: str | None, agnos_expected: str | None, miss
   problems = []
 
   if agnos_current and agnos_expected and agnos_current != agnos_expected:
-    problems.append(_problem(CRITICAL, "agnos", f"AGNOS {agnos_current} is running but this build needs {agnos_expected}. The next boot will try to update the OS."))
+    problems.append(_problem(CRITICAL, "agnos", f"AGNOS {agnos_current} is running but this build needs {agnos_expected}. " +
+                                                  "The next boot will try to update the OS."))
   if missing_required:
     problems.append(_problem(CRITICAL, "lfs", f"Files this build needs weren't downloaded: {_file_list(missing_required)}. Run git lfs pull."))
   if missing_small:
@@ -106,13 +107,16 @@ def find_problems(*, agnos_current: str | None, agnos_expected: str | None, miss
       problems.append(_problem(CRITICAL, "process_down", f"{proc['name']} should be running but isn't (last exit code {proc.get('exit_code', 0)})."))
 
   if mads_param and mads_full_expected and mads_limited:
-    problems.append(_problem(WARNING, "mads_limited", "This car should support full MADS, but the saved car params don't show the toggle input. It needs a fresh fingerprint: start the car once."))
+    problems.append(_problem(WARNING, "mads_limited", "This car should support full MADS, but the saved car params don't show the toggle input. " +
+                                                         "It needs a fresh fingerprint: start the car once."))
   if alpha_available and alpha_param is not None and op_long is not None and alpha_param != op_long:
-    problems.append(_problem(WARNING, "alpha_long", f"Alpha Longitudinal is {'on' if alpha_param else 'off'} but the car is running with it {'on' if op_long else 'off'}. It applies after a restart."))
+    problems.append(_problem(WARNING, "alpha_long", f"Alpha Longitudinal is {'on' if alpha_param else 'off'} " +
+                                                       f"but the car is running with it {'on' if op_long else 'off'}. It applies after a restart."))
   if firmware and (firmware.get("mismatch") or firmware.get("failed")):
     state = "failed to flash" if firmware.get("failed") else "is out of date"
     problems.append(_problem(CRITICAL if firmware.get("failed") else WARNING, "gpu_firmware",
-                             f"Chestnut firmware {firmware.get('detected_version')} {state} (needs {firmware.get('expected_version')}). It flashes while offroad, and the big model won't load until then."))
+                             f"Chestnut firmware {firmware.get('detected_version')} {state} (needs {firmware.get('expected_version')}). " +
+                             "It flashes while offroad, and the big model won't load until then."))
   if last_update_exception:
     problems.append(_problem(WARNING, "update_exception", f"Last update failed: {last_update_exception[:200]}"))
   elif update_failed_count:

@@ -83,7 +83,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
         f.write("test")
       os.remove(test_file)
     except Exception as e:
-      raise SystemExit(f"ERROR: {PITSTOP_DATA_DIR} is not writable: {e}")
+      raise SystemExit(f"ERROR: {PITSTOP_DATA_DIR} is not writable: {e}") from e
     for target in (
       self._model_manager_loop,
       self._device_state_loop,
@@ -233,8 +233,8 @@ def main():
 
 
 if __name__ == "__main__":
-  raise SystemExit(
-    "ERROR: pitstop.server must not be started directly.\n"
-    "It is managed by the system manager (manager.py).\n"
-    "For manual testing use: /usr/local/venv/bin/python3 -m pitstop.server"
-  )
+  raise SystemExit("\n".join([
+    "ERROR: pitstop.server must not be started directly.",
+    "It is managed by the system manager (manager.py).",
+    "For manual testing use: /usr/local/venv/bin/python3 -m pitstop.server",
+  ]))

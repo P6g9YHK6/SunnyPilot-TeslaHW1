@@ -435,7 +435,7 @@ class HandlerMixin:
         freqs = [int(x) for x in avail_freqs.split()]
         times = [int(x) for x in clock_stats.split()]
         total_ns = sum(times)
-        for hz, ns in zip(freqs, times):
+        for hz, ns in zip(freqs, times, strict=False):
           clocks.append({
             "mhz": hz // 1000000,
             "time_ns": ns,
@@ -763,7 +763,7 @@ class HandlerMixin:
     try:
       parsed = json.loads(data)
     except json.JSONDecodeError:
-      raise web.HTTPBadRequest(text="Invalid JSON file")
+      raise web.HTTPBadRequest(text="Invalid JSON file") from None
     if not isinstance(parsed, dict) or "params" not in parsed:
       raise web.HTTPBadRequest(text="Not a valid backup file (missing 'params')")
     fpath = os.path.normpath(os.path.join(backup_dir, filename))
