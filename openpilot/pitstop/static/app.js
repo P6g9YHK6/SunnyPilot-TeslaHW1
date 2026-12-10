@@ -1892,6 +1892,7 @@ async function loadSettings() {
 
 function renderSettingsUI() {
   const schema = settingsSchema;
+  if (!schema) return;  // a re-render can be queued before the schema has loaded
   const caps = settingsCapabilities;
   const pc = settingsParamCache;
   const st = settingsStatus;
@@ -3613,9 +3614,6 @@ function cycleTheme() {
   if (fs) adjFont(0);
 })();
 
-/* Restore last active tab on refresh */
-const lastPage = localStorage.getItem('pitstop_last_page') || 'dashboard';
-navigateTo(lastPage);
 
 /* ============ NAVIGATE ============ */
 // Point to point navigation, in place of comma connect's: the destination is set the way athena sets it.
@@ -4047,3 +4045,8 @@ function updateNavMap() {
     else if (pts.length === 1) { navMap.setView(pts[0], 14); navFitted = true; }
   }
 }
+
+/* Restore last active tab on refresh. This must stay at the very end of the file: every page's
+   state (let/const below the page code, like navPollTimer) has to exist before the first page loads. */
+const lastPage = localStorage.getItem('pitstop_last_page') || 'dashboard';
+navigateTo(lastPage);
