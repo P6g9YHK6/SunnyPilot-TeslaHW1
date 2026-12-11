@@ -1,22 +1,39 @@
 /* ============ MODELS ============ */
-let modelsData = null;
+/* The device keeps one selected model per slot: "qcom" runs on the comma's own GPU, "chestnut" on the
+   external GPU. The model manager downloads a requested model into the slot whose catalog it comes from,
+   so both slots can be managed here; the list shows one slot's catalog at a time. */
+const MODEL_SLOTS = {
+  qcom: { label: 'On-device', sub: "the comma's own GPU" },
+  chestnut: { label: 'Chestnut', sub: 'external GPU, big models' },
+};
+let modelsData = null;   // { active, bundles, favorites, slot }
+let modelsSlot = null;   // slot picked by the user; null follows the one the device uses
 let modelsProgressInterval = null;
 let modelsDoneBundle = null;  // the finished download already reloaded for, so it can't loop
-let modelsStatus = { is_offroad: true };
+let modelsStatus = { is_offroad: true, offroad_mode: false, engaged: false };
 let modelsStatusInterval = null;
 
 function stopModelsProgressPoll() {
   if (modelsProgressInterval) { clearInterval(modelsProgressInterval); modelsProgressInterval = null; }
 }
 
-/* ---- Poll offroad + chestnut hardware state while the Models page is active ----
-   Offroad state uses the same pattern as Settings. Chestnut hardware state is
-   checked here too (via the already-cheap /api/models/active) so a state change
-   that happens while this page is left open - e.g. PCIe link coming up, or a
-   firmware mismatch clearing - refreshes the bundle list/banner without needing
-   an unrelated action (nav away/back, delete/select, download completing) to
-   trigger it. Not folded into /api/status itself since that's polled by other
-   pages too (Settings) that don't need the extra get_usb_state() sysfs walk. */
+function modelsLocked() { return !modelsStatus.is_offroad; }
+function chestnutShown(active) { return !!(active.chestnutPresent || (active.slots && active.slots.chestnut)); }
+function slotsKey(active) { return Object.entries(active.slots || {}).map(([k, v]) => `${k}:${v ? v.internalName : ''}`).join(','); }
+function bundleFolder(b) { return ((b.overrides || []).find(o => o.key === 'folder') || {}).value || ''; }
+function splitModelName(b) {
+  const name = b.displayName || b.internalName || '';
+  const m = name.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+  return m ? { title: m[1], date: m[2] } : { title: name, date: '' };
+}
+/* With the chestnut selected but not usable, the device drives on the on-device model */
+function drivingSlot(active) {
+  if (active.activeSource === 'chestnut' && active.chestnutAvailable === false) return 'qcom';
+  return active.activeSource || 'qcom';
+}
+
+/* ---- Poll offroad state and the slots while the page is open, so a change made elsewhere (device
+   screen, chestnut coming up, a download finishing) shows without reloading. ---- */
 function startModelsStatusPoll() {
   if (modelsStatusInterval) return;
   modelsStatusInterval = setInterval(async () => {
@@ -25,22 +42,17 @@ function startModelsStatusPoll() {
         api('/api/status', { silent: true }),
         api('/api/models/active', { silent: true }),
       ]);
-      const offroadChanged = s.is_offroad !== modelsStatus.is_offroad;
-      const chestnutChanged = modelsData && (
-        active.activeSource !== modelsData.active.activeSource ||
-        active.chestnutHardwareState !== modelsData.active.chestnutHardwareState ||
-        active.chestnutAvailable !== modelsData.active.chestnutAvailable
-      );
-      if (offroadChanged) {
-        modelsStatus = s;
-        updateModelsToolbar();
+      const statusChanged = s.is_offroad !== modelsStatus.is_offroad || s.offroad_mode !== modelsStatus.offroad_mode || s.engaged !== modelsStatus.engaged;
+      modelsStatus = s;
+      if (!modelsData) return;
+      const prev = modelsData.active;
+      if (active.activeSource !== prev.activeSource || active.chestnutPresent !== prev.chestnutPresent ||
+          active.chestnutHardwareState !== prev.chestnutHardwareState || slotsKey(active) !== slotsKey(prev)) {
+        await loadModels({ quiet: true });
+      } else if (statusChanged) {
         renderModelsOffroadBanner();
-      }
-      if (chestnutChanged) {
-        const bundles = await api('/api/models', { silent: true });
-        refreshModelsData(active, bundles, modelsData.favorites);
-      } else if (offroadChanged && modelsData) {
-        renderBundleList(modelsData.bundles, modelsData.active, modelsData.favorites);
+        updateModelsToolbar();
+        renderModelList();
       }
     } catch {}
   }, 3000);
@@ -51,44 +63,84 @@ function stopModelsStatusPoll() {
 }
 
 function renderModelsOffroadBanner() {
-  const toolbar = document.querySelector('#page-models .model-toolbar');
-  if (!toolbar) return;
-  let banner = document.getElementById('models-offroad-banner');
-  if (!banner) {
-    banner = document.createElement('div');
-    banner.id = 'models-offroad-banner';
-    toolbar.parentElement.insertBefore(banner, toolbar);
-  }
-  if (modelsStatus.is_offroad) {
-    banner.className = 'offroad-banner offroad-banner-on';
-    banner.innerHTML = '&#9989; Offroad &mdash; model changes unlocked';
+  const el = document.getElementById('models-offroad-banner');
+  if (!el) return;
+  const s = modelsStatus;
+  let cls, text, btn = '';
+  if (s.offroad_mode) {
+    cls = 'offroad-banner-on'; text = '&#9989; Force offroad is on: model changes unlocked';
+    btn = '<button class="btn btn-sm" onclick="setForceOffroad(false)">Turn off</button>';
+  } else if (s.is_offroad) {
+    cls = 'offroad-banner-on'; text = '&#9989; Parked: model changes unlocked';
   } else {
-    banner.className = 'offroad-banner offroad-banner-off';
-    banner.innerHTML = '&#128664; Onroad &mdash; <span class="badge-offroad">Offroad</span> model changes are locked until parked';
+    cls = 'offroad-banner-off';
+    text = s.engaged ? '&#128664; Engaged: model changes are locked' : '&#128664; Onroad: model changes are locked until offroad';
+    if (!s.engaged) btn = '<button class="btn btn-sm btn-primary" onclick="confirmForceOffroad()">Force offroad</button>';
+  }
+  el.className = `offroad-banner models-offroad-banner ${cls}`;
+  el.innerHTML = `<span>${text}</span>${btn}`;
+}
+
+function confirmForceOffroad() {
+  showModal('Force offroad', '<p>openpilot stops its driving functions until you turn this off again, here or on the device.</p>', [
+    { label: 'Cancel', cls: '' },
+    { label: 'Force offroad', action: 'setForceOffroad(true)', cls: 'btn-primary' },
+  ]);
+}
+
+async function setForceOffroad(on) {
+  try {
+    await api('/api/params/OffroadMode/bool', { method: 'PUT', body: JSON.stringify({ value: on }) });
+    modelsStatus.offroad_mode = on;
+    toast(on ? 'Force offroad on, unlocking in a few seconds' : 'Force offroad off', 'success');
+    renderModelsOffroadBanner();
+  } catch (e) {
+    toast(`Could not change force offroad: ${e.message || e}`, 'error');
   }
 }
 
-function renderModelsChestnutBanner(active) {
-  const toolbar = document.querySelector('#page-models .model-toolbar');
-  if (!toolbar) return;
-  let banner = document.getElementById('models-chestnut-banner');
-  if (!banner) {
-    banner = document.createElement('div');
-    banner.id = 'models-chestnut-banner';
-    toolbar.parentElement.insertBefore(banner, toolbar);
-  }
+function renderModelSlots() {
+  const el = document.getElementById('model-slots');
+  const a = modelsData.active;
+  const slots = chestnutShown(a) ? ['qcom', 'chestnut'] : ['qcom'];
+  const driving = drivingSlot(a);
+  el.classList.toggle('model-slots-single', slots.length === 1);
+  el.innerHTML = slots.map(slot => {
+    const b = (a.slots || {})[slot];
+    const name = b ? splitModelName(b) : { title: 'Default model', date: '' };
+    let badge = slot === driving ? '<span class="slot-badge slot-badge-on">Driving</span>' : '<span class="slot-badge">Standby</span>';
+    let note = '';
+    if (slot === 'chestnut') {
+      if (!a.chestnutPresent) note = 'Chestnut not connected';
+      else if (a.chestnutAvailable === false) {
+        note = `Chestnut ${escHtml((a.chestnutHardwareLabel || a.chestnutHardwareState || 'not ready').toLowerCase())}: the on-device model drives meanwhile`;
+        badge = '<span class="slot-badge slot-badge-warn">Not ready</span>';
+      }
+    }
+    const meta = b ? [`Gen ${b.generation ?? '?'}`, fmtRunner(b.runner), b.environment, b.is20hz ? '20 Hz' : ''].filter(Boolean).map(escHtml).join(' &middot; ') : 'built in';
+    const shown = slots.length > 1 && slot === modelsData.slot;
+    return `<button class="model-slot${shown ? ' shown' : ''}" ${slots.length > 1 ? `onclick="switchModelSlot('${slot}')"` : 'disabled'}>
+      <div class="model-slot-head"><span class="model-slot-label">${MODEL_SLOTS[slot].label}</span>${badge}</div>
+      <div class="model-slot-sub">${MODEL_SLOTS[slot].sub}</div>
+      <div class="model-slot-name">${escHtml(name.title)}</div>
+      <div class="model-slot-meta">${name.date ? escHtml(name.date) + ' &middot; ' : ''}${meta}</div>
+      ${note ? `<div class="model-slot-note">${note}</div>` : ''}
+    </button>`;
+  }).join('');
+}
 
+function switchModelSlot(slot) {
+  if (modelsData && modelsData.slot === slot) return;
+  modelsSlot = slot;
+  document.getElementById('model-list').innerHTML = '<p style="color:var(--text-dim)">Loading…</p>';
+  loadModels({ quiet: true });
+}
+
+function renderModelsChestnutBanner() {
+  const el = document.getElementById('models-chestnut-banner');
+  if (!el) return;
   const parts = [];
-  // chestnutAvailable is computed backend-side from the same CHESTNUT_USABLE_STATES
-  // tuple that gates per-bundle selectability (handle_models_list) - reading it
-  // here instead of re-deriving from chestnutHardwareState keeps this banner from
-  // ever drifting out of sync with the buttons again (previously this excluded
-  // 'degraded_link' while the backend treated it as usable, showing a red
-  // "unavailable" banner over fully-enabled Select/Download buttons).
-  if (active.activeSource === 'chestnut' && active.chestnutAvailable === false) {
-    parts.push(`<div class="diag-alert diag-alert-warn">Chestnut models unavailable: ${escHtml(active.chestnutHardwareLabel || active.chestnutHardwareState)}</div>`);
-  }
-  const sp = active.staticProvisioning;
+  const sp = modelsData.active.staticProvisioning;
   if (sp && sp.outcomes) {
     const repaired = Object.entries(sp.outcomes).filter(([, outcome]) => outcome === 'refreshed');
     if (repaired.length) {
@@ -99,239 +151,270 @@ function renderModelsChestnutBanner(active) {
       parts.push('<div class="diag-alert diag-alert-crit">Chestnut model is missing or incompatible with this build and must be compiled on-device (chestnut linked, parked). Driving uses the on-device model meanwhile.</div>');
     }
   }
-  banner.innerHTML = parts.join('');
+  el.innerHTML = parts.join('');
 }
 
 function updateModelsToolbar() {
-  const disabled = !modelsStatus.is_offroad;
+  const locked = modelsLocked();
   ['model-clear-cache-btn', 'model-use-default-btn'].forEach(id => {
     const btn = document.getElementById(id);
     if (!btn) return;
-    btn.disabled = disabled;
-    btn.title = disabled ? 'Requires offroad mode' : '';
+    btn.disabled = locked;
+    btn.title = locked ? 'Requires offroad' : '';
   });
+  const count = document.getElementById('model-cache-size');
+  if (count && modelsData) {
+    const n = modelsData.bundles.length, cached = modelsData.bundles.filter(b => b.isCached).length;
+    count.textContent = `${n} model${n !== 1 ? 's' : ''} · ${cached} downloaded`;
+  }
 }
 
-/* Shared by the initial page load and the status-poll's hardware-state-change
-   refresh, so both paths update modelsData/the DOM identically. */
-function refreshModelsData(active, bundles, favorites) {
-  modelsData = { active, bundles, favorites };
-
-  document.getElementById('active-model-name').textContent = active.displayName || active.internalName || '—';
-  document.getElementById('active-model-source').textContent = active.activeSource === 'chestnut' ? 'Chestnut GPU' : 'On-Device (Qualcomm)';
-  document.getElementById('active-model-runner').textContent = active.runner !== undefined ? fmtRunner(active.runner) : 'Stock';
-  document.getElementById('active-model-gen').textContent = active.generation !== undefined ? active.generation : '—';
-  document.getElementById('active-model-env').textContent = active.environment || '—';
-
-  renderBundleList(bundles, active, favorites);
-  renderModelsChestnutBanner(active);
-}
-
-async function loadModels() {
+async function loadModels(opts = {}) {
   try {
-    const [active, bundles, favorites, status] = await Promise.all([
+    const [active, favorites, status] = await Promise.all([
       api('/api/models/active'),
-      api('/api/models'),
       api('/api/models/favorites'),
       api('/api/status', { silent: true }),
     ]);
     modelsStatus = status;
-    refreshModelsData(active, bundles, favorites);
+    let slot = modelsSlot || active.activeSource || 'qcom';
+    if (slot === 'chestnut' && !chestnutShown(active)) slot = 'qcom';
+    const bundles = await api(`/api/models?source=${slot}`);
+    modelsData = { active, bundles: bundles || [], favorites: favorites || [], slot };
 
-    updateModelsToolbar();
     renderModelsOffroadBanner();
-    checkCacheSize();
+    renderModelSlots();
+    renderModelsChestnutBanner();
+    updateModelsToolbar();
+    renderModelList();
     startModelsStatusPoll();
 
-    /* Start progress polling */
-    checkDownloadProgress();
-    if (modelsProgressInterval) clearInterval(modelsProgressInterval);
-    modelsProgressInterval = setInterval(checkDownloadProgress, 2000);
+    if (!opts.quiet) {
+      checkDownloadProgress();
+      if (modelsProgressInterval) clearInterval(modelsProgressInterval);
+      modelsProgressInterval = setInterval(checkDownloadProgress, 2000);
+    }
   } catch (e) {
     document.getElementById('model-list').innerHTML = '<p style="color:var(--text-dim)">Failed to load models.</p>';
   }
 }
 
-function renderBundleList(bundles, active, favorites) {
+function renderModelList() {
+  if (!modelsData) return;
+  const q = (document.getElementById('model-search').value || '').toLowerCase();
+  const bundles = modelsData.bundles.filter(b => !q ||
+    (b.displayName || '').toLowerCase().includes(q) ||
+    (b.internalName || '').toLowerCase().includes(q) ||
+    bundleFolder(b).toLowerCase().includes(q));
+  renderBundleList(bundles);
+}
+
+function renderBundleList(bundles) {
   const container = document.getElementById('model-list');
-  if (!bundles || !bundles.length) {
-    container.innerHTML = '<p style="color:var(--text-dim)">No models available. Try refreshing.</p>';
+  if (!bundles.length) {
+    container.innerHTML = `<p style="color:var(--text-dim)">${modelsData.bundles.length ? 'No model matches the search.' : 'No models available. Try refreshing.'}</p>`;
     return;
   }
+  const slot = modelsData.slot;
+  const selected = (modelsData.active.slots || {})[slot];
+  const favSet = new Set(modelsData.favorites);
+  const locked = modelsLocked();
+  const lockedAttr = locked ? 'disabled title="Requires offroad"' : '';
 
-  const activeRef = active.ref;
-  const favSet = new Set(favorites || []);
-  const isOffroad = modelsStatus.is_offroad;
-  const lockedAttr = isOffroad ? '' : 'disabled';
-
-  /* Group by folder from overrides */
   const folders = {};
-  bundles.forEach(b => {
-    const folder = b.overrides ? (b.overrides.find(o => o.key === 'folder') || {}).value || '' : '';
-    if (!folders[folder]) folders[folder] = [];
-    folders[folder].push(b);
-  });
+  bundles.forEach(b => { (folders[bundleFolder(b)] ||= []).push(b); });
+  // newest folders first, unnamed last
+  const folderOrder = Object.keys(folders).sort((a, b) => !a ? 1 : !b ? -1 : b.localeCompare(a));
 
-  /* Sort: favorites first within each folder */
   let html = '';
-  const folderOrder = Object.keys(folders).sort((a, b) => {
-    if (!a) return 1; if (!b) return -1;
-    return a.localeCompare(b);
-  });
-
   folderOrder.forEach(folder => {
-    const items = folders[folder];
-    html += `<div class="model-folder">`;
-    if (folder) html += `<div class="folder-title">${folder}</div>`;
+    // favorites first, then newest first
+    const items = folders[folder].sort((a, b) => (favSet.has(b.ref) - favSet.has(a.ref)) || (b.index - a.index));
+    html += '<div class="model-folder">';
+    if (folder) html += `<div class="folder-title">${escHtml(folder)}</div>`;
     items.forEach(b => {
-      const isActive = b.ref === activeRef || b.internalName === active.internalName;
+      const isActive = !!selected && b.internalName === selected.internalName;
       const isFav = favSet.has(b.ref);
       const isCached = !!b.isCached;
-      const safeDisplayName = (b.displayName || b.internalName).replace(/'/g,"\\'");
-      const safeInternalName = (b.internalName || '').replace(/'/g,"\\'");
-      const actionLabel = isCached ? 'Select' : 'Download';
-      const actionCls   = isCached ? 'btn-primary' : 'btn-download';
-      const deleteBtn   = isCached && !isActive
-        ? `<button class="btn btn-sm btn-danger model-delete-btn" ${lockedAttr} onclick="deleteModel('${safeInternalName}', '${safeDisplayName}')" title="${isOffroad ? 'Delete from disk' : 'Requires offroad mode'}">🗑</button>`
+      const { title, date } = splitModelName(b);
+      const tags = [`Gen ${b.generation ?? '?'}`, fmtRunner(b.runner), b.environment, b.is20hz ? '20 Hz' : '']
+        .filter(Boolean).map(t => `<span class="model-tag">${escHtml(String(t))}</span>`).join('');
+      const cachedTag = isCached ? '<span class="model-tag model-tag-ok">Downloaded</span>' : '';
+      const tuning = (b.overrides || []).filter(o => o.key !== 'folder').map(o => `${escHtml(o.key)} ${escHtml(o.value)}`).join(', ');
+      const files = (b.models || []).map(m => m.artifact && m.artifact.fileName).filter(Boolean)
+        .map(f => `<div class="model-file">${(b.cachedFiles || []).includes(f) ? '&#10003;' : '&middot;'} ${escHtml(f)}</div>`).join('');
+      const primary = isActive
+        ? '<span class="model-badge active-model">Selected</span>'
+        : `<button class="btn btn-sm ${isCached ? 'btn-primary' : 'btn-download'}" ${lockedAttr} onclick="selectModel(${b.index})">${isCached ? 'Select' : 'Download'}</button>`;
+      const del = isCached && !isActive
+        ? `<button class="btn btn-sm btn-danger model-delete-btn" ${locked ? lockedAttr : 'title="Delete from disk"'} onclick="deleteModel(${b.index})">&#128465;</button>`
         : '';
-      const primaryAction = isActive
-        ? '<span class="model-badge active-model">Active</span>'
-        : b.unavailableReason
-          ? `<span class="badge-reason" title="${escHtml(b.unavailableReason)}">${escHtml(b.unavailableReason)}</span>`
-          : `<button class="btn btn-sm ${actionCls}" ${lockedAttr} title="${isOffroad ? '' : 'Requires offroad mode'}" onclick="selectModel(${b.index}, '${safeDisplayName}', ${isCached})">${actionLabel}</button>`;
-      html += `<div class="model-item">
-        <div class="model-item-info">
-          <div class="model-item-name">${b.displayName || b.internalName}</div>
-          <div class="model-item-meta">Gen ${b.generation || '?'} &middot; ${b.environment || '—'} &middot; ${fmtRunner(b.runner)}${b.is20hz ? ' &middot; 20Hz' : ''}${isCached ? ' &middot; <span class="meta-cached">cached</span>' : ''}</div>
+      html += `<div class="model-item${isActive ? ' model-item-active' : ''}">
+        <div class="model-item-head">
+          <div class="model-item-info">
+            <div class="model-item-name">${escHtml(title)}</div>
+            ${date ? `<div class="model-item-date">${escHtml(date)}</div>` : ''}
+          </div>
+          <button class="fav-btn ${isFav ? 'active' : ''}" onclick="toggleFav(${b.index}, this)" title="Favorite">${isFav ? '★' : '☆'}</button>
         </div>
-        <div class="model-item-actions">
-          <button class="fav-btn ${isFav ? 'active' : ''}" onclick="toggleFav('${b.ref}', this)" title="Favorite">${isFav ? '★' : '☆'}</button>
-          ${primaryAction}
-          ${deleteBtn}
-        </div>
+        <div class="model-tags">${tags}${cachedTag}</div>
+        <details class="model-details"><summary>Details</summary>
+          <div class="model-detail-row"><span>Name</span><span>${escHtml(b.internalName || '')}</span></div>
+          ${tuning ? `<div class="model-detail-row"><span>Tuning</span><span>${tuning}</span></div>` : ''}
+          <div class="model-detail-row"><span>Ref</span><span title="${escHtml(b.ref || '')}">${escHtml((b.ref || '').slice(0, 10))}</span></div>
+          ${files ? `<div class="model-files">${files}</div>` : ''}
+        </details>
+        <div class="model-item-actions">${primary}${del}</div>
+        ${b.unavailableReason && !isActive ? `<div class="model-note">Chestnut ${escHtml(b.unavailableReason.toLowerCase())}: this runs once it works</div>` : ''}
       </div>`;
     });
-    html += `</div>`;
+    html += '</div>';
   });
-
   container.innerHTML = html;
 }
 
 const filterModels = debounce(() => {
-  if (!modelsData) return;
   toggleSearchClear('model');
-  const query = document.getElementById('model-search').value.toLowerCase();
-  const bundles = (modelsData.bundles || []).filter(b =>
-    (b.displayName || '').toLowerCase().includes(query) ||
-    (b.internalName || '').toLowerCase().includes(query)
-  );
-  renderBundleList(bundles, modelsData.active, modelsData.favorites);
+  renderModelList();
 }, 200);
 
+function modelByIndex(index) {
+  return modelsData && modelsData.bundles.find(b => b.index === index);
+}
+
 async function refreshModelList() {
-  await api('/api/models/refresh', { method: 'POST' });
+  try {
+    await api('/api/models/refresh', { method: 'POST' });
+  } catch { return; }
   toast('Refreshing model list…', 'info');
   let attempts = 0;
   const poll = setInterval(async () => {
     attempts++;
     try {
-      const bundles = await api('/api/models');
+      const bundles = await api(`/api/models?source=${modelsData ? modelsData.slot : ''}`, { silent: true });
       if (bundles && bundles.length) {
         clearInterval(poll);
-        await loadModels();
+        await loadModels({ quiet: true });
         toast('Model list updated', 'success');
+        return;
       }
     } catch {}
     if (attempts >= 15) clearInterval(poll);
   }, 1000);
 }
 
-async function selectModel(index, name, isCached) {
-  const verb = isCached ? 'Select' : 'Download';
-  const detail = isCached
-    ? 'Already cached — will switch to this model immediately.'
-    : 'Not on device yet — a download will start.';
-  showModal(`${verb} Model`,
-    `<p><b>${name}</b></p><p>${detail}</p>`,
-    [
-      { label: 'Cancel', cls: '' },
-      { label: verb, action: `doSelectModel(${index}, '${name.replace(/'/g,"\\'")}', ${!!isCached})`, cls: 'btn-primary' },
-    ]
-  );
-}
-
-async function doSelectModel(index, name, isCached) {
-  try {
-    await api('/api/models/select', { method: 'POST', body: JSON.stringify({ index }) });
-    if (isCached) {
-      toast(`Switched to ${name}`, 'success');
-      loadModels();
-    } else {
-      toast(`Download started: ${name}`, 'info');
-      /* Scroll to top so progress bar is visible */
-      document.getElementById('page-models').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      /* Start polling progress */
-      modelsDoneBundle = null;
-      if (modelsProgressInterval) clearInterval(modelsProgressInterval);
-      modelsProgressInterval = setInterval(checkDownloadProgress, 2000);
-      checkDownloadProgress();
-    }
-  } catch (e) {
-    toast(`Failed to ${isCached ? 'select' : 'start download for'} ${name}`, 'error');
-  }
-}
-
-async function deleteModel(internalName, displayName) {
-  showModal('Delete Model', `<p>Delete <b>${escHtml(displayName)}</b> from disk?<br>You can re-download it later.</p>`, [
-    { label: 'Cancel', action: '', cls: '' },
-    { label: 'Delete', action: `doDeleteModel('${internalName.replace(/'/g,"\\'")}','${displayName.replace(/'/g,"\\'")}')`, cls: 'btn-danger' },
+function selectModel(index) {
+  const b = modelByIndex(index);
+  if (!b) return;
+  const verb = b.isCached ? 'Select' : 'Download';
+  const slot = MODEL_SLOTS[modelsData.slot].label;
+  const detail = b.isCached
+    ? `Already downloaded: becomes the ${slot} model now.`
+    : `Downloads it, then it becomes the ${slot} model.`;
+  showModal(`${verb} model`, `<p><b>${escHtml(b.displayName || b.internalName)}</b></p><p>${detail}</p>`, [
+    { label: 'Cancel', cls: '' },
+    { label: verb, action: `doSelectModel(${index})`, cls: 'btn-primary' },
   ]);
 }
 
-async function doDeleteModel(internalName, displayName) {
+async function doSelectModel(index) {
+  const b = modelByIndex(index);
+  if (!b) return;
+  const name = b.displayName || b.internalName;
   try {
-    const res = await api(`/api/models/${encodeURIComponent(internalName)}`, { method: 'DELETE' });
-    toast(`Deleted ${displayName} (${res.deleted?.length || 0} files)`, 'success');
-    loadModels();
+    await api('/api/models/select', { method: 'POST', body: JSON.stringify({ index, source: modelsData.slot }) });
+  } catch (e) {
+    toast(`Failed to ${b.isCached ? 'select' : 'start the download of'} ${name}`, 'error');
+    return;
+  }
+  if (b.isCached) {
+    toast(`Switched to ${name}`, 'success');
+    // the model manager applies it within a second or two
+    setTimeout(() => loadModels({ quiet: true }), 1500);
+  } else {
+    toast(`Download started: ${name}`, 'info');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    modelsDoneBundle = null;
+    if (modelsProgressInterval) clearInterval(modelsProgressInterval);
+    modelsProgressInterval = setInterval(checkDownloadProgress, 2000);
+    checkDownloadProgress();
+  }
+}
+
+function deleteModel(index) {
+  const b = modelByIndex(index);
+  if (!b) return;
+  showModal('Delete model', `<p>Delete <b>${escHtml(b.displayName || b.internalName)}</b> from disk?<br>You can download it again later.</p>`, [
+    { label: 'Cancel', cls: '' },
+    { label: 'Delete', action: `doDeleteModel(${index})`, cls: 'btn-danger' },
+  ]);
+}
+
+async function doDeleteModel(index) {
+  const b = modelByIndex(index);
+  if (!b) return;
+  try {
+    const res = await api(`/api/models/${encodeURIComponent(b.internalName)}?source=${modelsData.slot}`, { method: 'DELETE' });
+    toast(`Deleted ${b.displayName || b.internalName} (${res.deleted?.length || 0} files)`, 'success');
+    loadModels({ quiet: true });
   } catch (e) {
     toast(`Delete failed: ${e.message || e}`, 'error');
   }
 }
 
-async function selectDefaultModel() {
-  showModal('Use Default Model', `<p>Switch to the default built-in model?</p>`, [
-    { label: 'Cancel', action: '', cls: '' },
-    { label: 'Use Default', action: `api('/api/models/select/default',{method:'POST'})&&toast('Switched to default model','success')&&loadModels()`, cls: 'btn-primary' },
+function selectDefaultModel() {
+  const slot = MODEL_SLOTS[modelsData ? modelsData.slot : 'qcom'].label;
+  showModal('Use default model', `<p>Go back to the built-in model for the ${slot} slot?</p>`, [
+    { label: 'Cancel', cls: '' },
+    { label: 'Use default', action: 'doSelectDefaultModel()', cls: 'btn-primary' },
   ]);
+}
+
+async function doSelectDefaultModel() {
+  try {
+    await api(`/api/models/select/default?source=${modelsData.slot}`, { method: 'POST' });
+    toast('Switched to the default model', 'success');
+    loadModels({ quiet: true });
+  } catch (e) {
+    toast(`Failed: ${e.message || e}`, 'error');
+  }
 }
 
 async function cancelDownload() {
-  await api('/api/models/cancel', { method: 'POST' });
-  toast('Download cancelled', 'info');
-  document.getElementById('model-dl-progress').classList.add('hidden');
+  try {
+    await api('/api/models/cancel', { method: 'POST' });
+    toast('Download cancelled', 'info');
+    document.getElementById('model-dl-progress').classList.add('hidden');
+  } catch {}
 }
 
-async function clearModelCache() {
-  showModal('Clear Model Cache', `<p>Remove all downloaded models except the active one?</p>`, [
-    { label: 'Cancel', action: '', cls: '' },
-    { label: 'Clear', action: `api('/api/models/cache',{method:'DELETE'})&&toast('Cache clearing triggered','success')`, cls: 'btn-danger' },
+function clearModelCache() {
+  showModal('Clear model cache', '<p>Remove every downloaded model except the ones selected in each slot?</p>', [
+    { label: 'Cancel', cls: '' },
+    { label: 'Clear', action: 'doClearModelCache()', cls: 'btn-danger' },
   ]);
 }
 
-async function toggleFav(ref, btn) {
-  if (!ref) return;
-  const current = await api('/api/models/favorites');
-  let refs = current || [];
-  if (refs.includes(ref)) {
-    refs = refs.filter(r => r !== ref);
-  } else {
-    refs.push(ref);
+async function doClearModelCache() {
+  try {
+    await api('/api/models/cache', { method: 'DELETE' });
+    toast('Clearing the model cache…', 'success');
+    setTimeout(() => loadModels({ quiet: true }), 2000);
+  } catch (e) {
+    toast(`Failed: ${e.message || e}`, 'error');
   }
-  await api('/api/models/favorites', { method: 'POST', body: JSON.stringify({ refs }) });
-  btn.classList.toggle('active');
-  btn.textContent = btn.classList.contains('active') ? '★' : '☆';
-  if (modelsData) modelsData.favorites = refs;
+}
+
+async function toggleFav(index, btn) {
+  const b = modelByIndex(index);
+  if (!b || !b.ref) return;
+  let refs = [...modelsData.favorites];
+  refs = refs.includes(b.ref) ? refs.filter(r => r !== b.ref) : [...refs, b.ref];
+  try {
+    await api('/api/models/favorites', { method: 'POST', body: JSON.stringify({ refs }) });
+  } catch { return; }
+  modelsData.favorites = refs;
+  renderModelList();
 }
 
 async function toggleSettingsFav(key, btn) {
@@ -342,17 +425,6 @@ async function toggleSettingsFav(key, btn) {
   await api('/api/settings/favorites', { method: 'POST', body: JSON.stringify({ refs }) });
   settingsFavorites = refs;
   renderSettingsUI();
-}
-
-async function checkCacheSize() {
-  try {
-    const [active, bundles] = await Promise.all([
-      api('/api/models/active'),
-      api('/api/models'),
-    ]);
-    /* Count models in bundle to estimate - real size would need disk check */
-    document.getElementById('model-cache-size').textContent = `${bundles.length} model${bundles.length !== 1 ? 's' : ''} available`;
-  } catch {}
 }
 
 async function checkDownloadProgress() {
@@ -419,7 +491,7 @@ async function checkDownloadProgress() {
       /* Download complete: stop polling and reload the list once */
       modelsDoneBundle = sel.internalName;
       if (modelsProgressInterval) { clearInterval(modelsProgressInterval); modelsProgressInterval = null; }
-      setTimeout(() => { loadModels(); }, 1000);
+      setTimeout(() => { loadModels(); }, 1000);  // not quiet: restarts the poll so the next download shows
     }
   } catch {}
 }

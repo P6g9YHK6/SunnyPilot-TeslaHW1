@@ -541,6 +541,7 @@ class HandlerMixin(LogMixin, UtilMixin):
     return web.json_response({
       "enabled": self.params.get_bool("PitStopEnabled"),
       "is_offroad": self.params.get_bool("IsOffroad"),
+      "offroad_mode": self.params.get_bool("OffroadMode"),
       "is_metric": self.params.get_bool("IsMetric"),
       "engaged": self._is_engaged, "version": 1,
       "webVersion": self._static_version,
