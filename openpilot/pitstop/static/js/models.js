@@ -18,7 +18,6 @@ function stopModelsProgressPoll() {
 }
 
 function modelsLocked() { return !modelsStatus.is_offroad; }
-function chestnutShown(active) { return !!(active.chestnutPresent || (active.slots && active.slots.chestnut)); }
 function slotsKey(active) { return Object.entries(active.slots || {}).map(([k, v]) => `${k}:${v ? v.internalName : ''}`).join(','); }
 function bundleFolder(b) { return ((b.overrides || []).find(o => o.key === 'folder') || {}).value || ''; }
 function splitModelName(b) {
@@ -102,29 +101,21 @@ async function setForceOffroad(on) {
 function renderModelSlots() {
   const el = document.getElementById('model-slots');
   const a = modelsData.active;
-  const slots = chestnutShown(a) ? ['qcom', 'chestnut'] : ['qcom'];
+  const slots = ['qcom', 'chestnut'];
   const driving = drivingSlot(a);
-  el.classList.toggle('model-slots-single', slots.length === 1);
   el.innerHTML = slots.map(slot => {
     const b = (a.slots || {})[slot];
     const name = b ? splitModelName(b) : { title: 'Default model', date: '' };
-    let badge = slot === driving ? '<span class="slot-badge slot-badge-on">Driving</span>' : '<span class="slot-badge">Standby</span>';
-    let note = '';
-    if (slot === 'chestnut') {
-      if (!a.chestnutPresent) note = 'Chestnut not connected';
-      else if (a.chestnutAvailable === false) {
-        note = `Chestnut ${escHtml((a.chestnutHardwareLabel || a.chestnutHardwareState || 'not ready').toLowerCase())}: the on-device model drives meanwhile`;
-        badge = '<span class="slot-badge slot-badge-warn">Not ready</span>';
-      }
-    }
+    const notReady = slot === 'chestnut' && (!a.chestnutPresent || a.chestnutAvailable === false);
+    const badge = notReady ? '<span class="slot-badge slot-badge-warn">Not ready</span>'
+      : slot === driving ? '<span class="slot-badge slot-badge-on">Driving</span>' : '<span class="slot-badge">Standby</span>';
     const meta = b ? [`Gen ${b.generation ?? '?'}`, fmtRunner(b.runner), b.environment, b.is20hz ? '20 Hz' : ''].filter(Boolean).map(escHtml).join(' &middot; ') : 'built in';
-    const shown = slots.length > 1 && slot === modelsData.slot;
-    return `<button class="model-slot${shown ? ' shown' : ''}" ${slots.length > 1 ? `onclick="switchModelSlot('${slot}')"` : 'disabled'}>
+    const shown = slot === modelsData.slot;
+    return `<button class="model-slot${shown ? ' shown' : ''}" onclick="switchModelSlot('${slot}')">
       <div class="model-slot-head"><span class="model-slot-label">${MODEL_SLOTS[slot].label}</span>${badge}</div>
       <div class="model-slot-sub">${MODEL_SLOTS[slot].sub}</div>
       <div class="model-slot-name">${escHtml(name.title)}</div>
       <div class="model-slot-meta">${name.date ? escHtml(name.date) + ' &middot; ' : ''}${meta}</div>
-      ${note ? `<div class="model-slot-note">${note}</div>` : ''}
     </button>`;
   }).join('');
 }
@@ -165,11 +156,14 @@ function updateModelsToolbar() {
   const count = document.getElementById('model-cache-size');
   if (count && modelsData) {
     const n = modelsData.bundles.length, cached = modelsData.bundles.filter(b => b.isCached).length;
-    count.textContent = `${n} model${n !== 1 ? 's' : ''} · ${cached} downloaded`;
+    const usual = [...usualTags(modelsData.bundles)].join(', ');
+    count.textContent = `${n} model${n !== 1 ? 's' : ''} · ${cached} downloaded${usual ? ` · ${usual} unless noted` : ''}`;
   }
 }
 
 async function loadModels(opts = {}) {
+  // the first list can take seconds while the device checks the downloaded files
+  if (!modelsData) document.getElementById('model-list').innerHTML = '<p style="color:var(--text-dim)">Loading models…</p>';
   try {
     const [active, favorites, status] = await Promise.all([
       api('/api/models/active'),
@@ -177,8 +171,7 @@ async function loadModels(opts = {}) {
       api('/api/status', { silent: true }),
     ]);
     modelsStatus = status;
-    let slot = modelsSlot || active.activeSource || 'qcom';
-    if (slot === 'chestnut' && !chestnutShown(active)) slot = 'qcom';
+    const slot = modelsSlot || active.activeSource || 'qcom';
     const bundles = await api(`/api/models?source=${slot}`);
     modelsData = { active, bundles: bundles || [], favorites: favorites || [], slot };
 
@@ -217,6 +210,7 @@ function renderBundleList(bundles) {
   }
   const slot = modelsData.slot;
   const selected = (modelsData.active.slots || {})[slot];
+  const usual = usualTags(modelsData.bundles);
   const favSet = new Set(modelsData.favorites);
   const locked = modelsLocked();
   const lockedAttr = locked ? 'disabled title="Requires offroad"' : '';
@@ -237,8 +231,8 @@ function renderBundleList(bundles) {
       const isFav = favSet.has(b.ref);
       const isCached = !!b.isCached;
       const { title, date } = splitModelName(b);
-      const tags = [`Gen ${b.generation ?? '?'}`, fmtRunner(b.runner), b.environment, b.is20hz ? '20 Hz' : '']
-        .filter(Boolean).map(t => `<span class="model-tag">${escHtml(String(t))}</span>`).join('');
+      // only what sets this model apart from the rest of the list
+      const tags = modelTags(b).filter(t => !usual.has(t)).map(t => `<span class="model-tag">${escHtml(t)}</span>`).join('');
       const cachedTag = isCached ? '<span class="model-tag model-tag-ok">Downloaded</span>' : '';
       const tuning = (b.overrides || []).filter(o => o.key !== 'folder').map(o => `${escHtml(o.key)} ${escHtml(o.value)}`).join(', ');
       const files = (b.models || []).map(m => m.artifact && m.artifact.fileName).filter(Boolean)
@@ -265,7 +259,6 @@ function renderBundleList(bundles) {
           ${files ? `<div class="model-files">${files}</div>` : ''}
         </details>
         <div class="model-item-actions">${primary}${del}</div>
-        ${b.unavailableReason && !isActive ? `<div class="model-note">Chestnut ${escHtml(b.unavailableReason.toLowerCase())}: this runs once it works</div>` : ''}
       </div>`;
     });
     html += '</div>';
@@ -277,6 +270,17 @@ const filterModels = debounce(() => {
   toggleSearchClear('model');
   renderModelList();
 }, 200);
+
+function modelTags(b) {
+  return [`Gen ${b.generation ?? '?'}`, fmtRunner(b.runner), b.environment || '', b.is20hz ? '20 Hz' : 'not 20 Hz'].filter(Boolean);
+}
+
+/* tags most models in the list share, so a card only shows what is different about it */
+function usualTags(bundles) {
+  const count = {};
+  bundles.forEach(b => modelTags(b).forEach(t => { count[t] = (count[t] || 0) + 1; }));
+  return new Set(Object.keys(count).filter(t => count[t] > bundles.length / 2));
+}
 
 function modelByIndex(index) {
   return modelsData && modelsData.bundles.find(b => b.index === index);

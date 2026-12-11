@@ -250,12 +250,16 @@ async function loadDashboard() {
       <div class="row"><span class="label">ICBM</span><span class="value">${fmtBool(caps.has_icbm)}</span></div>
     `;
 
+    // the model that actually drives: a chestnut that isn't ready leaves the on-device one in charge
+    const slot = drivingSlot(activeModel);
+    const dm = (activeModel.slots && activeModel.slots[slot]) || { displayName: 'Default model' };
     document.getElementById('card-model').querySelector('.card-body').innerHTML = `
-      <div class="row"><span class="label">Model</span><span class="value">${activeModel.displayName || activeModel.internalName || '—'}</span></div>
-      <div class="row"><span class="label">Runner</span><span class="value">${activeModel.runner !== undefined ? fmtRunner(activeModel.runner) : 'Stock'}</span></div>
-      <div class="row"><span class="label">Generation</span><span class="value">${activeModel.generation ?? '—'}</span></div>
-      <div class="row"><span class="label">Environment</span><span class="value">${activeModel.environment || '—'}</span></div>
-      <div class="row"><span class="label">20 Hz</span><span class="value">${activeModel.is20hz !== undefined ? fmtBool(activeModel.is20hz) : '—'}</span></div>
+      <div class="row"><span class="label">Model</span><span class="value">${escHtml(dm.displayName || dm.internalName || '—')}</span></div>
+      <div class="row"><span class="label">Runs on</span><span class="value">${MODEL_SLOTS[slot].label}</span></div>
+      <div class="row"><span class="label">Runner</span><span class="value">${dm.runner !== undefined ? fmtRunner(dm.runner) : 'Stock'}</span></div>
+      <div class="row"><span class="label">Generation</span><span class="value">${dm.generation ?? '—'}</span></div>
+      <div class="row"><span class="label">Environment</span><span class="value">${escHtml(dm.environment || '—')}</span></div>
+      <div class="row"><span class="label">20 Hz</span><span class="value">${dm.is20hz !== undefined ? fmtBool(dm.is20hz) : '—'}</span></div>
     `;
 
     renderTelemetryCard(telemetry);

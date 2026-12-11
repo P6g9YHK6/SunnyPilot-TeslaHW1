@@ -24,6 +24,7 @@ class TestStatic(unittest.TestCase):
     res = self.get("")
     assert isinstance(res, web.FileResponse)
     self.assertEqual(f"{STATIC_DIR}/index.html", str(res._path))
+    self.assertEqual("no-cache", res.headers["Cache-Control"])
 
   def test_outside_the_folder_is_refused(self):
     with self.assertRaises(web.HTTPForbidden):

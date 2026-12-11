@@ -227,8 +227,10 @@ nav {
 }
 .nav-hamburger:hover { color: var(--accent); border-color: var(--accent-glow); background: var(--accent-dim); }
 
-/* Mobile nav overlay */
-@media (max-width: 600px) {
+.nav-menu-tools { display: none; }  /* narrow screens only, see below */
+
+/* Menu instead of a link bar below 900px: the header tools leave too little room for the links */
+@media (max-width: 900px) {
   .nav-hamburger { display: flex; }
   .nav-links {
     display: none;
@@ -248,9 +250,14 @@ nav {
   }
   .nav-links.open { display: flex; }
   .nav-btn { padding: 0.45rem 0.6rem; width: 100%; }
+  /* the header only fits the main controls on a phone; text size and reset move into the menu */
+  .nav-refresh #font-dec-btn, .nav-refresh #font-inc-btn, .nav-refresh #reset-ui-btn { display: none; }
+  .nav-menu-tools { display: flex; gap: 5px; padding: 0.5rem 0.6rem 0.2rem; margin-top: 0.3rem; border-top: 1px solid var(--border); }
+  .nav-refresh-btn { width: 40px; height: 40px; }
+  #refresh-interval-select { height: 40px; }
 }
 
-@media (min-width: 601px) {
+@media (min-width: 901px) {
   .nav-links {
     display: flex;
     gap: 1px;
@@ -990,15 +997,13 @@ html[data-theme="hc"] .btn-download { border-width: 2px; }
   box-shadow: var(--shadow-sm);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-.model-slot:hover:not(:disabled) { border-color: rgba(91,157,248,0.35); }
-.model-slot:disabled { cursor: default; }
+.model-slot:hover { border-color: rgba(91,157,248,0.35); }
 .model-slot.shown { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow-sm); }
 .model-slot-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .model-slot-label { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); }
 .model-slot-sub { font-size: 0.72rem; color: var(--text-muted); }
 .model-slot-name { font-size: 1rem; font-weight: 600; margin-top: 0.35rem; }
 .model-slot-meta { font-size: 0.74rem; color: var(--text-dim); }
-.model-slot-note { font-size: 0.74rem; color: var(--orange); margin-top: 0.3rem; }
 .slot-badge {
   font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
   padding: 0.12rem 0.45rem; border-radius: 99px;
@@ -1096,7 +1101,6 @@ html[data-theme="hc"] .btn-download { border-width: 2px; }
 .model-detail-row span:last-child { color: var(--text); text-align: right; overflow-wrap: anywhere; }
 .model-files { margin-top: 0.2rem; }
 .model-file { font-family: ui-monospace, monospace; font-size: 0.66rem; overflow-wrap: anywhere; }
-.model-note { font-size: 0.7rem; color: var(--orange); }
 .model-item-meta { font-size: 0.72rem; color: var(--text-dim); margin-top: 0.12rem; }
 .model-item-actions {
   display: flex;
