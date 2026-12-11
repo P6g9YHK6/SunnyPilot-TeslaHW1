@@ -87,10 +87,29 @@ jobs:
       - name: PitStop tests
         run: PYTHONPATH=$GITHUB_WORKSPACE python -m unittest discover -s openpilot/pitstop/tests -t .
 
+      # the car's connection drops now and then; one failed upload shouldn't throw away the whole build
       - name: Upload the compiled models
+        id: upload
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: models-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            openpilot/selfdrive/modeld/models/*_tinygrad.pkl
+            !openpilot/selfdrive/modeld/models/big_*
+
+      - name: Wait before retrying the upload
+        if: steps.upload.outcome == 'failure'
+        run: sleep 60
+
+      - name: Upload the compiled models (retry)
+        if: steps.upload.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: models-${{ github.sha }}
+          overwrite: true
           retention-days: 14
           if-no-files-found: error
           path: |

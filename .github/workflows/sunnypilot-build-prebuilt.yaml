@@ -112,6 +112,9 @@ jobs:
           should-wait-for-start: ${{ github.event_name == 'push' && 'true' || 'false' }}
 
   build:
+    permissions:
+      contents: read
+      actions: write  # to rerun a comma device job the runner lost, see below
     needs: [ validate_tests, prepare_strategy ]
     concurrency:
       group: build-${{ github.head_ref || github.ref_name }}
@@ -327,15 +330,27 @@ jobs:
           # Models compiled here use the CPU:LLVM fallback (no Adreno GPU on this runner), which a device's older Kryo
           # cores can't execute (SIGILL). The comma device workflow (comma-device.yaml) compiles them on a real device
           # for the same commit, so wait for that run and use its models.
+          # A job the runner lost (the car's connection dropped) fails with no failed step: rerun it, up to twice.
+          # A real failure (a failed step) is not retried.
           RUN_ID=""
+          RERUNS=0
           for i in $(seq 1 120); do
             RUN=$(gh run list -R "$GITHUB_REPOSITORY" --workflow comma-device.yaml --commit "$GITHUB_SHA" \
                   --json databaseId,status,conclusion --jq '.[0] // empty')
             if [ -n "$RUN" ]; then
               STATUS=$(echo "$RUN" | jq -r .status); CONCLUSION=$(echo "$RUN" | jq -r .conclusion)
               if [ "$STATUS" = "completed" ]; then
-                [ "$CONCLUSION" = "success" ] || { echo "::error::comma device run ended with '$CONCLUSION', no device-compiled models"; exit 1; }
-                RUN_ID=$(echo "$RUN" | jq -r .databaseId); break
+                ID=$(echo "$RUN" | jq -r .databaseId)
+                [ "$CONCLUSION" = "success" ] && { RUN_ID=$ID; break; }
+                FAILED_STEPS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ID/jobs" \
+                               --jq '[.jobs[].steps[] | select(.conclusion == "failure")] | length' || echo 1)
+                if [ "$CONCLUSION" = "failure" ] && [ "$FAILED_STEPS" = "0" ] && [ "$RERUNS" -lt 2 ]; then
+                  RERUNS=$((RERUNS + 1))
+                  echo "::warning::the comma device run lost its runner, rerunning it ($RERUNS/2)"
+                  gh run rerun "$ID" --failed -R "$GITHUB_REPOSITORY"
+                  sleep 60; continue
+                fi
+                echo "::error::comma device run ended with '$CONCLUSION', no device-compiled models"; exit 1
               fi
             fi
             echo "waiting for the comma device run for $GITHUB_SHA ($i/120)..."; sleep 60
