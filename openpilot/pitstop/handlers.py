@@ -307,6 +307,20 @@ class HandlerMixin(LogMixin, UtilMixin):
       return web.json_response({"error": "no speed data"}, status=503)
     return web.json_response(self._speed_data)
 
+  async def handle_cockpit_live(self, request):
+    """The Cockpit's instruments and the current drive's graphs. ?drive=<id>&since=<s> returns only newer samples;
+    without them (or for another drive) the whole drive, thinned to about ?max= points."""
+    q = request.query
+    try:
+      drive = int(q["drive"]) if "drive" in q else None
+      since = float(q["since"]) if "since" in q else None
+      max_points = min(max(int(q.get("max", 1500)), 100), 5000)
+    except ValueError:
+      raise web.HTTPBadRequest(text="drive, since and max must be numbers") from None
+    loop = asyncio.get_running_loop()
+    rec = await loop.run_in_executor(None, self._drive_recorder.query, drive, since, max_points)
+    return web.json_response({"live": self._cockpit_live, "recording": rec})
+
   async def handle_cockpit(self, request):
     if self._cockpit_data is None:
       return web.json_response({"error": "no cockpit data"}, status=503)

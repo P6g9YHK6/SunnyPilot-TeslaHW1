@@ -11,6 +11,7 @@ from openpilot.selfdrive.controls.lib.can_api.handler import CanApiHandler
 
 from .handlers import HandlerMixin
 from .subscribers import SubscriberMixin
+from .drive_recorder import DriveRecorder
 from .models import ModelMixin
 from .osm import OsmMixin
 from .navigation import NavigationMixin
@@ -69,6 +70,8 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     self._calibration = None
     self._speed_data = {}
     self._cockpit_data = {}
+    self._cockpit_live = None
+    self._drive_recorder = DriveRecorder()
     self._is_engaged = False
     self._setting_gates = None
     self._panda_states = []
@@ -114,6 +117,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/api/storage", self.handle_storage)
     app.router.add_get("/api/speeds", self.handle_speeds)
     app.router.add_get("/api/cockpit", self.handle_cockpit)
+    app.router.add_get("/api/cockpit/live", self.handle_cockpit_live)
 
     # Params
     app.router.add_get("/api/params", self.handle_params_list)

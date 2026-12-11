@@ -26,7 +26,8 @@ function _cgrid(rows) {
   return '<div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;font-size:0.75rem">' + rows.join('') + '</div>';
 }
 
-async function loadCockpit() {
+/* the Systems cards under the glass panel (cockpit_live.js polls them) */
+async function loadCockpitSystems() {
   try {
     const [speeds, cockpit] = await Promise.all([
       api('/api/speeds', { silent: true }).catch(() => null),

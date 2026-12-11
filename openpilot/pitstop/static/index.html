@@ -250,8 +250,38 @@
     </div>
 
     <div id="page-cockpit" class="page">
-      <h1>Cockpit</h1>
-      <div class="construction-banner"><span>&#9888; Under Construction &#9888;</span></div>
+      <div class="ck-head">
+        <h1>Cockpit</h1>
+        <span class="ck-chip" id="ck-status">—</span>
+        <span class="ck-chip ck-chip-clock" id="ck-clock">--:--:--</span>
+      </div>
+
+      <section class="ck-bezel">
+        <i class="ck-screw tl"></i><i class="ck-screw tr"></i><i class="ck-screw bl"></i><i class="ck-screw br"></i>
+        <div class="ck-eicas" id="ck-eicas"><span class="ck-eicas-msg">NO MESSAGES</span></div>
+        <div class="ck-instruments">
+          <figure class="ck-inst"><canvas id="ck-i-speed"></canvas><figcaption>SPEED</figcaption></figure>
+          <figure class="ck-inst"><canvas id="ck-i-steer"></canvas><figcaption>STEERING</figcaption></figure>
+          <figure class="ck-inst"><canvas id="ck-i-g"></canvas><figcaption>G-METER</figcaption></figure>
+          <figure class="ck-inst"><canvas id="ck-i-lead"></canvas><figcaption>TRAFFIC</figcaption></figure>
+        </div>
+        <div class="ck-annunciators" id="ck-ann"></div>
+      </section>
+
+      <section class="ck-summary" id="ck-summary"></section>
+
+      <section class="ck-charts-wrap">
+        <div class="ck-charts-bar">
+          <span class="ck-charts-title" id="ck-charts-title">Current drive</span>
+          <div class="ck-seg" id="ck-window">
+            <button data-w="60">1 min</button><button data-w="300" class="on">5 min</button>
+            <button data-w="900">15 min</button><button data-w="0">Drive</button>
+          </div>
+        </div>
+        <div id="ck-charts"></div>
+      </section>
+
+      <h2 class="ck-systems-title">Systems</h2>
       <div class="cards">
         <div class="card" id="card-cockpit-speeds">
           <h3>Speeds</h3>
@@ -381,6 +411,7 @@
   <script src="js/core.js"></script>
   <script src="js/dashboard.js"></script>
   <script src="js/cockpit.js"></script>
+  <script src="js/cockpit_live.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/models.js"></script>
   <script src="js/vehicle.js"></script>
