@@ -1,6 +1,8 @@
+import asyncio
 import json
 import logging
 import os
+import shutil
 import time
 
 from aiohttp import web
@@ -180,13 +182,10 @@ class OsmMixin(PitStopBase):
     return web.json_response({"status": "ok"})
 
   async def handle_osm_delete(self, request):
-    import shutil
     offline_path = os.path.join(Paths.mapd_root(), "offline") if Paths.mapd_root() else None
     if offline_path and os.path.isdir(offline_path):
-      try:
-        shutil.rmtree(offline_path)
-      except Exception:
-        pass
+      # can be gigabytes of tiles
+      await asyncio.get_running_loop().run_in_executor(None, lambda: shutil.rmtree(offline_path, ignore_errors=True))
     for param in ("OsmDownloadedDate", "OsmLocal", "OsmLocationName", "OsmLocationTitle", "OsmStateName", "OsmStateTitle",
                   "OsmDownloadPending"):
       self.params.remove(param)

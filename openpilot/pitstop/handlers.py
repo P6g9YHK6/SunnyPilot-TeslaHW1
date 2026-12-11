@@ -1,3 +1,4 @@
+import asyncio
 import ast
 import datetime
 import json
@@ -13,7 +14,7 @@ from aiohttp import web
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.hardware.usb import (CHESTNUT_SLOW_USB_MBPS, CHESTNUT_USABLE_STATES, ChestnutState, CHESTNUT_STATE_LABELS,
                                             get_chestnut_hardware_state, get_usb_state, is_chestnut_usb_id)
-from openpilot.common.params import Params, ParamKeyFlag, ParamKeyType, UnknownKeyName
+from openpilot.common.params import ParamKeyFlag, ParamKeyType, UnknownKeyName
 from openpilot.common.version import get_build_metadata
 from openpilot.selfdrive.modeld.helpers import chestnut_compiled
 from openpilot.system.hardware.chestnut.status import GPU_TEMP_LIMIT, MEMORY_TEMP_LIMIT, TEMP_HYSTERESIS
@@ -79,6 +80,10 @@ class HandlerMixin(LogMixin, UtilMixin):
     return summary
 
   async def handle_health(self, request):
+    # abctl, the USB scan and file checks: off the event loop so a slow call can't stall every other request
+    return await asyncio.get_running_loop().run_in_executor(None, self._health_response)
+
+  def _health_response(self):
     root = health.repo_root()
     p = self.params
     def text(key):
@@ -165,6 +170,10 @@ class HandlerMixin(LogMixin, UtilMixin):
     return web.json_response(self._calibration)
 
   async def handle_network(self, request):
+    # ip and nmcli, up to 3 s each: off the event loop so a slow call can't stall every other request
+    return await asyncio.get_running_loop().run_in_executor(None, self._network_response)
+
+  def _network_response(self):
     ds = self._device_state
     if ds is None:
       return web.json_response({"error": "no device state"}, status=503)
@@ -209,13 +218,8 @@ class HandlerMixin(LogMixin, UtilMixin):
           break
     except Exception:
       pass
-    try:
-      mac_out = subprocess.run(["cat", "/sys/class/net/wlan0/address"], capture_output=True, text=True, timeout=3)
-      mac = mac_out.stdout.strip()
-      if mac:
-        result["mac"] = mac
-    except Exception:
-      pass
+    if mac := self._sysfs_read("/sys/class/net/wlan0/address"):
+      result["mac"] = mac
     hotspot = {"active": False}
     try:
       active = subprocess.run(["nmcli", "-t", "connection", "show", "--active"], capture_output=True, text=True, timeout=3)
@@ -396,6 +400,10 @@ class HandlerMixin(LogMixin, UtilMixin):
     return alerts
 
   async def handle_gpu(self, request):
+    # sysfs reads and the USB scan: off the event loop so a slow call can't stall every other request
+    return await asyncio.get_running_loop().run_in_executor(None, self._gpu_response)
+
+  def _gpu_response(self):
     ds = self._device_state
     kgsl = "/sys/class/kgsl/kgsl-3d0"
 
@@ -943,7 +951,7 @@ class HandlerMixin(LogMixin, UtilMixin):
     return web.json_response({"status": "checking"})
 
   async def handle_system_reboot(self, request):
-    Params().put_bool("DoReboot", True)
+    self.params.put_bool("DoReboot", True)
     logger.info("[SYSTEM] clean reboot requested via PitStop")
     return web.json_response({"status": "rebooting"})
 
@@ -951,7 +959,7 @@ class HandlerMixin(LogMixin, UtilMixin):
     # the cycle is too short for pandad to notice with ignition on, which leaves card waiting on the panda forever
     if not self.params.get_bool("IsOffroad"):
       raise web.HTTPConflict(text="Can't restart while the car is on, it can leave the stack stuck. Turn the car off and on instead.")
-    Params().put_bool("OnroadCycleRequested", True)
+    self.params.put_bool("OnroadCycleRequested", True)
     logger.info("[SYSTEM] onroad cycle requested via PitStop")
     return web.json_response({"status": "restarting"})
 
@@ -1076,7 +1084,7 @@ class HandlerMixin(LogMixin, UtilMixin):
   async def handle_static(self, request):
     filename = request.match_info.get("filename", "index.html")
     filepath = os.path.normpath(os.path.join(STATIC_DIR, filename))
-    if not filepath.startswith(STATIC_DIR):
+    if not filepath.startswith(STATIC_DIR + os.sep):  # a bare prefix would also let ../static2/ through
       raise web.HTTPForbidden()
     if os.path.isfile(filepath):
       return web.FileResponse(filepath)
