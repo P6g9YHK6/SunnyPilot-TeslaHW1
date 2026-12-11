@@ -35,8 +35,8 @@ class TestSetSpeedFollower(unittest.TestCase):
     self.assertEqual(Send.none, self.step(80, 80))
     for limit in (60, 80, 60, 80):  # each held 1 s, like the junction in drive 00001317
       self.assertEqual(Send.none, self.step(80, limit, frames=int(1.0 / DT_CTRL)))
-    self.assertEqual(Send.none, self.step(80, 60, frames=int(1.9 / DT_CTRL)))
-    self.assertEqual(Send.decrease, self.step(80, 60, frames=int(0.2 / DT_CTRL)))  # held 2 s now
+    self.assertEqual(Send.none, self.step(80, 60, frames=int((STABLE_TIME - 0.1) / DT_CTRL)))
+    self.assertEqual(Send.decrease, self.step(80, 60, frames=int(0.2 / DT_CTRL)))  # held STABLE_TIME now
 
   def test_flicker_does_not_end_a_manual_override(self):
     self.step(80, 80)
