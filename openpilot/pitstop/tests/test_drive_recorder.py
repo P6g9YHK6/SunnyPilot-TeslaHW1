@@ -63,5 +63,18 @@ class TestDriveRecorder(unittest.TestCase):
     self.assertAlmostEqual(20., s["maxSpeed"])
 
 
+class TestCockpitParams(unittest.TestCase):
+  def test_params_the_loop_reads_exist(self):
+    # an unknown key raises, and that stopped the whole diagnostics loop once (IsOnroad)
+    import re
+    from openpilot.common.params import Params
+    with open(__file__.replace("tests/test_drive_recorder.py", "subscribers.py")) as f:
+      keys = set(re.findall(r'self\.params\.get(?:_bool)?\("(\w+)"', f.read()))
+    self.assertIn("IsOffroad", keys)
+    p = Params()
+    for k in keys:
+      p.check_key(k)
+
+
 if __name__ == "__main__":
   unittest.main()

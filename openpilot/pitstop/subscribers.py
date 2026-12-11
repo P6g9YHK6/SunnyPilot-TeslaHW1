@@ -77,9 +77,12 @@ class SubscriberMixin(PitStopBase):
           continue
         last_update = now
         if params_frame % 5 == 0:  # once a second is plenty for these
-          onroad = self.params.get_bool("IsOnroad")
-          speed_limit_mode = self.params.get("SpeedLimitMode", return_default=True) or 0
-          is_metric = self.params.get_bool("IsMetric")
+          try:
+            onroad = not self.params.get_bool("IsOffroad")
+            speed_limit_mode = self.params.get("SpeedLimitMode", return_default=True) or 0
+            is_metric = self.params.get_bool("IsMetric")
+          except Exception:
+            logger.warning("cockpit params error", exc_info=True)
         params_frame += 1
         if onroad and not onroad_prev:
           self._drive_recorder.new_drive()
