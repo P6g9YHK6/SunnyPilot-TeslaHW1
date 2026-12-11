@@ -22,6 +22,11 @@
       <button class="nav-btn" data-page="params">Params</button>
       <button class="nav-btn" data-page="logs">Log <span id="nav-logs-badge" class="nav-err-badge hidden"></span></button>
       <a class="nav-btn" href="/docs" target="_blank">API</a>
+      <div class="nav-menu-tools">
+        <button class="nav-refresh-btn font-scale-btn" onclick="adjFont(-0.1)" title="Decrease font size">A−</button>
+        <button class="nav-refresh-btn font-scale-btn" onclick="adjFont(0.1)" title="Increase font size">A+</button>
+        <button class="nav-refresh-btn" onclick="resetWebUI()" title="Reset Web UI">&#128465;</button>
+      </div>
     </div>
     <div class="nav-refresh">
       <button class="nav-refresh-btn font-scale-btn" id="font-dec-btn" onclick="adjFont(-0.1)" title="Decrease font size">A−</button>

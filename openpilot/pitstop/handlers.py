@@ -1093,9 +1093,11 @@ class HandlerMixin(LogMixin, UtilMixin):
     filepath = os.path.normpath(os.path.join(STATIC_DIR, filename))
     if not filepath.startswith(STATIC_DIR + os.sep):  # a bare prefix would also let ../static2/ through
       raise web.HTTPForbidden()
+    # revalidate every time (a 304 when unchanged), or browsers keep running old JS after an update
+    no_cache = {"Cache-Control": "no-cache"}
     if os.path.isfile(filepath):
-      return web.FileResponse(filepath)
+      return web.FileResponse(filepath, headers=no_cache)
     index_path = os.path.join(STATIC_DIR, "index.html")
     if os.path.isfile(index_path):
-      return web.FileResponse(index_path)
+      return web.FileResponse(index_path, headers=no_cache)
     raise web.HTTPNotFound()
