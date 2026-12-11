@@ -9,7 +9,7 @@ nothing; the car's interface presses its cruise buttons (Tesla HW1: opendbc sunn
 
 The driver always wins: changing the set speed by hand pauses following until the limit changes.
 A new limit is only followed once it has held for STABLE_TIME, so a limit flickering between two roads (seen at a
-junction: 80, 60, 80, 60 within 3 s) doesn't drag the set speed up and down.
+junction: 80, 60, 80, 60, each for about 1 s) doesn't drag the set speed up and down.
 """
 from openpilot.cereal import custom
 from opendbc.car.structs import car
@@ -22,7 +22,7 @@ SendButtonState = custom.IntelligentCruiseButtonManagement.SendButtonState
 ButtonType = car.CarState.ButtonEvent.Type
 
 MANUAL_BUTTONS = (ButtonType.accelCruise, ButtonType.decelCruise)
-STABLE_TIME = 2.0  # s a new limit must hold before the set speed follows it
+STABLE_TIME = 1.5  # s a new limit must hold before the set speed follows it
 
 
 class SetSpeedFollower:
