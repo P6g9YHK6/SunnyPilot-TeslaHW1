@@ -188,7 +188,8 @@ function ckRenderDom() {
       text = 'GEAR ' + (L && L.gear ? ({ park: 'P', reverse: 'R', neutral: 'N', drive: 'D' }[L.gear] || L.gear.toUpperCase()) : '—');
     } else if (id === 'sla') {
       info = true;
-      text = 'LIMIT ' + (L && L.speedLimit && L.speedLimit.mode ? L.speedLimit.mode.slice(0, 6).toUpperCase() : '—');
+      const mode = L && L.speedLimit && L.speedLimit.mode;
+      text = 'LIMIT ' + ({ off: 'OFF', information: 'INFO', warning: 'WARN', assist: 'ASSIST' }[mode] || '—');
     } else on = ckFlag(flags, id);
     el.textContent = text;
     el.className = 'ck-ann' + (info ? ' info' : '') + (on ? ` on ${col}` : '') + (on && blink ? ' blink' : '');
