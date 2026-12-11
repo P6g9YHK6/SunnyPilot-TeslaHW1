@@ -290,13 +290,9 @@
     <div id="page-models" class="page">
       <h1>Model Manager</h1>
 
-      <div class="model-active-card" id="model-active">
-        <div class="row"><span class="label">Active Model</span><span class="value" id="active-model-name">—</span></div>
-        <div class="row"><span class="label">Source</span><span class="value" id="active-model-source">—</span></div>
-        <div class="row"><span class="label">Runner</span><span class="value" id="active-model-runner">—</span></div>
-        <div class="row"><span class="label">Generation</span><span class="value" id="active-model-gen">—</span></div>
-        <div class="row"><span class="label">Environment</span><span class="value" id="active-model-env">—</span></div>
-      </div>
+      <div id="models-offroad-banner"></div>
+      <div class="model-slots" id="model-slots"></div>
+      <div id="models-chestnut-banner"></div>
 
       <div class="model-download-progress hidden" id="model-dl-progress">
         <h3>Downloading: <span id="dl-bundle-name">...</span></h3>
@@ -308,8 +304,8 @@
 
       <div class="model-toolbar">
         <button class="btn btn-sm" onclick="refreshModelList()">Refresh</button>
-        <button class="btn btn-sm btn-danger" id="model-clear-cache-btn" onclick="clearModelCache()">Clear Cache</button>
         <button class="btn btn-sm" id="model-use-default-btn" onclick="selectDefaultModel()">Use Default</button>
+        <button class="btn btn-sm btn-danger" id="model-clear-cache-btn" onclick="clearModelCache()">Clear Cache</button>
         <span id="model-cache-size"></span>
       </div>
 
