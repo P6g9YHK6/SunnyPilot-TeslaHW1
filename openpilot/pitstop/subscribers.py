@@ -1,8 +1,12 @@
 import logging
+import math
 import time
 
 from openpilot.cereal import messaging
 from .base import PitStopBase
+from .drive_recorder import flag_bits
+
+NAN = math.nan
 
 logger = logging.getLogger("pitstop")
 
@@ -53,7 +57,12 @@ class SubscriberMixin(PitStopBase):
         'lateralTorqueParameters', 'radarState', 'lateralDelay',
         'selfdriveState', 'managerState', 'controlsState',
         'longitudinalPlanSP', 'liveMapDataSP', 'carStateSP', 'selfdriveStateSP', 'pandaStates',
+        'carState', 'carControl',
       ])
+      onroad = onroad_prev = False
+      drive_t0 = 0.0
+      params_frame = 0
+      speed_limit_mode, is_metric = 0, True
       last_update = 0.0
       while self._running:
         sm.update(2000)
@@ -67,6 +76,19 @@ class SubscriberMixin(PitStopBase):
           time.sleep(self.MIN_UPDATE_INTERVAL - elapsed)
           continue
         last_update = now
+        if params_frame % 5 == 0:  # once a second is plenty for these
+          onroad = self.params.get_bool("IsOnroad")
+          speed_limit_mode = self.params.get("SpeedLimitMode", return_default=True) or 0
+          is_metric = self.params.get_bool("IsMetric")
+        params_frame += 1
+        if onroad and not onroad_prev:
+          self._drive_recorder.new_drive()
+          drive_t0 = now
+        onroad_prev = onroad
+        try:
+          self._record_drive(sm, now - drive_t0, onroad, int(speed_limit_mode), is_metric)
+        except Exception:
+          logger.warning("drive recorder error", exc_info=True)
         services = []
         for s in ['extrinsicsCalibration', 'deviceMotion', 'vehicleParameters', 'longitudinalPlan',
                    'modelV2', 'cameraOdometry', 'driverMonitoringState',
@@ -260,6 +282,90 @@ class SubscriberMixin(PitStopBase):
           logger.warning("speed data error", exc_info=True)
     except Exception:
       logger.warning("diag loop error", exc_info=True)
+
+  def _record_drive(self, sm, t: float, onroad: bool, speed_limit_mode: int, is_metric: bool) -> None:
+    """One Cockpit sample (stored while onroad) and the live snapshot the instruments show."""
+    seen = sm.seen
+    cs = sm['carState'] if seen['carState'] else None
+    cc = sm['carControl'] if seen['carControl'] else None
+    ctl = sm['controlsState'] if seen['controlsState'] else None
+    sd = sm['selfdriveState'] if seen['selfdriveState'] else None
+    sdsp = sm['selfdriveStateSP'] if seen['selfdriveStateSP'] else None
+    lp = sm['longitudinalPlan'] if seen['longitudinalPlan'] else None
+    lpsp = sm['longitudinalPlanSP'] if seen['longitudinalPlanSP'] else None
+    lead = sm['radarState'].leadOne if seen['radarState'] else None
+    cssp = sm['carStateSP'] if seen['carStateSP'] else None
+    mapsp = sm['liveMapDataSP'] if seen['liveMapDataSP'] else None
+
+    v = cs.vEgo if cs is not None else NAN
+    curv = ctl.curvature if ctl is not None else NAN
+    curv_des = ctl.desiredCurvature if ctl is not None else NAN
+    slr = lpsp.speedLimit.resolver if lpsp is not None else None
+    icbm = sdsp.intelligentCruiseButtonManagement if sdsp is not None else None
+    follow_state = str(icbm.state).split('.')[-1] if icbm is not None else None
+    lead_present = lead is not None and lead.present
+    mads = sdsp.mads if sdsp is not None else None
+    engaged = bool((sd is not None and sd.enabled) or (mads is not None and mads.enabled))
+
+    flags = flag_bits(
+      engaged=engaged, lat=cc is not None and cc.latActive, long=cc is not None and cc.longActive,
+      mads=mads is not None and mads.enabled,
+      gas=cs is not None and cs.gasPressed, brake=cs is not None and cs.brakePressed,
+      override=cs is not None and cs.steeringPressed,
+      blinkerL=cs is not None and cs.leftBlinker, blinkerR=cs is not None and cs.rightBlinker,
+      bsmL=cs is not None and cs.leftBlindspot, bsmR=cs is not None and cs.rightBlindspot,
+      standstill=cs is not None and cs.standstill,
+      follow=follow_state in ('increasing', 'decreasing'),
+    )
+    sample = {
+      "v": v, "a": cs.aEgo if cs is not None else NAN,
+      "vSet": cs.cruiseState.speed if cs is not None and cs.cruiseState.enabled else 0.,
+      "vLimit": slr.speedLimitFinal if slr is not None and slr.speedLimitValid and slr.speedLimitFinal > 0 else NAN,
+      "vTarget": lpsp.vTarget if lpsp is not None else NAN,
+      "aTarget": lp.aTarget if lp is not None else NAN,
+      "steer": cs.steeringAngleDeg if cs is not None else NAN,
+      "steerDes": cc.actuators.steeringAngleDeg if cc is not None and cc.latActive else NAN,
+      "torque": cs.steeringTorque if cs is not None else NAN,
+      "latAcc": curv * v * v, "latAccDes": curv_des * v * v if cc is not None and cc.latActive else NAN,
+      "leadD": lead.dRel if lead_present else NAN, "leadV": lead.vLead if lead_present else NAN,
+      "flags": flags,
+    }
+    if onroad and cs is not None:
+      self._drive_recorder.add(t, sample)
+
+    def num(x):
+      return None if x is None or (isinstance(x, float) and (math.isnan(x) or math.isinf(x))) else round(float(x), 3)
+
+    alert = None
+    if sd is not None and (sd.alertText1 or sd.alertText2):
+      alert = {"text1": str(sd.alertText1), "text2": str(sd.alertText2), "status": str(sd.alertStatus).split('.')[-1]}
+    self._cockpit_live = {
+      "onroad": onroad, "isMetric": is_metric, "t": round(t, 2) if onroad else None,
+      "sample": {k: num(x) for k, x in sample.items()},
+      "flags": flags,
+      "gear": str(cs.gearShifter).split('.')[-1] if cs is not None else None,
+      "cruiseEnabled": bool(cs.cruiseState.enabled) if cs is not None else None,
+      "state": str(sd.state).split('.')[-1] if sd is not None else None,
+      "experimental": bool(sd.experimentalMode) if sd is not None else None,
+      "alert": alert,
+      "madsState": str(mads.state).split('.')[-1] if mads is not None else None,
+      "lead": {"present": True, "dRel": num(lead.dRel), "vRel": num(lead.vRel), "vLead": num(lead.vLead),
+               "radar": bool(lead.radar)} if lead_present else {"present": False},
+      "speedLimit": {
+        "mode": ("off", "information", "warning", "assist")[speed_limit_mode] if 0 <= speed_limit_mode <= 3 else None,
+        "final": num(slr.speedLimitFinal) if slr is not None and slr.speedLimitValid else None,
+        "offset": num(slr.speedLimitOffset) if slr is not None else None,
+        "source": str(slr.source).split('.')[-1] if slr is not None else None,
+        "car": num(cssp.speedLimit) if cssp is not None and cssp.speedLimit > 0 else None,
+        "map": num(mapsp.speedLimit) if mapsp is not None and mapsp.speedLimitValid else None,
+      },
+      # the HW1 set speed follower and ICBM share this channel (selfdrived)
+      "follow": {
+        "state": follow_state,
+        "button": str(icbm.sendButton).split('.')[-1] if icbm is not None else None,
+        "vTarget": num(icbm.vTarget) if icbm is not None else None,
+      },
+    }
 
   @staticmethod
   def _msgq_readers(name):

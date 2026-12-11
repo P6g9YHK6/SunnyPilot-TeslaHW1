@@ -477,6 +477,21 @@ const WIDGET_OVERRIDES = {
 
 /* ---- Render a single setting item ---- */
 let _descId = 0;
+/* settings that only act together with another one: a note under them while the other one isn't set */
+const SETTING_DEPENDS = {
+  TeslaSetSpeedFollowsLimit: { key: 'SpeedLimitMode', value: '3', note: 'Only acts with Speed Limit Mode set to Assist' },
+};
+
+function dependencyNote(key, paramCache) {
+  const dep = SETTING_DEPENDS[key];
+  const on = String(paramCache[key] ?? '');
+  if (!dep || !(on === '1' || on.toLowerCase() === 'true')) return '';
+  const cur = String(paramCache[dep.key] ?? '');
+  if (cur !== '' && Number(cur) === Number(dep.value)) return '';
+  const label = (settingsOptionLabels[dep.key] || {})[cur] || cur || 'not set';
+  return `<div class="item-dep-note">&#9888; ${escHtml(dep.note)} (now: ${escHtml(label)})</div>`;
+}
+
 function renderSettingItem(item, caps, paramCache, status, depth, forceDisabled = false) {
   const key = item.key || '';
   const override = WIDGET_OVERRIDES[key];
@@ -591,7 +606,7 @@ function renderSettingItem(item, caps, paramCache, status, depth, forceDisabled 
   const favBtn = key ? `<button class="fav-btn ${isFav ? 'active' : ''}" onclick="toggleSettingsFav('${key}', this)" title="Favorite">${isFav ? '★' : '☆'}</button>` : '';
 
   let html = `<div class="section-item ${extraClasses}"${indentStyle}${rowTitle}>`;
-  html += `<div class="item-info"><div class="item-title">${title}${favBtn}${detailBtn}${warningBadge}${needsCycle}${offroadOnly}${blockedBadge}${reasonBadge}</div>${descHtml}</div>`;
+  html += `<div class="item-info"><div class="item-title">${title}${favBtn}${detailBtn}${warningBadge}${needsCycle}${offroadOnly}${blockedBadge}${reasonBadge}</div>${descHtml}${dependencyNote(key, paramCache)}</div>`;
   html += `<div class="item-control">${controlHtml}</div>`;
   html += `</div>`;
 

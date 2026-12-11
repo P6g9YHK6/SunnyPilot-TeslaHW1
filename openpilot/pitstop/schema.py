@@ -514,6 +514,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
     ("get", "/api/diag", "system", "Live diagnostics snapshot (503 until the first sample)"),
     ("get", "/api/speeds", "system", "Speeds, cruise, lead and plan (503 until the first sample)"),
     ("get", "/api/cockpit", "system", "Driving state for the cockpit view (503 until the first sample)"),
+    ("get", "/api/cockpit/live", "system", "Cockpit instruments and the current drive's samples (?drive=&since=, ?max=)"),
     ("get", "/api/update", "system", "Update status: branch, versions, last check"),
     ("post", "/api/update/check", "system", "Ask the updater to check now"),
     ("post", "/api/system/reboot", "system", "Reboot the device"),

@@ -2042,3 +2042,133 @@ html:not([data-theme="light"]) #nav-map .leaflet-tile-pane { filter: invert(1) h
   .nav-layout { grid-template-columns: 1fr; }
   .nav-map-wrap { position: relative; top: 0; height: 55vh; order: -1; }
 }
+
+/* ─── Cockpit (glass cockpit) ─────────────────────────────────────
+   Avionics colours: white actual, cyan selected, magenta target, green engaged, amber caution, red warning.
+   The panel stays dark in the light theme too: it is an instrument. */
+.cockpit-vars, #page-cockpit {
+  --ck-bg: #04060a;
+  --ck-face: #0a0e15;
+  --ck-white: #e9eef6;
+  --ck-dim: #6d7886;
+  --ck-cyan: #38d3ff;
+  --ck-magenta: #ff52dc;
+  --ck-green: #3be37e;
+  --ck-amber: #ffb21f;
+  --ck-red: #ff4545;
+  --ck-mono: ui-monospace, "SF Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+}
+.ck-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.8rem; }
+.ck-head h1 { margin: 0 0.4rem 0 0; }
+.ck-chip {
+  font: 600 0.7rem/1 var(--ck-mono); letter-spacing: 0.12em; padding: 0.42rem 0.6rem; border-radius: 6px;
+  border: 1px solid #263140; background: var(--ck-bg); color: var(--ck-dim); text-transform: uppercase;
+}
+.ck-chip.live { color: var(--ck-green); border-color: rgba(59,227,126,0.4); box-shadow: 0 0 10px rgba(59,227,126,0.15) inset; }
+.ck-chip.live::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ck-green);
+  margin-right: 0.45rem; vertical-align: 0; animation: ck-pulse 1.6s ease-in-out infinite;
+}
+.ck-chip-clock { color: var(--ck-white); }
+@keyframes ck-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+.ck-bezel {
+  position: relative; padding: 1.1rem 1.1rem 1rem; border-radius: 18px;
+  background:
+    radial-gradient(120% 140% at 50% -20%, #1b2230 0%, #0d1118 55%, #07090d 100%);
+  border: 1px solid #222b38;
+  box-shadow: 0 1px 0 rgba(255,255,255,0.06) inset, 0 -1px 0 rgba(0,0,0,0.6) inset, 0 18px 40px rgba(0,0,0,0.45);
+}
+.ck-screw {
+  position: absolute; width: 10px; height: 10px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #8c96a3, #3a414b 60%, #1b1f25);
+  box-shadow: 0 1px 1px rgba(0,0,0,0.8);
+}
+.ck-screw::after { content: ''; position: absolute; left: 2px; right: 2px; top: 4px; height: 2px; background: #1a1d22; transform: rotate(35deg); }
+.ck-screw.tl { top: 8px; left: 8px; } .ck-screw.tr { top: 8px; right: 8px; }
+.ck-screw.bl { bottom: 8px; left: 8px; } .ck-screw.br { bottom: 8px; right: 8px; }
+
+.ck-eicas {
+  font: 700 0.8rem/1.2 var(--ck-mono); letter-spacing: 0.08em; text-transform: uppercase;
+  background: var(--ck-bg); border: 1px solid #1d2531; border-radius: 8px; padding: 0.55rem 0.8rem;
+  margin: 0 0.6rem 0.9rem; min-height: 1.2em; color: var(--ck-dim);
+  box-shadow: 0 0 0 3px #06080c inset;
+}
+.ck-eicas.normal { color: var(--ck-white); }
+.ck-eicas.userPrompt { color: var(--ck-amber); }
+.ck-eicas.critical { color: var(--ck-red); animation: ck-blink 0.9s steps(2, start) infinite; }
+.ck-eicas small { display: block; font-weight: 500; letter-spacing: 0.04em; opacity: 0.75; margin-top: 0.2rem; text-transform: none; }
+@keyframes ck-blink { to { opacity: 0.35; } }
+
+.ck-instruments { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.8rem; }
+.ck-inst {
+  margin: 0; position: relative; border-radius: 14px; padding: 6px;
+  background: linear-gradient(160deg, #262e3b, #0b0e13 60%);
+  box-shadow: 0 2px 6px rgba(0,0,0,0.6), 0 1px 0 rgba(255,255,255,0.05) inset;
+}
+.ck-inst canvas {
+  display: block; width: 100%; aspect-ratio: 1 / 1; border-radius: 10px; background: var(--ck-face);
+  box-shadow: 0 0 0 1px #05070a, 0 0 24px rgba(0,0,0,0.9) inset;
+}
+.ck-inst figcaption {
+  position: absolute; left: 0; right: 0; bottom: -0.15rem; text-align: center;
+  font: 700 0.58rem/1 var(--ck-mono); letter-spacing: 0.3em; color: #59636f; transform: translateY(100%);
+}
+
+.ck-annunciators {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; margin-top: 1.6rem;
+}
+.ck-ann {
+  font: 700 0.62rem/1 var(--ck-mono); letter-spacing: 0.1em; text-align: center; text-transform: uppercase;
+  padding: 0.62rem 0.3rem; border-radius: 5px; color: #3a4350; background: #080b10;
+  border: 1px solid #1a212b; box-shadow: 0 2px 0 #020304, 0 1px 0 rgba(255,255,255,0.04) inset;
+  transition: color 0.18s, background 0.18s, box-shadow 0.18s, border-color 0.18s;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ck-ann.on { color: #07140c; }
+.ck-ann.on.green { background: var(--ck-green); border-color: #7cf3ab; box-shadow: 0 0 14px rgba(59,227,126,0.45), 0 2px 0 #020304; }
+.ck-ann.on.cyan { background: var(--ck-cyan); border-color: #9be8ff; box-shadow: 0 0 14px rgba(56,211,255,0.45), 0 2px 0 #020304; }
+.ck-ann.on.amber { background: var(--ck-amber); border-color: #ffd68a; box-shadow: 0 0 14px rgba(255,178,31,0.45), 0 2px 0 #020304; }
+.ck-ann.on.red { background: var(--ck-red); border-color: #ff9a9a; color: #1b0505; box-shadow: 0 0 14px rgba(255,69,69,0.5), 0 2px 0 #020304; }
+.ck-ann.on.blink { animation: ck-blink 0.7s steps(2, start) infinite; }
+.ck-ann.info { color: var(--ck-cyan); border-color: #1c3340; }
+
+.ck-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 0.6rem; margin: 1rem 0; }
+.ck-stat {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 0.65rem 0.75rem;
+}
+.ck-stat b { display: block; font: 700 1.15rem/1.15 var(--ck-mono); color: var(--text); font-variant-numeric: tabular-nums; }
+.ck-stat span { font-size: 0.66rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); }
+
+.ck-charts-wrap {
+  background: var(--ck-bg); border: 1px solid #1c2430; border-radius: 14px; padding: 0.8rem 0.9rem 0.4rem;
+}
+.ck-charts-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.4rem; }
+.ck-charts-title { font: 700 0.7rem/1 var(--ck-mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--ck-dim); }
+.ck-seg { display: inline-flex; border: 1px solid #263140; border-radius: 8px; overflow: hidden; }
+.ck-seg button {
+  background: none; border: none; color: var(--ck-dim); font: 600 0.72rem/1 var(--ck-mono); padding: 0.5rem 0.7rem; cursor: pointer;
+}
+.ck-seg button + button { border-left: 1px solid #263140; }
+.ck-seg button.on { background: rgba(56,211,255,0.12); color: var(--ck-cyan); }
+.ck-chart { border-top: 1px solid #121821; padding: 0.45rem 0 0.35rem; }
+.ck-chart:first-child { border-top: none; }
+.ck-chart-head { display: flex; align-items: baseline; gap: 0.9rem; flex-wrap: wrap; font: 600 0.68rem/1.3 var(--ck-mono); }
+.ck-chart-head .name { color: var(--ck-white); letter-spacing: 0.14em; text-transform: uppercase; min-width: 8.5rem; }
+.ck-chart-head .leg { color: var(--ck-dim); white-space: nowrap; }
+.ck-chart-head .leg i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 0.35rem; vertical-align: middle; }
+.ck-chart-head .leg b { color: var(--ck-white); font-weight: 600; font-variant-numeric: tabular-nums; margin-left: 0.3rem; }
+.ck-chart canvas { display: block; width: 100%; height: 130px; cursor: crosshair; touch-action: pan-y; }
+.ck-empty { color: var(--ck-dim); font: 600 0.75rem/1.5 var(--ck-mono); padding: 1.4rem 0.2rem; text-align: center; }
+.item-dep-note { font-size: 0.74rem; color: var(--orange); margin-top: 0.3rem; }
+.ck-systems-title { margin: 1.4rem 0 0.7rem; font-size: 0.8rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-dim); }
+
+@media (max-width: 1100px) {
+  .ck-instruments { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 1.6rem; }
+}
+@media (max-width: 600px) {
+  .ck-bezel { padding: 0.8rem 0.6rem 0.7rem; border-radius: 14px; }
+  .ck-instruments { gap: 0.5rem; row-gap: 1.4rem; }
+  .ck-chart canvas { height: 110px; }
+  .ck-chart-head .name { min-width: 0; width: 100%; }
+}

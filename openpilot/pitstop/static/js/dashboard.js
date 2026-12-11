@@ -438,4 +438,3 @@ function restartPitstop() {
 }
 
 function stopDashboardPoll() {}   // kept for loadPage() call-site compatibility
-function stopCockpitPoll() {}     // kept for loadPage() call-site compatibility
