@@ -1089,7 +1089,7 @@ class HandlerMixin(LogMixin, UtilMixin):
     return web.Response(text=SWAGGER_HTML, content_type="text/html")
 
   async def handle_static(self, request):
-    filename = request.match_info.get("filename", "index.html")
+    filename = request.match_info.get("filename") or "index.html"  # "/" matches with an empty name
     filepath = os.path.normpath(os.path.join(STATIC_DIR, filename))
     if not filepath.startswith(STATIC_DIR + os.sep):  # a bare prefix would also let ../static2/ through
       raise web.HTTPForbidden()
