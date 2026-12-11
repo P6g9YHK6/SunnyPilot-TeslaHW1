@@ -4,7 +4,8 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 
-The car's own cruise set speed follows the resolved speed limit (offset included). This only decides up / down /
+The car's own cruise set speed follows the resolved speed limit (offset included), only with Speed Limit Mode set to
+Assist: Information and Warning never touch the set speed. This only decides up / down /
 nothing; the car's interface presses its cruise buttons (Tesla HW1: opendbc sunnypilot/car/tesla/set_speed_follow.py).
 
 The driver always wins: changing the set speed by hand pauses following until the limit changes.
@@ -16,6 +17,7 @@ from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.helpers import get_minimum_set_speed
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode as SpeedLimitMode
 
 State = custom.IntelligentCruiseButtonManagement.IntelligentCruiseButtonManagementState
 SendButtonState = custom.IntelligentCruiseButtonManagement.SendButtonState
@@ -28,6 +30,7 @@ STABLE_TIME = 1.5  # s a new limit must hold before the set speed follows it
 class SetSpeedFollower:
   def __init__(self, enabled: bool):
     self.enabled = enabled
+    self.assist_mode = False  # Speed Limit Mode is Assist, refreshed by read_params
     self.state = State.inactive
     self.cruise_button = SendButtonState.none
     self.v_target = 0.  # m/s, the set speed to reach
@@ -47,9 +50,13 @@ class SetSpeedFollower:
       self.stable = self.candidate
     return self.stable if self.stable is not None else (None, None)
 
+  def read_params(self, params) -> None:
+    if self.enabled:
+      self.assist_mode = params.get("SpeedLimitMode", return_default=True) == SpeedLimitMode.assist
+
   def update(self, CS: car.CarState, LP_SP: custom.LongitudinalPlanSP, is_metric: bool) -> None:
     self.cruise_button = SendButtonState.none
-    if not self.enabled:
+    if not self.enabled or not self.assist_mode:
       self.state = State.inactive
       return
 

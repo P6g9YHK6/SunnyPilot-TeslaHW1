@@ -704,6 +704,7 @@ class SelfdriveD:
         self.personality = self._personality_param = personality
 
       self.mads.read_params()
+      self.set_speed_follower.read_params(self.params)
       time.sleep(0.1)
 
   def run(self):

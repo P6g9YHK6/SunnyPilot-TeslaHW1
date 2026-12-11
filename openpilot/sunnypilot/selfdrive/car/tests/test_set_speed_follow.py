@@ -5,6 +5,7 @@ from openpilot.cereal import custom
 from opendbc.car.structs import car
 from openpilot.common.realtime import DT_CTRL
 from openpilot.sunnypilot.selfdrive.car.set_speed_follow import STABLE_TIME, SetSpeedFollower
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode
 
 State = custom.IntelligentCruiseButtonManagement.IntelligentCruiseButtonManagementState
 Send = custom.IntelligentCruiseButtonManagement.SendButtonState
@@ -20,9 +21,19 @@ def lp(limit_kph, valid=True):
   return SimpleNamespace(speedLimit=SimpleNamespace(resolver=SimpleNamespace(speedLimitValid=valid, speedLimitFinal=limit_kph / 3.6)))
 
 
+class FakeParams:
+  def __init__(self, mode):
+    self.mode = mode
+
+  def get(self, key, return_default=False):
+    assert key == "SpeedLimitMode"
+    return int(self.mode)
+
+
 class TestSetSpeedFollower(unittest.TestCase):
   def setUp(self):
     self.f = SetSpeedFollower(True)
+    self.f.read_params(FakeParams(Mode.assist))
 
   def step(self, set_kph, limit_kph, frames=int(STABLE_TIME / DT_CTRL) + 1, **kwargs):
     # by default long enough for the limit to count as stable
@@ -68,6 +79,15 @@ class TestSetSpeedFollower(unittest.TestCase):
       with self.subTest(**kwargs):
         self.assertEqual(Send.none, self.step(50, 80, **kwargs))
         self.assertEqual(State.inactive, self.f.state)
+
+  def test_only_in_assist_mode(self):
+    for mode in (Mode.off, Mode.information, Mode.warning):
+      with self.subTest(mode=mode):
+        self.f.read_params(FakeParams(mode))
+        self.assertEqual(Send.none, self.step(50, 80))
+        self.assertEqual(State.inactive, self.f.state)
+    self.f.read_params(FakeParams(Mode.assist))
+    self.assertEqual(Send.increase, self.step(50, 80))
 
   def test_disabled(self):
     f = SetSpeedFollower(False)
