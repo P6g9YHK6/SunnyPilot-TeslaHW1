@@ -112,7 +112,7 @@ function renderIgnitionDiagnostics() {
   if (history && history.length > 0) {
     historyHtml = '<div class="ignition-history">';
     history.forEach(h => {
-      historyHtml += `<div class="history-item">${h.msg.substring(0, 80)}...</div>`;
+      historyHtml += `<div class="history-item">${escHtml(h.msg.substring(0, 80))}...</div>`;
     });
     historyHtml += '</div>';
   }

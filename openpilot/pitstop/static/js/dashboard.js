@@ -25,9 +25,9 @@ function renderTelemetryCard(t) {
   const standstillBadge = motion.standstill === true ? ' <span class="badge-ign badge-ign-off">STOPPED</span>' : '';
   document.getElementById('card-telemetry').querySelector('.card-body').innerHTML = `
     <div class="row"><span class="label">Ignition</span><span class="value">${ignBadge}</span></div>
-    <div class="row"><span class="label">Car</span><span class="value">${car.brand || '—'}</span></div>
-    <div class="row"><span class="label">Fingerprint</span><span class="value" style="font-size:0.72rem">${car.fingerprint || '—'}</span></div>
-    ${car.vin ? `<div class="row"><span class="label">VIN</span><span class="value" style="font-size:0.72rem">${car.vin}</span></div>` : ''}
+    <div class="row"><span class="label">Car</span><span class="value">${escHtml(car.brand || '—')}</span></div>
+    <div class="row"><span class="label">Fingerprint</span><span class="value" style="font-size:0.72rem">${escHtml(car.fingerprint || '—')}</span></div>
+    ${car.vin ? `<div class="row"><span class="label">VIN</span><span class="value" style="font-size:0.72rem">${escHtml(car.vin)}</span></div>` : ''}
     <div class="row"><span class="label">Speed</span><span class="value">${fmtMps(motion.speed_ms)}${standstillBadge}</span></div>
   `;
 }
@@ -40,7 +40,7 @@ function renderSystemCard(t, status) {
     <div class="row"><span class="label">CPU</span><span class="value">${fmtPct(dev.cpu_pct)}</span></div>
     <div class="row"><span class="label">RAM</span><span class="value">${fmtPct(dev.memory_pct)}</span></div>
     <div class="row"><span class="label">Temp</span><span class="value">${fmtTemp(dev.temp_c)}</span></div>
-    ${dev.thermal_status ? `<div class="row"><span class="label">Thermal</span><span class="value">${dev.thermal_status}</span></div>` : ''}
+    ${dev.thermal_status ? `<div class="row"><span class="label">Thermal</span><span class="value">${escHtml(dev.thermal_status)}</span></div>` : ''}
     ${status ? `
     <div class="row"><span class="label">Web UI</span><span class="value">${fmtBool(status.enabled)}</span></div>
     <div class="row"><span class="label">Offroad</span><span class="value">${fmtBool(status.is_offroad)}</span></div>
@@ -344,11 +344,11 @@ function renderNetworkCard(n) {
     <div class="row"><span class="label">Type</span><span class="value">${n.type}</span></div>
     <div class="row"><span class="label">Signal</span><span class="value"><span class="diag-dot ${sigDot}" style="font-size:0.55rem;padding:0 0.4rem">${n.strength}</span></span></div>
     <div class="row"><span class="label">Metered</span><span class="value">${n.metered != null ? (n.metered ? 'Yes' : 'No') : '—'}</span></div>
-    ${n.tech ? `<div class="row"><span class="label">Technology</span><span class="value">${n.tech}</span></div>` : ''}
-    ${n.net_state ? `<div class="row"><span class="label">State</span><span class="value">${n.net_state}</span></div>` : ''}
-    ${n.mac ? `<div class="row"><span class="label">MAC</span><span class="value">${n.mac}</span></div>` : ''}
-    ${n.device_ip ? `<div class="row"><span class="label">Device IP</span><span class="value">${n.device_ip}</span></div>` : ''}
-    ${n.gateway ? `<div class="row"><span class="label">Gateway</span><span class="value">${n.gateway}</span></div>` : ''}
+    ${n.tech ? `<div class="row"><span class="label">Technology</span><span class="value">${escHtml(n.tech)}</span></div>` : ''}
+    ${n.net_state ? `<div class="row"><span class="label">State</span><span class="value">${escHtml(n.net_state)}</span></div>` : ''}
+    ${n.mac ? `<div class="row"><span class="label">MAC</span><span class="value">${escHtml(n.mac)}</span></div>` : ''}
+    ${n.device_ip ? `<div class="row"><span class="label">Device IP</span><span class="value">${escHtml(n.device_ip)}</span></div>` : ''}
+    ${n.gateway ? `<div class="row"><span class="label">Gateway</span><span class="value">${escHtml(n.gateway)}</span></div>` : ''}
     <div class="row"><span class="label">Cloud</span><span class="value">${cloudStr}</span></div>
   `;
   if (n.wwanTx || n.wwanRx) {
@@ -362,9 +362,9 @@ function renderNetworkCard(n) {
     rows += `
       <div class="diag-section-title" style="margin-top:0.6rem">Hotspot</div>
       <div class="row"><span class="label">Status</span><span class="value"><span class="diag-dot dot-ok" style="font-size:0.55rem;padding:0 0.4rem">ACTIVE</span></span></div>
-      <div class="row"><span class="label">SSID</span><span class="value">${n.hotspot.ssid || '—'}</span></div>
-      <div class="row"><span class="label">Password</span><span class="value">${n.hotspot.password || '—'}</span></div>
-      <div class="row"><span class="label">Gateway</span><span class="value">${n.hotspot.gateway || '—'}</span></div>
+      <div class="row"><span class="label">SSID</span><span class="value">${escHtml(n.hotspot.ssid || '—')}</span></div>
+      <div class="row"><span class="label">Password</span><span class="value">${escHtml(n.hotspot.password || '—')}</span></div>
+      <div class="row"><span class="label">Gateway</span><span class="value">${escHtml(n.hotspot.gateway || '—')}</span></div>
       <div class="row"><span class="label">Clients</span><span class="value">${n.hotspot.clients != null ? n.hotspot.clients : '—'}</span></div>
     `;
   }

@@ -1,5 +1,6 @@
 import asyncio
 import ast
+import re
 import datetime
 import json
 import logging
@@ -55,6 +56,11 @@ SwaggerUIBundle({
 </body>
 </html>"""
 
+
+
+def mask_secret(value: str) -> str:
+  """First and last character only, so the full password never leaves the device."""
+  return "*" * len(value) if len(value) <= 2 else value[0] + "*" * (len(value) - 2) + value[-1]
 
 class HandlerMixin(LogMixin, UtilMixin):
 
@@ -233,7 +239,7 @@ class HandlerMixin(LogMixin, UtilMixin):
           if line.startswith("802-11-wireless.ssid:"):
             hotspot["ssid"] = line.split(':', 1)[1].strip()
           elif line.startswith("802-11-wireless-security.psk:"):
-            hotspot["password"] = line.split(':', 1)[1].strip()
+            hotspot["password"] = mask_secret(line.split(':', 1)[1].strip())
       except Exception:
         pass
       hotspot["gateway"] = "100.100.0.1"
@@ -761,7 +767,8 @@ class HandlerMixin(LogMixin, UtilMixin):
     field = await reader.next()
     if field is None or field.name != "file":
       raise web.HTTPBadRequest(text="Missing file field")
-    filename = field.filename or f"backup-upload-{int(time.time())}.json"
+    # the name ends up in the page and in file paths: plain characters only
+    filename = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(field.filename or "")).lstrip(".") or f"backup-upload-{int(time.time())}.json"
     if not filename.endswith(".json"):
       filename += ".json"
     data = await field.read()
