@@ -73,10 +73,17 @@ function loadPage(name, force) {
     _pageLoaded[name] = true;
     loadCockpit();
   }
+  else if (name === 'models') {
+    // its polls stop when leaving the page, so reload to restart them
+    _pageLoaded[name] = true;
+    loadModels();
+  }
+  else if (name === 'settings' && _pageLoaded[name] && !force) {
+    startSettingsStatusPoll();  // keep the page as it was, but track offroad again
+  }
   else if (force || !_pageLoaded[name]) {
     _pageLoaded[name] = true;
     if (name === 'settings') loadSettings();
-    else if (name === 'models') loadModels();
     else if (name === 'params') loadParams();
     else if (name === 'logs') loadLogs();
   }
@@ -89,10 +96,6 @@ function _checkWebVersion(v) {
     const banner = document.getElementById('web-version-banner');
     if (banner) banner.style.display = 'block';
   }
-}
-
-function fetchAndCheckVersion() {
-  api('/api/status', { silent: true }).then(s => _checkWebVersion(s?.webVersion)).catch(() => {});
 }
 
 function refreshNow() {

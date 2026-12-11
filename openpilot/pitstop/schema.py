@@ -20,6 +20,8 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
       {"name": "signals", "description": "DBC-decoded CAN signal sending"},
       {"name": "can", "description": "Raw CAN frame sending"},
       {"name": "navigation", "description": "Point to point navigation"},
+      {"name": "maps", "description": "Offline maps for mapd"},
+      {"name": "vehicle", "description": "Car recognition and platform selection"},
     ],
     "paths": {
       "/api/status": {
@@ -505,6 +507,49 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
                                 "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}],
                                 "responses": {"200": {"description": "Results"}, "503": {"description": "Search unavailable"}}}},
   })
+
+  # the rest of the API, briefly: (method, path, tag, summary)
+  brief = [
+    ("get", "/api/telemetry", "system", "Ignition, car, speed and device health"),
+    ("get", "/api/diag", "system", "Live diagnostics snapshot (503 until the first sample)"),
+    ("get", "/api/speeds", "system", "Speeds, cruise, lead and plan (503 until the first sample)"),
+    ("get", "/api/cockpit", "system", "Driving state for the cockpit view (503 until the first sample)"),
+    ("get", "/api/update", "system", "Update status: branch, versions, last check"),
+    ("post", "/api/update/check", "system", "Ask the updater to check now"),
+    ("post", "/api/system/reboot", "system", "Reboot the device"),
+    ("post", "/api/system/restart", "system", "Restart openpilot (offroad only)"),
+    ("post", "/api/system/restart-pitstop", "system", "Restart PitStop"),
+    ("get", "/api/logs", "system", "Log lines; query: source, search, process, level, limit"),
+    ("get", "/api/logs/errors", "system", "The last crash log"),
+    ("get", "/api/settings/favorites", "settings", "Favorite setting keys"),
+    ("post", "/api/settings/favorites", "settings", "Replace the favorite setting keys"),
+    ("delete", "/api/backup/{name}", "backup", "Delete a backup"),
+    ("post", "/api/backup/{name}/label", "backup", "Set a backup's label"),
+    ("get", "/api/backup/download/{name}", "backup", "Download a backup file"),
+    ("post", "/api/backup/upload", "backup", "Upload a backup (multipart field 'file')"),
+    ("post", "/api/v1/signals/{name}", "signals", "Send a DBC message by name (one entry per message below once the DBC is loaded)"),
+    ("get", "/api/osm/status", "maps", "Offline map download state"),
+    ("get", "/api/osm/countries", "maps", "Countries available for offline maps"),
+    ("get", "/api/osm/states", "maps", "States of a country available for offline maps"),
+    ("post", "/api/osm/select", "maps", "Choose the offline map region"),
+    ("post", "/api/osm/download", "maps", "Download the selected offline maps"),
+    ("post", "/api/osm/delete", "maps", "Delete the offline maps"),
+    ("put", "/api/nav/places/{slot}", "navigation", "Save home or work"),
+    ("delete", "/api/nav/places/{slot}", "navigation", "Clear home or work"),
+    ("post", "/api/nav/favorites", "navigation", "Add a favorite place"),
+    ("delete", "/api/nav/favorites", "navigation", "Remove a favorite place"),
+    ("delete", "/api/nav/recents", "navigation", "Clear recent destinations"),
+    ("post", "/api/nav/token", "navigation", "Save the Mapbox token"),
+    ("post", "/api/nav/token/test", "navigation", "Test a Mapbox token"),
+    ("get", "/api/vehicle", "vehicle", "Detected car and the selected platform"),
+    ("get", "/api/vehicle/platforms", "vehicle", "Selectable car platforms"),
+    ("post", "/api/vehicle/select", "vehicle", "Force a car platform"),
+    ("delete", "/api/vehicle/select", "vehicle", "Go back to fingerprinting"),
+    ("get", "/api/vehicle/fingerprint_diagnostics", "vehicle", "Why the car was or was not recognized"),
+    ("get", "/api/vehicle/ignition_diagnostics", "vehicle", "How ignition is detected"),
+  ]
+  for method, path, tag, summary in brief:
+    schema["paths"].setdefault(path, {})[method] = {"tags": [tag], "summary": summary, "responses": {"200": {"description": "OK"}}}
 
   if dbc is not None:
     paths: dict[str, Any] = schema["paths"]

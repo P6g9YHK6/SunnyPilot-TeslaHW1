@@ -28,19 +28,6 @@ async function loadIgnitionDiagnostics() {
   }
 }
 
-function saveExpandedSteps(prefix) {
-  return [...document.querySelectorAll(`[id^="${prefix}-step-"].fp-expanded`)].map(
-    el => el.id.replace(`${prefix}-step-`, '')
-  );
-}
-
-function restoreExpandedSteps(prefix, ids) {
-  ids.forEach(id => {
-    const el = document.getElementById(`${prefix}-step-${id}`);
-    if (el) el.classList.add('fp-expanded');
-  });
-}
-
 function renderIgnitionDiagnostics() {
   const container = document.getElementById('ignition-workflow');
   if (!container || !ignitionDiag) return;
@@ -96,8 +83,6 @@ function renderIgnitionDiagnostics() {
       <div class="ignition-panda-info">
         <div class="panda-info-row"><span class="panda-info-label">Pandas Connected:</span><span class="panda-info-value">${panda_info.count}</span></div>
         <div class="panda-info-row"><span class="panda-info-label">Voltage:</span><span class="panda-info-value">${ps.voltage ? ps.voltage.toFixed(1) + 'V' : 'N/A'}</span></div>
-        <div class="panda-info-row"><span class="panda-info-label">Temperature:</span><span class="panda-info-value">${ps.temperature ? ps.temperature + '°C' : 'N/A'}</span></div>
-        <div class="panda-info-row"><span class="panda-info-label">Serial:</span><span class="panda-info-value">${ps.serial || 'N/A'}</span></div>
       </div>
     `;
   }

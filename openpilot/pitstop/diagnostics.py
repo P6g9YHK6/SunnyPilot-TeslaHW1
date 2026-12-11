@@ -107,11 +107,6 @@ class DiagnosticMixin(LogMixin):
 
   async def handle_ignition_diagnostics(self, request):
     ds = self._device_state
-    ignition_on = False
-    ignition_line = False
-    ignition_can = False
-    pandas_connected = 0
-    panda_timeout = False
     started = False
 
     if self._diag is not None:
@@ -119,34 +114,16 @@ class DiagnosticMixin(LogMixin):
         if 'pandad' in proc.get('name', '').lower():
           started = ds.started if ds else False
 
-    panda_states = []
-    try:
-      sm = messaging.SubMaster(['pandaStates'])
-      sm.update(0)
-      if sm.seen['pandaStates']:
-        for ps in sm['pandaStates']:
-          if ps.pandaType != log.PandaState.PandaType.unknown:
-            pandas_connected += 1
-            ps_dict = {
-              'ignition_line': bool(ps.ignitionLine),
-              'ignition_can': bool(ps.ignitionCan),
-              'panda_type': str(ps.pandaType).split('.')[-1] if ps.pandaType else None,
-              'serial': str(ps.serial) if ps.serial else None,
-              'voltage': ps.voltage,
-              'temperature': ps.ambientTemp,
-              'faults': list(ps.faults) if ps.faults else [],
-            }
-            panda_states.append(ps_dict)
-            if ps.ignitionLine or ps.ignitionCan:
-              ignition_on = True
-            if ps.ignitionLine:
-              ignition_line = True
-            if ps.ignitionCan:
-              ignition_can = True
-      else:
-        panda_timeout = True
-    except Exception:
-      panda_timeout = True
+    # from the diagnostics loop: a SubMaster made here has received nothing yet when it is read
+    panda_states = [{
+      'ignition_line': ps['ignition_line'], 'ignition_can': ps['ignition_can'], 'panda_type': ps['type'],
+      'voltage': ps['voltage_v'], 'faults': ps['faults'],
+    } for ps in self._panda_states if ps['type'] != 'unknown']
+    pandas_connected = len(panda_states)
+    panda_timeout = not panda_states
+    ignition_line = any(ps['ignition_line'] for ps in panda_states)
+    ignition_can = any(ps['ignition_can'] for ps in panda_states)
+    ignition_on = ignition_line or ignition_can
 
     thermal_status = "unknown"
     thermal_blocking = False
