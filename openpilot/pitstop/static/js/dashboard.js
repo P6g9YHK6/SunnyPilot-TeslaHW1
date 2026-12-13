@@ -332,6 +332,36 @@ function renderCalibrationCard(c) {
   `;
 }
 
+/* Wi-Fi metered, like the device's "network usage": metered stops large uploads and map downloads on this Wi-Fi */
+const WIFI_METERED = [['unknown', 'Auto'], ['yes', 'Metered'], ['no', 'Unmetered']];
+let wifiMetered = null;
+let wifiMeteredFor = null;
+
+async function loadWifiMetered() {
+  try { wifiMetered = await api('/api/network/wifi-metered', { silent: true }); } catch { wifiMetered = null; }
+  renderWifiMetered();
+}
+
+function renderWifiMetered() {
+  const row = document.getElementById('wifi-metered-row');
+  const ctl = document.getElementById('wifi-metered-ctl');
+  if (!row || !ctl) return;
+  row.hidden = !(wifiMetered && wifiMetered.wifi);
+  if (row.hidden) return;
+  ctl.innerHTML = `<div class="seg seg-sm" role="radiogroup" aria-label="Wi-Fi usage on ${escHtml(wifiMetered.wifi)}">` +
+    WIFI_METERED.map(([v, l]) => `<button type="button" class="seg-btn ${wifiMetered.metered === v ? 'active' : ''}"
+      role="radio" aria-checked="${wifiMetered.metered === v}" onclick="setWifiMetered('${v}')">${l}</button>`).join('') + `</div>`;
+  ctl.title = `Applies to ${wifiMetered.wifi}. Metered stops large uploads and map downloads on it; Auto uses what the network reports.`;
+}
+
+async function setWifiMetered(v) {
+  try {
+    wifiMetered = await api('/api/network/wifi-metered', { method: 'PUT', body: JSON.stringify({ value: v }) });
+    toast(`${wifiMetered.wifi}: ${WIFI_METERED.find(m => m[0] === v)[1]}`, 'success');
+  } catch {}
+  renderWifiMetered();
+}
+
 function renderNetworkCard(n) {
   const el = document.getElementById('card-network').querySelector('.card-body');
   if (!n || !n.type) { el.textContent = 'No data'; return; }
@@ -344,6 +374,7 @@ function renderNetworkCard(n) {
     <div class="row"><span class="label">Type</span><span class="value">${n.type}</span></div>
     <div class="row"><span class="label">Signal</span><span class="value"><span class="diag-dot ${sigDot}" style="font-size:0.55rem;padding:0 0.4rem">${n.strength}</span></span></div>
     <div class="row"><span class="label">Metered</span><span class="value">${n.metered != null ? (n.metered ? 'Yes' : 'No') : '—'}</span></div>
+    <div class="row" id="wifi-metered-row" hidden><span class="label">Wi-Fi usage</span><span class="value" id="wifi-metered-ctl"></span></div>
     ${n.tech ? `<div class="row"><span class="label">Technology</span><span class="value">${escHtml(n.tech)}</span></div>` : ''}
     ${n.net_state ? `<div class="row"><span class="label">State</span><span class="value">${escHtml(n.net_state)}</span></div>` : ''}
     ${n.mac ? `<div class="row"><span class="label">MAC</span><span class="value">${escHtml(n.mac)}</span></div>` : ''}
@@ -370,6 +401,8 @@ function renderNetworkCard(n) {
   }
 
   el.innerHTML = rows;
+  /* the Wi-Fi setting only changes when the connection does: fetch it once per network type */
+  if (n.type !== wifiMeteredFor) { wifiMeteredFor = n.type; loadWifiMetered(); } else renderWifiMetered();
 }
 
 function renderSunnylinkCard(s) {

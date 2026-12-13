@@ -467,6 +467,20 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
           "responses": {"200": {"description": "Network info"}},
         }
       },
+      "/api/network/wifi-metered": {
+        "get": {
+          "tags": ["system"],
+          "summary": "Metered setting of the current Wi-Fi connection (unknown = detect, yes, no)",
+          "responses": {"200": {"description": "{wifi: connection name or null, metered}"}},
+        },
+        "put": {
+          "tags": ["system"],
+          "summary": "Set the current Wi-Fi as metered (yes), unmetered (no) or detected (unknown), like the device's network usage",
+          "requestBody": {"content": {"application/json": {"schema": {
+            "type": "object", "properties": {"value": {"type": "string", "enum": ["unknown", "yes", "no"]}}}}}},
+          "responses": {"200": {"description": "The new setting"}, "400": {"description": "Bad value"}, "409": {"description": "Not on Wi-Fi"}},
+        },
+      },
       "/api/sunnylink": {
         "get": {
           "tags": ["system"],

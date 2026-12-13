@@ -20,8 +20,8 @@ from openpilot.common.version import get_build_metadata
 from openpilot.selfdrive.modeld.helpers import chestnut_compiled
 from openpilot.system.hardware.chestnut.status import GPU_TEMP_LIMIT, MEMORY_TEMP_LIMIT, TEMP_HYSTERESIS
 from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities
-from openpilot.sunnypilot.sunnylink.tools.generate_settings_schema import generate_schema
 from . import health
+from .extra_settings import get_wifi_metered, pitstop_schema, set_wifi_metered
 from .setting_gates import QUICKBOOT_KEY, collect_setting_gates, debug_modes_to_clear, write_block_reason
 from openpilot.pitstop.schema import generate_openapi_schema
 from openpilot.cereal import custom, messaging
@@ -174,6 +174,25 @@ class HandlerMixin(LogMixin, UtilMixin):
     if self._calibration is None:
       return web.json_response({"error": "no calibration data"}, status=503)
     return web.json_response(self._calibration)
+
+  async def handle_wifi_metered(self, request):
+    loop = asyncio.get_running_loop()
+    try:
+      if request.method == "PUT":
+        try:
+          value = str((await request.json()).get("value", ""))
+        except Exception:
+          raise web.HTTPBadRequest(text="Invalid JSON") from None
+        result = await loop.run_in_executor(None, set_wifi_metered, value)
+      else:
+        result = await loop.run_in_executor(None, get_wifi_metered)
+    except ValueError as e:
+      raise web.HTTPBadRequest(text=str(e)) from None
+    except LookupError as e:
+      raise web.HTTPConflict(text=str(e)) from None
+    except (OSError, subprocess.SubprocessError) as e:
+      raise web.HTTPInternalServerError(text=f"nmcli failed: {e}") from None
+    return web.json_response(result)
 
   async def handle_network(self, request):
     # ip and nmcli, up to 3 s each: off the event loop so a slow call can't stall every other request
@@ -641,7 +660,7 @@ class HandlerMixin(LogMixin, UtilMixin):
   def _check_setting_write(self, key: str) -> None:
     """The settings page's gates are also enforced here, since a queued change can outlive them (and for the raw params page)."""
     if self._setting_gates is None:
-      self._setting_gates = collect_setting_gates(generate_schema())
+      self._setting_gates = collect_setting_gates(pitstop_schema())
     reason = write_block_reason(self._setting_gates.get(key), self.params.get_bool("IsOffroad"), self._is_engaged)
     if reason:
       raise web.HTTPConflict(text=f"{key}: {reason}")
@@ -715,7 +734,7 @@ class HandlerMixin(LogMixin, UtilMixin):
 
   async def handle_settings_schema(self, request):
     try:
-      schema = generate_schema()
+      schema = pitstop_schema()
     except FileNotFoundError:
       raise web.HTTPNotFound(text="settings_ui.json not found") from None
     except (json.JSONDecodeError, ValueError) as e:

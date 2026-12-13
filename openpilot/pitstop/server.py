@@ -113,6 +113,8 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/api/gps", self.handle_gps)
     app.router.add_get("/api/calibration", self.handle_calibration)
     app.router.add_get("/api/network", self.handle_network)
+    app.router.add_get("/api/network/wifi-metered", self.handle_wifi_metered)
+    app.router.add_put("/api/network/wifi-metered", self.handle_wifi_metered)
     app.router.add_get("/api/sunnylink", self.handle_sunnylink)
     app.router.add_get("/api/storage", self.handle_storage)
     app.router.add_get("/api/speeds", self.handle_speeds)
