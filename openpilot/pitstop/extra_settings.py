@@ -25,6 +25,21 @@ EXTRA_SECTIONS = {
         },
       ],
     },
+    {
+      "id": "pitstop_hotspot",
+      "title": "Hotspot",
+      "items": [
+        {
+          "key": "HotspotTeslaOnline",
+          "widget": "toggle",
+          "title": "Keep a Tesla on the Hotspot",
+          "description": " ".join((
+            "Answer a Tesla's internet check when it joins this device's hotspot, so it stays on the hotspot",
+            "instead of switching to its own LTE, even when this device has no data.",
+          )),
+        },
+      ],
+    },
   ],
 }
 
@@ -44,8 +59,8 @@ def pitstop_schema() -> dict:
 METERED_VALUES = ("unknown", "yes", "no")
 
 
-def _nmcli(*args: str) -> str:
-  return subprocess.run(["nmcli", *args], capture_output=True, text=True, timeout=5, check=True).stdout
+def _nmcli(*args: str, timeout: float = 5) -> str:
+  return subprocess.run(["nmcli", *args], capture_output=True, text=True, timeout=timeout, check=True).stdout
 
 
 def active_wifi_connection() -> str | None:

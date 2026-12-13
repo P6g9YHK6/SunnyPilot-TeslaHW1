@@ -481,6 +481,25 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
           "responses": {"200": {"description": "The new setting"}, "400": {"description": "Bad value"}, "409": {"description": "Not on Wi-Fi"}},
         },
       },
+      "/api/network/hotspot": {
+        "get": {
+          "tags": ["system"],
+          "summary": "The device's own hotspot: on or off, SSID, password, gateway, clients, and whether a Tesla's internet check is answered",
+          "responses": {"200": {"description": "{exists, active, ssid, password, gateway, subnet, default_gateway, clients, tesla_online, pending}"}},
+        },
+        "put": {
+          "tags": ["system"],
+          "summary": " ".join((
+            "Turn the hotspot on or off, change its password or gateway IP (a private address, its /24 is the hotspot's),",
+            "or the Tesla keep-online answer. Bringing the hotspot up drops the device's Wi-Fi, so that runs after the reply",
+          )),
+          "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {
+            "active": {"type": "boolean"}, "password": {"type": "string", "minLength": 8, "maxLength": 63},
+            "gateway": {"type": "string", "example": "192.168.43.1"}, "tesla_online": {"type": "boolean"}}}}}},
+          "responses": {"200": {"description": "The hotspot, with pending = starting, stopping, restarting or null"},
+                        "400": {"description": "Bad value"}, "409": {"description": "Onroad"}},
+        },
+      },
       "/api/sunnylink": {
         "get": {
           "tags": ["system"],

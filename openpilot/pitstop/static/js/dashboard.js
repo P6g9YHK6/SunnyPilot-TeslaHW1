@@ -362,6 +362,115 @@ async function setWifiMetered(v) {
   renderWifiMetered();
 }
 
+/* The device's own hotspot (hotspot.py), and the Tesla keep-online answer on it (connman.py).
+   wlan0 is one radio: turning the hotspot on drops the device's Wi-Fi, so the page may lose the device until it joins the hotspot. */
+let hotspot = null;
+let hotspotActiveSeen = null;
+let hotspotClients = null;
+let hotspotShowPw = false;
+
+async function loadHotspot() {
+  try { hotspot = await api('/api/network/hotspot', { silent: true }); } catch { hotspot = null; }
+  renderHotspot();
+}
+
+function hotspotSeg(label, current, fn) {
+  return `<div class="seg seg-sm" role="radiogroup" aria-label="${label}">` +
+    [[true, 'On'], [false, 'Off']].map(([v, l]) => `<button type="button" class="seg-btn ${current === v ? 'active' : ''}"
+      role="radio" aria-checked="${current === v}" onclick="${fn}(${v})">${l}</button>`).join('') + `</div>`;
+}
+
+function renderHotspot() {
+  const box = document.getElementById('hotspot-section');
+  if (!box) return;
+  if (!hotspot) { box.innerHTML = ''; return; }
+  let html = `<div class="diag-section-title" style="margin-top:0.6rem">Hotspot</div>`;
+  if (!hotspot.exists) {
+    box.innerHTML = html + `<div class="row"><span class="label">Status</span><span class="value">Not set up yet, open Network on the device once</span></div>`;
+    return;
+  }
+  const pw = hotspot.password || '';
+  const pending = hotspot.pending ? ` <span class="diag-dot dot-warn" style="font-size:0.55rem;padding:0 0.4rem">${escHtml(hotspot.pending.toUpperCase())}</span>` : '';
+  html += `
+    <div class="row"><span class="label">Hotspot</span><span class="value">${hotspotSeg('Hotspot', hotspot.active, 'setHotspotActive')}${pending}</span></div>
+    <div class="row"><span class="label">SSID</span><span class="value">${escHtml(hotspot.ssid)}</span></div>
+    <div class="row"><span class="label">Password</span><span class="value">
+      <span style="font-family:var(--mono, monospace)">${hotspotShowPw ? escHtml(pw) : '&bull;'.repeat(pw.length)}</span>
+      <button type="button" class="btn btn-sm" onclick="hotspotShowPw=!hotspotShowPw;renderHotspot()">${hotspotShowPw ? 'Hide' : 'Show'}</button>
+      <button type="button" class="btn btn-sm" onclick="editHotspotPassword()">Edit</button></span></div>
+    <div class="row"><span class="label">Gateway</span><span class="value">${escHtml(hotspot.gateway)}
+      <button type="button" class="btn btn-sm" onclick="editHotspotGateway()">Edit</button></span></div>
+    ${hotspot.active ? `<div class="row"><span class="label">Clients</span><span class="value">${hotspotClients ?? hotspot.clients}</span></div>` : ''}
+    <div class="row" title="Answers a Tesla's internet check on the hotspot, so it stays on it instead of switching to LTE, even with no data here">
+      <span class="label">Keep a Tesla online</span><span class="value">${hotspotSeg('Keep a Tesla online', hotspot.tesla_online, 'setHotspotTesla')}</span></div>`;
+  box.innerHTML = html;
+}
+
+async function putHotspot(body, done) {
+  try {
+    hotspot = await api('/api/network/hotspot', { method: 'PUT', body: JSON.stringify(body) });
+    toast(done, 'success');
+    /* the change itself runs after the reply, check back once it had time */
+    if (hotspot.pending) setTimeout(loadHotspot, 8000);
+  } catch {}
+  renderHotspot();
+}
+
+function setHotspotActive(on) {
+  if (!hotspot || on === hotspot.active) return;
+  const wifi = wifiMetered && wifiMetered.wifi ? `<b>${escHtml(wifiMetered.wifi)}</b>` : 'its Wi-Fi';
+  const body = on
+    ? `<p>The device leaves ${wifi} while the hotspot is on. If this page reaches it over that Wi-Fi, it loses it: join
+       <b>${escHtml(hotspot.ssid)}</b> and open <b>http://${escHtml(hotspot.gateway)}</b> to get back.</p>`
+    : `<p>Everything on <b>${escHtml(hotspot.ssid)}</b> drops, and the device goes back to its saved Wi-Fi.</p>`;
+  showModal(on ? 'Turn On the Hotspot' : 'Turn Off the Hotspot', body, [
+    { label: 'Cancel' },
+    { label: on ? 'Turn On' : 'Turn Off', cls: 'btn-primary', action: `putHotspot({active:${on}},'Hotspot ${on ? 'starting' : 'stopping'}')` },
+  ]);
+}
+
+function setHotspotTesla(on) {
+  if (!hotspot || on === hotspot.tesla_online) return;
+  putHotspot({ tesla_online: on }, on ? 'A Tesla on the hotspot stays online' : 'Tesla internet check no longer answered');
+}
+
+const HOTSPOT_RESTART_NOTE = '<p>The hotspot is on: it restarts, and everything on it reconnects.</p>';
+
+function editHotspotPassword() {
+  showModal('Hotspot Password', `
+    <input type="text" id="hotspot-pw-input" class="param-edit-input" value="${escHtml(hotspot.password || '')}"
+      minlength="8" maxlength="63" autocomplete="off" spellcheck="false" style="margin-top:0.5rem">
+    <p style="font-size:0.8rem;opacity:0.7">8 to 63 characters.</p>${hotspot.active ? HOTSPOT_RESTART_NOTE : ''}`, [
+    { label: 'Cancel' },
+    { label: 'Save', cls: 'btn-primary', action: 'saveHotspotPassword()' },
+  ]);
+}
+
+function saveHotspotPassword() {
+  const pw = document.getElementById('hotspot-pw-input').value;
+  if (pw === hotspot.password) return;
+  if (pw.length < 8 || pw.length > 63) { toast('The password needs 8 to 63 characters', 'error'); return; }
+  putHotspot({ password: pw }, 'Hotspot password changed');
+}
+
+function editHotspotGateway() {
+  showModal('Hotspot Gateway', `
+    <input type="text" id="hotspot-gw-input" class="param-edit-input" value="${escHtml(hotspot.gateway)}"
+      inputmode="decimal" autocomplete="off" spellcheck="false" style="margin-top:0.5rem">
+    <p style="font-size:0.8rem;opacity:0.7">A private address (10.x, 172.16-31.x or 192.168.x). Devices on the hotspot get
+      addresses in its /24, and PitStop is at http://&lt;gateway&gt; from there.</p>${hotspot.active ? HOTSPOT_RESTART_NOTE : ''}`, [
+    { label: 'Cancel' },
+    { label: `Default (${escHtml(hotspot.default_gateway)})`, action: `saveHotspotGateway('${escHtml(hotspot.default_gateway)}')` },
+    { label: 'Save', cls: 'btn-primary', action: 'saveHotspotGateway()' },
+  ]);
+}
+
+function saveHotspotGateway(ip) {
+  const gw = (ip || document.getElementById('hotspot-gw-input').value).trim();
+  if (gw === hotspot.gateway) return;
+  putHotspot({ gateway: gw }, `Hotspot gateway set to ${gw}`);
+}
+
 function renderNetworkCard(n) {
   const el = document.getElementById('card-network').querySelector('.card-body');
   if (!n || !n.type) { el.textContent = 'No data'; return; }
@@ -389,20 +498,14 @@ function renderNetworkCard(n) {
     `;
   }
 
-  if (n.hotspot && n.hotspot.active) {
-    rows += `
-      <div class="diag-section-title" style="margin-top:0.6rem">Hotspot</div>
-      <div class="row"><span class="label">Status</span><span class="value"><span class="diag-dot dot-ok" style="font-size:0.55rem;padding:0 0.4rem">ACTIVE</span></span></div>
-      <div class="row"><span class="label">SSID</span><span class="value">${escHtml(n.hotspot.ssid || '—')}</span></div>
-      <div class="row"><span class="label">Password</span><span class="value">${escHtml(n.hotspot.password || '—')}</span></div>
-      <div class="row"><span class="label">Gateway</span><span class="value">${escHtml(n.hotspot.gateway || '—')}</span></div>
-      <div class="row"><span class="label">Clients</span><span class="value">${n.hotspot.clients != null ? n.hotspot.clients : '—'}</span></div>
-    `;
-  }
+  rows += `<div id="hotspot-section"></div>`;
 
   el.innerHTML = rows;
   /* the Wi-Fi setting only changes when the connection does: fetch it once per network type */
   if (n.type !== wifiMeteredFor) { wifiMeteredFor = n.type; loadWifiMetered(); } else renderWifiMetered();
+  hotspotClients = n.hotspot && n.hotspot.active ? n.hotspot.clients : null;
+  const hsActive = !!(n.hotspot && n.hotspot.active);
+  if (hsActive !== hotspotActiveSeen) { hotspotActiveSeen = hsActive; loadHotspot(); } else renderHotspot();
 }
 
 function renderSunnylinkCard(s) {

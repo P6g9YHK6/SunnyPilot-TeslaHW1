@@ -21,6 +21,9 @@ from openpilot.selfdrive.modeld.helpers import chestnut_compiled
 from openpilot.system.hardware.chestnut.status import GPU_TEMP_LIMIT, MEMORY_TEMP_LIMIT, TEMP_HYSTERESIS
 from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities
 from . import health
+from .connman import PARAM_KEY as HOTSPOT_TESLA_KEY, apply_hotspot_rules, hotspot_enabled
+from .hotspot import (get_hotspot, hotspot_active, in_background, restart_hotspot, set_hotspot_active, set_hotspot_gateway,
+                      set_hotspot_password)
 from .extra_settings import get_wifi_metered, pitstop_schema, set_wifi_metered
 from .setting_gates import QUICKBOOT_KEY, collect_setting_gates, debug_modes_to_clear, write_block_reason
 from openpilot.pitstop.schema import generate_openapi_schema
@@ -194,6 +197,57 @@ class HandlerMixin(LogMixin, UtilMixin):
       raise web.HTTPInternalServerError(text=f"nmcli failed: {e}") from None
     return web.json_response(result)
 
+  async def handle_hotspot(self, request):
+    loop = asyncio.get_running_loop()
+    pending = None
+    try:
+      if request.method == "PUT":
+        try:
+          body = await request.json()
+        except Exception:
+          raise web.HTTPBadRequest(text="Invalid JSON") from None
+        if not isinstance(body, dict):
+          raise web.HTTPBadRequest(text="Expected a JSON object")
+        pending = await self._update_hotspot(body)
+      result = await loop.run_in_executor(None, get_hotspot)
+    except ValueError as e:
+      raise web.HTTPBadRequest(text=str(e)) from None
+    except (OSError, subprocess.SubprocessError) as e:
+      raise web.HTTPInternalServerError(text=f"nmcli failed: {e}") from None
+    result["tesla_online"] = hotspot_enabled(self.params)
+    result["pending"] = pending
+    return web.json_response(result)
+
+  async def _update_hotspot(self, body: dict) -> str | None:
+    """Apply a PUT: everything is checked before anything changes. Returns what is still happening in the background."""
+    for key, kind in (("active", bool), ("tesla_online", bool), ("password", str), ("gateway", str)):
+      if key in body and not isinstance(body[key], kind):
+        raise web.HTTPBadRequest(text=f"'{key}' must be {'boolean' if kind is bool else 'a string'}")
+    if body.get("active") is True and not self.params.get_bool("IsOffroad"):
+      raise web.HTTPConflict(text="Can't turn the hotspot on while driving, it drops the device's Wi-Fi")
+    if "tesla_online" in body:
+      self._check_setting_write(HOTSPOT_TESLA_KEY)
+
+    loop = asyncio.get_running_loop()
+    if "password" in body:
+      await loop.run_in_executor(None, set_hotspot_password, body["password"])
+    if "gateway" in body:
+      await loop.run_in_executor(None, set_hotspot_gateway, body["gateway"].strip())
+    if "tesla_online" in body:
+      self._apply_setting_side_effects(HOTSPOT_TESLA_KEY, body["tesla_online"])
+      self.params.put_bool(HOTSPOT_TESLA_KEY, body["tesla_online"])
+      self._bump_params_version()
+    elif "gateway" in body:
+      await loop.run_in_executor(None, apply_hotspot_rules, hotspot_enabled(self.params))
+
+    if "active" in body:
+      in_background(set_hotspot_active, body["active"])
+      return "starting" if body["active"] else "stopping"
+    if ("password" in body or "gateway" in body) and await loop.run_in_executor(None, hotspot_active):
+      in_background(restart_hotspot)
+      return "restarting"
+    return None
+
   async def handle_network(self, request):
     # ip and nmcli, up to 3 s each: off the event loop so a slow call can't stall every other request
     return await asyncio.get_running_loop().run_in_executor(None, self._network_response)
@@ -247,38 +301,15 @@ class HandlerMixin(LogMixin, UtilMixin):
       result["mac"] = mac
     hotspot = {"active": False}
     try:
-      active = subprocess.run(["nmcli", "-t", "connection", "show", "--active"], capture_output=True, text=True, timeout=3)
-      hotspot["active"] = "Hotspot:" in active.stdout
-    except Exception:
+      hotspot["active"] = hotspot_active()
+    except (OSError, subprocess.SubprocessError):
       pass
     if hotspot["active"]:
       try:
-        show = subprocess.run(["nmcli", "-s", "-t", "connection", "show", "Hotspot"], capture_output=True, text=True, timeout=3)
-        for line in show.stdout.split('\n'):
-          if line.startswith("802-11-wireless.ssid:"):
-            hotspot["ssid"] = line.split(':', 1)[1].strip()
-          elif line.startswith("802-11-wireless-security.psk:"):
-            hotspot["password"] = mask_secret(line.split(':', 1)[1].strip())
-      except Exception:
+        info = get_hotspot()
+        hotspot.update(ssid=info["ssid"], password=mask_secret(info["password"]), gateway=info["gateway"], clients=info["clients"])
+      except (OSError, subprocess.SubprocessError):
         pass
-      hotspot["gateway"] = "100.100.0.1"
-      try:
-        with open("/var/lib/misc/dnsmasq.leases") as f:
-          data = f.read().strip()
-          hotspot["clients"] = len([l for l in data.split('\n') if l]) if data else 0
-      except FileNotFoundError:
-        try:
-          with open("/var/lib/NetworkManager/dnsmasq-wlan0.leases") as f:
-            data = f.read().strip()
-            hotspot["clients"] = len([l for l in data.split('\n') if l]) if data else 0
-        except FileNotFoundError:
-          try:
-            arp = subprocess.run(["ip", "neigh", "show", "dev", "wlan0"], capture_output=True, text=True, timeout=3)
-            hotspot["clients"] = len([l for l in arp.stdout.split('\n') if 'REACHABLE' in l])
-          except Exception:
-            hotspot["clients"] = 0
-      except Exception:
-        hotspot["clients"] = 0
     result["hotspot"] = hotspot
     return web.json_response(result)
 
@@ -642,6 +673,8 @@ class HandlerMixin(LogMixin, UtilMixin):
         Path(PREBUILT_PATH).touch(exist_ok=True)
       else:
         Path(PREBUILT_PATH).unlink(missing_ok=True)
+    if key == HOTSPOT_TESLA_KEY:
+      apply_hotspot_rules(enabled)
     for mode in debug_modes_to_clear(key, enabled):
       self.params.put_bool(mode, False)
 

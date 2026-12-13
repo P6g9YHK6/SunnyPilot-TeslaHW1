@@ -80,3 +80,10 @@ class UtilMixin(PitStopBase):
     else:
       self.params.put(key, sv)
       logger.debug(f"[PARAM] {key} -> str({sv}) (fallback)")
+
+  def _bump_params_version(self) -> None:
+    """sunnylink's saveParams bumps this so its app notices changed settings; do the same for changes made here."""
+    try:
+      self.params.put("ParamsVersion", int(self.params.get("ParamsVersion") or 0) + 1)
+    except Exception:
+      logger.debug("ParamsVersion not bumped", exc_info=True)
