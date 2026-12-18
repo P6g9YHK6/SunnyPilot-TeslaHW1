@@ -24,13 +24,7 @@ function cycleTheme() {
   const theme = localStorage.getItem('pitstop_theme') || 'dark';
   applyTheme(theme);
 
-  /* Auto-refresh defaults to Off; only restore if explicitly saved */
-  const saved = localStorage.getItem('pitstop_refresh_v2');
-  const sel = document.getElementById('refresh-interval-select');
-  if (sel && saved && saved !== '0') {
-    ensureSelectOption(sel, saved);
-    setAutoRefresh(saved);
-  }
+  localStorage.removeItem('pitstop_refresh_v2');  // the old auto refresh: pages follow the comma live now
   /* Font scale */
   const fs = localStorage.getItem('pitstop_font_scale');
   if (fs) adjFont(0);

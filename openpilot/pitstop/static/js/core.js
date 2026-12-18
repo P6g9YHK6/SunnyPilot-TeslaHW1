@@ -10,7 +10,6 @@ function fmtSize(bytes) {
 
 /* ---------- Navigation ---------- */
 let currentPage = 'dashboard';
-let autoRefreshTimer = null;
 let _webVersion = null;
 
 function toggleNavMenu() {
@@ -26,7 +25,6 @@ function navigateTo(page) {
   currentPage = page;
   localStorage.setItem('pitstop_last_page', page);
   loadPage(page);
-  restartAutoRefresh();
 }
 
 document.querySelectorAll('.nav-btn[data-page]').forEach(btn => {
@@ -104,53 +102,6 @@ function refreshNow() {
   btn.classList.add('spinning');
   setTimeout(() => btn.classList.remove('spinning'), 600);
   loadPage(currentPage, true);
-}
-
-function setAutoRefresh(seconds) {
-  if (seconds === 'custom') {
-    const current = localStorage.getItem('pitstop_refresh_v2');
-    const curVal = current && current !== '0' ? parseFloat(current) : 5;
-    showNumberModal({
-      title: 'Custom Refresh Interval',
-      value: curVal,
-      min: 0.5,
-      max: 300,
-      step: 0.5,
-      suffix: 's',
-      onSave: (v) => {
-        const sel = document.getElementById('refresh-interval-select');
-        if (sel) ensureSelectOption(sel, String(v));
-        setAutoRefresh(String(v));
-      }
-    });
-    return;
-  }
-  clearInterval(autoRefreshTimer);
-  autoRefreshTimer = null;
-  const s = parseFloat(seconds);
-  localStorage.setItem('pitstop_refresh_v2', s);
-  if (s > 0) {
-    autoRefreshTimer = setInterval(() => {
-      if (currentPage === 'settings' && Object.keys(pendingChanges).length > 0) return;
-      loadPage(currentPage);
-    }, s * 1000);
-  }
-}
-
-function ensureSelectOption(sel, value) {
-  for (let i = 0; i < sel.options.length; i++) {
-    if (sel.options[i].value === value) { sel.value = value; return; }
-  }
-  const opt = document.createElement('option');
-  opt.value = value;
-  opt.textContent = value + 's';
-  sel.appendChild(opt);
-  sel.value = value;
-}
-
-function restartAutoRefresh() {
-  const sel = document.getElementById('refresh-interval-select');
-  if (sel) setAutoRefresh(sel.value);
 }
 
 function adjFont(delta) {

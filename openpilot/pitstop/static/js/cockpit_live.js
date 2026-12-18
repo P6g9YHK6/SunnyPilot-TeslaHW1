@@ -31,32 +31,31 @@ function ckClock(s) {
 /* ---------- lifecycle ---------- */
 
 function loadCockpit() {
-  stopCockpitPoll(true);  // the auto refresh reloads this page: keep the cameras open
+  stopCockpitPoll(true);  // a refresh reloads this page: keep the cameras open
   ckBuild();
-  ckPoll();
-  CK.timer = setInterval(ckPoll, 250);
+  liveWatch('ck:live', ckLivePath(), 250, ckOnLive);
   loadCockpitSystems();
-  CK.sysTimer = setInterval(loadCockpitSystems, 2000);
   CK.chartsDirty = true;
   CK.raf = requestAnimationFrame(ckFrame);
 }
 
 function stopCockpitPoll(keepCameras) {
   if (!keepCameras && typeof ckCamStop === 'function') ckCamStop();
-  clearInterval(CK.timer);
-  clearInterval(CK.sysTimer);
+  liveUnwatchPrefix('ck:');
   if (CK.raf) cancelAnimationFrame(CK.raf);
-  CK.timer = CK.sysTimer = CK.raf = null;
+  CK.raf = null;
 }
 
-async function ckPoll() {
-  if (CK.inflight || document.hidden) return;
-  CK.inflight = true;
+function ckLivePath() {
+  let url = '/api/cockpit/live?max=2000';
+  const t = CK.data && CK.data.t;
+  if (CK.drive !== null && t && t.length) url += `&drive=${CK.drive}&since=${t[t.length - 1]}`;
+  return url;
+}
+
+function ckOnLive(res, status) {
   try {
-    let url = '/api/cockpit/live?max=2000';
-    const t = CK.data && CK.data.t;
-    if (CK.drive !== null && t && t.length) url += `&drive=${CK.drive}&since=${t[t.length - 1]}`;
-    const res = await api(url, { silent: true });
+    if (status !== 200 || !res) throw new Error('no data');
     const rec = res.recording;
     CK.live = res.live;
     CK.flagNames = rec.flags;
@@ -67,20 +66,21 @@ async function ckPoll() {
       CK.data = rec.data;
       CK.drive = rec.driveId;
     } else if (rec.data.t.length) {
-      for (const c of rec.channels) CK.data[c].push(...rec.data[c]);
+      // an answer may still be for the previous "since": keep only samples we don't have yet
+      const last = CK.data.t.length ? CK.data.t[CK.data.t.length - 1] : -Infinity;
+      const from = rec.data.t.findIndex(x => x > last);
+      if (from >= 0) for (const c of rec.channels) CK.data[c].push(...rec.data[c].slice(from));
       const n = CK.data.t.length;
       if (n > 30000) {  // keep the browser light on long drives: halve, but keep the newest sample
         for (const c of rec.channels) CK.data[c] = CK.data[c].filter((_, i) => i % 2 === 0 || i === n - 1);
       }
     }
     if (rec.full || rec.data.t.length) CK.chartsDirty = true;
-    ckRenderDom();
+    livePath('ck:live', ckLivePath());
   } catch (e) {
     CK.live = null;
-    ckRenderDom();
-  } finally {
-    CK.inflight = false;
   }
+  ckRenderDom();
 }
 
 /* ---------- static DOM: annunciators, charts ---------- */

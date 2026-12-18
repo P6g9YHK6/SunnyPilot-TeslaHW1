@@ -2,7 +2,6 @@
 // Point to point navigation, in place of comma connect's: the destination is set the way athena sets it.
 const LEAFLET_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
 let navState = null;
-let navPollTimer = null;
 let navMap = null;
 let navLayers = {};
 let navRefs = [];          // places the rendered buttons point at, by index
@@ -12,12 +11,16 @@ let navLeafletPromise = null;
 let navHeld = null;        // the place a popup or menu is open for, which outlives the 2s re-render
 
 function stopNavPoll() {
-  if (navPollTimer) { clearInterval(navPollTimer); navPollTimer = null; }
+  liveUnwatchPrefix('nav:');
 }
 
 async function loadNavigate() {
   await refreshNav(false);
-  if (!navPollTimer) navPollTimer = setInterval(() => refreshNav(true), 2000);
+  liveWatch('nav:status', '/api/nav/status', 2000, (st, code) => {
+    if (code !== 200 || !st) return;
+    navState = st;
+    renderNav();
+  });
   initNavMap();
 }
 
