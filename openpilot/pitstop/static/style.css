@@ -2197,7 +2197,7 @@ html:not([data-theme="light"]) #nav-map .leaflet-tile-pane { filter: invert(1) h
 }
 
 /* ─── Cockpit (glass cockpit) ─────────────────────────────────────
-   Avionics colours: white actual, cyan selected, magenta target, green engaged, amber caution, red warning.
+   Avionics colors: white actual, cyan selected, magenta target, green engaged, amber caution, red warning.
    The panel stays dark in the light theme too: it is an instrument. */
 .cockpit-vars, #page-cockpit {
   --ck-bg: #04060a;

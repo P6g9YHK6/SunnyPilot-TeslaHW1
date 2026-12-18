@@ -89,11 +89,11 @@ function renderVehicleHero() {
   const { profile: p, readiness: r, fingerprintLog: log } = vehicleOverview;
   const el = document.getElementById('vh-hero');
   const names = p.names || [];
-  const title = p.known ? (names[0] || prettyFingerprint(p.platform)) : (p.manual ? (p.bundle && p.bundle.name) || 'Manual selection' : 'No car recognised yet');
+  const title = p.known ? (names[0] || prettyFingerprint(p.platform)) : (p.manual ? (p.bundle && p.bundle.name) || 'Manual selection' : 'No car recognized yet');
   const badges = [];
   if (p.manual) badges.push('<span class="vh-badge accent">Manual selection</span>');
   else if (p.known) badges.push(`<span class="vh-badge ok">Auto-detected${p.source ? ' via ' + (VH_SOURCE[p.source] || escHtml(p.source)) : ''}</span>`);
-  else badges.push('<span class="vh-badge warn">Not recognised</span>');
+  else badges.push('<span class="vh-badge warn">Not recognized</span>');
   if (p.fuzzy) badges.push('<span class="vh-badge warn" title="Matched on part of the firmware only">Fuzzy match</span>');
   if (p.dashcamOnly) badges.push('<span class="vh-badge bad">Dashcam only</span>');
   const facts = [];
@@ -161,7 +161,7 @@ function renderCapabilities() {
   const p = vehicleOverview.profile;
   const el = document.getElementById('vh-caps');
   if (!p.known) {
-    vhSet(el, '<div class="vh-empty">Capabilities show up once the car has been recognised: turn the car on with the device connected.</div>');
+    vhSet(el, '<div class="vh-empty">Capabilities show up once the car has been recognized: turn the car on with the device connected.</div>');
     return;
   }
   const st = p.steering, lg = p.longitudinal, sf = p.safety, b = p.body;
@@ -249,9 +249,9 @@ function renderFingerprint() {
   }).join('<div class="vh-step-line"></div>');
 
   let summary;
-  if (!p.known) summary = 'No car recognised. If the car is on and connected, the harness or the car may not be supported: pick it by hand above or check the CAN link checks.';
+  if (!p.known) summary = 'No car recognized. If the car is on and connected, the harness or the car may not be supported: pick it by hand above or check the CAN link checks.';
   else if (p.manual) summary = 'You chose this car by hand, so detection was skipped. Go back to auto-detect if the car is supported.';
-  else summary = `Recognised from its ${VH_SOURCE[p.source] || p.source || 'data'}${p.fuzzy ? ' with a fuzzy match (close but not exact firmware): if anything behaves oddly, report the firmware below' : ', exact match'}.`;
+  else summary = `Recognized from its ${VH_SOURCE[p.source] || p.source || 'data'}${p.fuzzy ? ' with a fuzzy match (close but not exact firmware): if anything behaves oddly, report the firmware below' : ', exact match'}.`;
 
   const ecus = p.ecus || [];
   const ecuTable = ecus.length ? `<details class="vh-ecus"><summary>Firmware of ${ecus.length} ECU${ecus.length === 1 ? '' : 's'}</summary>

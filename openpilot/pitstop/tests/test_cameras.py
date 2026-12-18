@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from typing import Any, cast
 from types import SimpleNamespace
 
 import numpy as np
@@ -10,7 +11,7 @@ from openpilot.pitstop import cameras
 
 
 def nv12(width, height, stride, y, u, v):
-  """A fake camera buffer: one flat colour, the U/V plane padded the way camerad aligns it."""
+  """A fake camera buffer: one flat color, the U/V plane padded the way camerad aligns it."""
   uv_rows = ((height // 2) + 15) // 16 * 16
   data = np.zeros(stride * height + stride * uv_rows, dtype=np.uint8)
   data[:stride * height] = y
@@ -28,7 +29,7 @@ class TestFrameToRgb(unittest.TestCase):
       self.assertEqual(shape, rgb.shape)
       self.assertTrue(np.all(rgb == 128))
 
-  def test_colour(self):
+  def test_color(self):
     # strong V and low U is red
     r, g, b = cameras.frame_to_rgb(nv12(64, 32, 64, 76, 85, 255), 4)[0, 0]
     self.assertGreater(r, 200)
@@ -87,7 +88,7 @@ class TestHandler(unittest.TestCase):
   def call(self, name, query="", result=b"\xff\xd8jpg"):
     server = cameras.CameraMixin()
     grabber = FakeGrabber(result)
-    server._cameras = {name: grabber}
+    server._cameras = cast(Any, {name: grabber})
     req = make_mocked_request("GET", f"/api/cockpit/camera/{name}{query}", match_info={"name": name})
     return asyncio.run(server.handle_cockpit_camera(req)), grabber
 
