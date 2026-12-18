@@ -117,6 +117,42 @@ class TestSpeedLimitAssist(OpenpilotTestCase):
                       SPEED_LIMITS['city'], True, 0, self.events_sp)
     assert not self.sla.enabled
 
+  @parameterized.expand([(True,), (False,)])
+  def test_hw1_set_speed_follower_owns_assist(self, follower):
+    """With the HW1 follower on, it moves the car's set speed to the limit; SLA must stay out (no 'set to 130' prompt)."""
+    from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
+    CI = self._setup_platform(TESLA.TESLA_MODEL_S_HW1)
+    # Tesla is only allowed off release branches, and setup may have turned the mode off for it
+    self.params.put("IsReleaseSpBranch", False, block=True)
+    self.params.put("SpeedLimitMode", int(Mode.assist), block=True)
+    if follower:
+      CI.CP_SP.flags |= TeslaFlagsSP.SET_SPEED_FOLLOW.value
+    self.sla = SpeedLimitAssist(CI.CP, CI.CP_SP)
+    for _ in range(int(3. / DT_MDL)):
+      self.sla.update(True, False, SPEED_LIMITS['city'], 0, SPEED_LIMITS['highway'], SPEED_LIMITS['city'], SPEED_LIMITS['city'], True, 0, self.events_sp)
+    if follower:
+      assert self.sla.state == SpeedLimitAssistState.disabled
+      assert len(self.events_sp) == 0
+      assert self.sla.output_v_target == V_CRUISE_UNSET
+    else:
+      assert self.sla.state == SpeedLimitAssistState.preActive
+
+  @parameterized.expand([(True,), (False,)])
+  def test_hw1_follower_keeps_assist_without_openpilot_long(self, follower):
+    """The follower only needs the car's cruise: Assist stays selectable on stock longitudinal when it is on."""
+    from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
+    from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import set_speed_limit_assist_availability
+    CI = self._setup_platform(TESLA.TESLA_MODEL_S_HW1)
+    CI.CP.openpilotLongitudinalControl = False
+    CI.CP_SP.pcmCruiseSpeed = True
+    if follower:
+      CI.CP_SP.flags |= TeslaFlagsSP.SET_SPEED_FOLLOW.value
+    self.params.put("IsReleaseSpBranch", True, block=True)  # the Tesla release rule is upstream's SLA, not the follower
+    self.params.put("SpeedLimitMode", int(Mode.assist), block=True)
+    assert set_speed_limit_assist_availability(CI.CP, CI.CP_SP, self.params) == follower
+    expected = Mode.assist if follower else Mode.warning
+    assert self.params.get("SpeedLimitMode", return_default=True) == expected
+
   def test_disabled(self):
     self.params.put("SpeedLimitMode", int(Mode.off), block=True)
     for _ in range(int(10. / DT_MDL)):

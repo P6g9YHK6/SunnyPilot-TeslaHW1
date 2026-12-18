@@ -154,6 +154,9 @@ sections:
           - type: capability
             field: has_icbm
             equals: true
+          - type: capability
+            field: tesla_set_speed_follow
+            equals: true
         - type: not
           condition:
             type: capability
@@ -169,6 +172,11 @@ sections:
             - type: capability
               field: is_sp_release
               equals: true
+            - type: not
+              condition:
+                type: capability
+                field: tesla_set_speed_follow
+                equals: true
     - key: SpeedLimitPolicy
       widget: multiple_button
       title: Speed Limit Source
