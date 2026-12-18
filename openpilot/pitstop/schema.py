@@ -467,6 +467,39 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
           "responses": {"200": {"description": "Network info"}},
         }
       },
+      "/api/network/wifi-metered": {
+        "get": {
+          "tags": ["system"],
+          "summary": "Metered setting of the current Wi-Fi connection (unknown = detect, yes, no)",
+          "responses": {"200": {"description": "{wifi: connection name or null, metered}"}},
+        },
+        "put": {
+          "tags": ["system"],
+          "summary": "Set the current Wi-Fi as metered (yes), unmetered (no) or detected (unknown), like the device's network usage",
+          "requestBody": {"content": {"application/json": {"schema": {
+            "type": "object", "properties": {"value": {"type": "string", "enum": ["unknown", "yes", "no"]}}}}}},
+          "responses": {"200": {"description": "The new setting"}, "400": {"description": "Bad value"}, "409": {"description": "Not on Wi-Fi"}},
+        },
+      },
+      "/api/network/hotspot": {
+        "get": {
+          "tags": ["system"],
+          "summary": "The device's own hotspot: on or off, SSID, password, gateway, clients, and whether a Tesla's internet check is answered",
+          "responses": {"200": {"description": "{exists, active, ssid, password, gateway, subnet, default_gateway, clients, tesla_online, pending}"}},
+        },
+        "put": {
+          "tags": ["system"],
+          "summary": " ".join((
+            "Turn the hotspot on or off, change its password or gateway IP (a private address, its /24 is the hotspot's),",
+            "or the Tesla keep-online answer. Bringing the hotspot up drops the device's Wi-Fi, so that runs after the reply",
+          )),
+          "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {
+            "active": {"type": "boolean"}, "password": {"type": "string", "minLength": 8, "maxLength": 63},
+            "gateway": {"type": "string", "example": "192.168.43.1"}, "tesla_online": {"type": "boolean"}}}}}},
+          "responses": {"200": {"description": "The hotspot, with pending = starting, stopping, restarting or null"},
+                        "400": {"description": "Bad value"}, "409": {"description": "Onroad"}},
+        },
+      },
       "/api/sunnylink": {
         "get": {
           "tags": ["system"],
@@ -515,6 +548,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
     ("get", "/api/speeds", "system", "Speeds, cruise, lead and plan (503 until the first sample)"),
     ("get", "/api/cockpit", "system", "Driving state for the cockpit view (503 until the first sample)"),
     ("get", "/api/cockpit/live", "system", "Cockpit instruments and the current drive's samples (?drive=&since=, ?max=)"),
+    ("get", "/api/cockpit/camera/{name}", "system", "Newest road, wide or driver camera frame as a JPEG (?size=small|full; 503 while the cameras are off)"),
     ("get", "/api/update", "system", "Update status: branch, versions, last check"),
     ("post", "/api/update/check", "system", "Ask the updater to check now"),
     ("post", "/api/system/reboot", "system", "Reboot the device"),
@@ -548,6 +582,9 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
     ("delete", "/api/vehicle/select", "vehicle", "Go back to fingerprinting"),
     ("get", "/api/vehicle/fingerprint_diagnostics", "vehicle", "Why the car was or was not recognized"),
     ("get", "/api/vehicle/ignition_diagnostics", "vehicle", "How ignition is detected"),
+    ("get", "/api/settings/values", "settings", "Settings values (stored or default), keys=a,b,c"),
+    ("get", "/api/settings/defaults", "settings", "Settings defaults (off for a toggle without one), keys=a,b,c"),
+    ("get", "/api/vehicle/overview", "vehicle", "The car, its capabilities and live drive-side checks"),
   ]
   for method, path, tag, summary in brief:
     schema["paths"].setdefault(path, {})[method] = {"tags": [tag], "summary": summary, "responses": {"200": {"description": "OK"}}}

@@ -1,0 +1,133 @@
+"""The device's own hotspot, NetworkManager's "Hotspot" connection, managed like the device UI does in wifi_manager.py.
+
+wlan0 is a single radio: while the hotspot is on, the device is off its saved Wi-Fi, so a change that brings the
+hotspot up or down runs after the response has left (in_background).
+"""
+import ipaddress
+import logging
+import subprocess
+import threading
+import time
+
+from .constants import HOTSPOT_IP, HOTSPOT_SUBNET
+from .extra_settings import _nmcli
+
+logger = logging.getLogger("pitstop")
+
+CONNECTION = "Hotspot"
+MIN_PASSWORD_LENGTH = 8  # WPA2's minimum, the device UI's MIN_PASSWORD_LENGTH
+PRIVATE_NETS = tuple(ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+
+
+def _unescape(value: str) -> str:
+  # nmcli -g escapes ':' and '\'
+  return value.replace("\\:", ":").replace("\\\\", "\\")
+
+
+def hotspot_address() -> tuple[str, str]:
+  """The hotspot's gateway IP and subnet from its connection, the device default when NetworkManager can't say."""
+  try:
+    addr = _nmcli("-g", "ipv4.addresses", "connection", "show", CONNECTION).splitlines()[0].split(",")[0].strip()
+    iface = ipaddress.IPv4Interface(addr)
+    return str(iface.ip), str(iface.network)
+  except (OSError, subprocess.SubprocessError, IndexError, ValueError):
+    return HOTSPOT_IP, HOTSPOT_SUBNET
+
+
+def hotspot_active() -> bool:
+  return CONNECTION in _nmcli("-t", "-f", "NAME", "connection", "show", "--active").splitlines()
+
+
+def hotspot_clients() -> int:
+  # the dnsmasq lease file is root only and there's no iw, so neighbours on wlan0 it has heard from
+  try:
+    out = subprocess.run(["ip", "neigh", "show", "dev", "wlan0"], capture_output=True, text=True, timeout=3).stdout
+  except (OSError, subprocess.SubprocessError):
+    return 0
+  return sum(1 for line in out.splitlines() if line.split() and line.split()[-1] in ("REACHABLE", "STALE", "DELAY", "PROBE"))
+
+
+def get_hotspot() -> dict:
+  try:
+    lines = _nmcli("-s", "-g", "802-11-wireless.ssid,802-11-wireless-security.psk", "connection", "show", CONNECTION).splitlines()
+  except subprocess.CalledProcessError:
+    return {"exists": False, "active": False}
+  ssid, password = ([_unescape(line) for line in lines] + ["", ""])[:2]
+  gateway, subnet = hotspot_address()
+  active = hotspot_active()
+  return {
+    "exists": True,
+    "active": active,
+    "ssid": ssid,
+    "password": password,
+    "gateway": gateway,
+    "subnet": subnet,
+    "default_gateway": HOTSPOT_IP,
+    "clients": hotspot_clients() if active else 0,
+  }
+
+
+def set_hotspot_active(active: bool) -> None:
+  if active != hotspot_active():
+    _nmcli("connection", "up" if active else "down", CONNECTION, timeout=30)
+    logger.info(f"[HOTSPOT] turned {'on' if active else 'off'}")
+
+
+def restart_hotspot() -> None:
+  # how the device UI applies a new password to a running hotspot
+  _nmcli("connection", "up", CONNECTION, timeout=30)
+  logger.info("[HOTSPOT] restarted with the new settings")
+
+
+def set_hotspot_password(password: str) -> None:
+  if len(password) < MIN_PASSWORD_LENGTH or len(password) > 63 or not password.isascii() or not password.isprintable():
+    raise ValueError(f"password must be {MIN_PASSWORD_LENGTH} to 63 printable ASCII characters")
+  _nmcli("connection", "modify", CONNECTION, "802-11-wireless-security.psk", password)
+  logger.info("[HOTSPOT] password changed")
+
+
+def other_networks(own_subnet: str) -> list[ipaddress.IPv4Network]:
+  """Subnets on the device's other links (home Wi-Fi, LTE), which the hotspot's /24 must not overlap."""
+  out = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=3).stdout
+  nets = []
+  for line in out.splitlines():
+    parts = line.split()
+    if len(parts) >= 4 and parts[2] == "inet" and parts[1] != "lo":
+      net = ipaddress.IPv4Interface(parts[3]).network
+      if str(net) != own_subnet:
+        nets.append(net)
+  return nets
+
+
+def check_gateway(ip: str, taken: list[ipaddress.IPv4Network]) -> ipaddress.IPv4Interface:
+  try:
+    addr = ipaddress.IPv4Address(ip)
+  except ValueError:
+    raise ValueError("gateway must be an IPv4 address like 192.168.43.1") from None
+  iface = ipaddress.IPv4Interface(f"{addr}/24")
+  if not any(addr in net for net in PRIVATE_NETS):
+    raise ValueError("gateway must be a private address (10.x, 172.16-31.x or 192.168.x)")
+  if addr in (iface.network.network_address, iface.network.broadcast_address):
+    raise ValueError("gateway can't end in .0 or .255")
+  for net in taken:
+    if iface.network.overlaps(net):
+      raise ValueError(f"{iface.network} overlaps {net}, which the device already uses")
+  return iface
+
+
+def set_hotspot_gateway(ip: str) -> None:
+  _, subnet = hotspot_address()
+  iface = check_gateway(ip, other_networks(subnet))
+  _nmcli("connection", "modify", CONNECTION, "ipv4.addresses", str(iface))
+  logger.info(f"[HOTSPOT] gateway set to {iface.ip}")
+
+
+def in_background(fn, *args) -> None:
+  """Run a change that drops the Wi-Fi after the response has left, so the page still gets its answer."""
+  def run():
+    time.sleep(0.5)
+    try:
+      fn(*args)
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+      logger.warning(f"[HOTSPOT] {fn.__name__} failed: {e}")
+  threading.Thread(target=run, daemon=True).start()

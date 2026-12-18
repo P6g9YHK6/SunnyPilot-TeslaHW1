@@ -12,6 +12,72 @@ function fmtTemp(v) {
   return v.toFixed(1) + ' °C';
 }
 
+/* ── Status strip: the state at a glance ── */
+const DASH_ICONS = {
+  car: '<path d="M5 16h14M6.5 16l1.4-5.2A2 2 0 0 1 9.8 9.3h4.4a2 2 0 0 1 1.9 1.5L17.5 16M4 16v3h2.5v-1.5h11V19H20v-3l-1.2-1.1M8 13.5h.01M16 13.5h.01" />',
+  code: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" />',
+  model: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" />',
+  device: '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="0.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" />',
+  net: '<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 15.8a5 5 0 0 1 6.8 0" /><circle cx="12" cy="19" r="1.2"/>',
+  health: '<path d="M12 21s-7.5-4.6-9.2-9.5C1.6 7.9 4 5 7 5c2 0 3.6 1.2 5 3 1.4-1.8 3-3 5-3 3 0 5.4 2.9 4.2 6.5C19.5 16.4 12 21 12 21z" /><path d="M7 12.5h2.5l1.5-2.5 2 4 1.5-1.5H17" />',
+};
+const _dashTiles = {};
+
+function dashTile(id, icon, label, main, sub, state, onclick) {
+  _dashTiles[id] = `<div class="dash-tile ${state || ''}"${onclick ? ` onclick="${onclick}"` : ''}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${DASH_ICONS[icon]}</svg>
+    <div class="t-body"><div class="t-label">${label}</div><div class="t-main">${main}</div><div class="t-sub">${sub || '&nbsp;'}</div></div>
+  </div>`;
+  const el = document.getElementById('dash-strip');
+  if (el) el.innerHTML = ['car', 'software', 'model', 'device', 'net', 'health'].map(k => _dashTiles[k] || '').join('');
+}
+
+function prettyFingerprint(fp) {
+  if (!fp) return '';
+  return fp.split('_').map(w => /^(HW\d|[A-Z]{1,2}\d*)$/.test(w) && w.length <= 3 ? w : w[0] + w.slice(1).toLowerCase()).join(' ');
+}
+
+function renderDashStrip({ device, status, telemetry, updateStatus, model, modelSlot, network, sunnylink }) {
+  const car = (telemetry && telemetry.car) || {};
+  const motion = (telemetry && telemetry.motion) || {};
+  const offroad = status ? status.is_offroad : true;
+  const speed = motion.speed_ms != null ? fmtMps(motion.speed_ms) : '';
+  dashTile('car', 'car', prettyFingerprint(car.fingerprint) || 'Car',
+    offroad ? 'Parked' : 'Driving', offroad ? `Ignition ${telemetry && telemetry.ignition ? 'on' : 'off'}` : speed,
+    offroad ? '' : 'ok live');
+
+  const u = updateStatus || {};
+  const upd = { ready: ['Update ready', 'info'], failed: ['Update failed', 'bad'], downloading: ['Downloading update', 'info'],
+                checking: ['Checking for updates', 'info'] }[u.state] || ['Up to date', 'ok'];
+  dashTile('software', 'code', 'Software', escHtml((device && device.branch) || '—'),
+    `${device && device.git_commit ? device.git_commit.slice(0, 8) + ' · ' : ''}${upd[0]}`, upd[1],
+    "document.getElementById('card-device').scrollIntoView({behavior:'smooth'})");
+
+  dashTile('model', 'model', 'Driving model', escHtml(model.displayName || model.internalName || 'Default model'),
+    MODEL_SLOTS[modelSlot] ? MODEL_SLOTS[modelSlot].label : '', 'info', "navigateTo('models')");
+
+  const dev = (telemetry && telemetry.device) || {};
+  const th = (dev.thermal_status || '').toLowerCase();
+  dashTile('device', 'device', 'Device', dev.temp_c != null ? `${dev.temp_c.toFixed(0)} °C` : '—',
+    `CPU ${dev.cpu_pct != null ? dev.cpu_pct.toFixed(0) : '—'}% · RAM ${dev.memory_pct != null ? dev.memory_pct.toFixed(0) : '—'}%`,
+    th === 'red' || th === 'danger' ? 'bad' : th === 'yellow' ? 'warn' : 'ok');
+
+  const n = network || {};
+  const online = !!(sunnylink && sunnylink.enabled && sunnylink.online);
+  const cloud = n.last_athena_ping != null ? `cloud ${fmtDuration(n.last_athena_ping)} ago` : 'cloud offline';
+  dashTile('net', 'net', 'Connection', n.type ? `${escHtml(({ wifi: 'Wi-Fi', cell: 'Cellular', ethernet: 'Ethernet' })[n.type] || n.type)}${n.strength ? ' · ' + escHtml(n.strength) : ''}` : 'Offline',
+    `${cloud}${sunnylink ? ' · sunnylink ' + (online ? 'on' : 'off') : ''}`, !n.type ? 'bad' : n.last_athena_ping == null ? 'warn' : 'ok');
+}
+
+function renderHealthTile(h) {
+  if (!h) { dashTile('health', 'health', 'Health', '—', 'no data', ''); return; }
+  const n = h.problems.length;
+  const crit = h.problems.some(p => p.severity === 'critical');
+  dashTile('health', 'health', 'Health', n ? `${n} issue${n === 1 ? '' : 's'}` : 'All good',
+    n ? escHtml(h.problems[0].text) : 'no problems found', n ? (crit ? 'bad' : 'warn') : 'ok',
+    "document.getElementById('card-health').scrollIntoView({behavior:'smooth'})");
+}
+
 function renderTelemetryCard(t) {
   if (!t) { document.getElementById('card-telemetry').querySelector('.card-body').textContent = 'No data'; return; }
   const ign = t.ignition;
@@ -180,8 +246,7 @@ let chestnutHtml = '';
   }
 
   el.innerHTML = rows + (histHtml ? `
-    <div class="row" style="margin-top:0.4rem"><span class="label">Freq Time</span><span class="value"></span></div>
-    ${histHtml}` : '') + chestnutHtml;
+    <details class="dash-details"><summary>Time at each frequency</summary>${histHtml}</details>` : '') + chestnutHtml;
 }
 
 /* ── Diagnostic card (services / alert / error badge) ── */
@@ -332,6 +397,145 @@ function renderCalibrationCard(c) {
   `;
 }
 
+/* Wi-Fi metered, like the device's "network usage": metered stops large uploads and map downloads on this Wi-Fi */
+const WIFI_METERED = [['unknown', 'Auto'], ['yes', 'Metered'], ['no', 'Unmetered']];
+let wifiMetered = null;
+let wifiMeteredFor = null;
+
+async function loadWifiMetered() {
+  try { wifiMetered = await api('/api/network/wifi-metered', { silent: true }); } catch { wifiMetered = null; }
+  renderWifiMetered();
+}
+
+function renderWifiMetered() {
+  const row = document.getElementById('wifi-metered-row');
+  const ctl = document.getElementById('wifi-metered-ctl');
+  if (!row || !ctl) return;
+  row.hidden = !(wifiMetered && wifiMetered.wifi);
+  if (row.hidden) return;
+  ctl.innerHTML = `<div class="seg seg-sm" role="radiogroup" aria-label="Wi-Fi usage on ${escHtml(wifiMetered.wifi)}">` +
+    WIFI_METERED.map(([v, l]) => `<button type="button" class="seg-btn ${wifiMetered.metered === v ? 'active' : ''}"
+      role="radio" aria-checked="${wifiMetered.metered === v}" onclick="setWifiMetered('${v}')">${l}</button>`).join('') + `</div>`;
+  ctl.title = `Applies to ${wifiMetered.wifi}. Metered stops large uploads and map downloads on it; Auto uses what the network reports.`;
+}
+
+async function setWifiMetered(v) {
+  try {
+    wifiMetered = await api('/api/network/wifi-metered', { method: 'PUT', body: JSON.stringify({ value: v }) });
+    toast(`${wifiMetered.wifi}: ${WIFI_METERED.find(m => m[0] === v)[1]}`, 'success');
+  } catch {}
+  renderWifiMetered();
+}
+
+/* The device's own hotspot (hotspot.py), and the Tesla keep-online answer on it (connman.py).
+   wlan0 is one radio: turning the hotspot on drops the device's Wi-Fi, so the page may lose the device until it joins the hotspot. */
+let hotspot = null;
+let hotspotActiveSeen = null;
+let hotspotClients = null;
+let hotspotShowPw = false;
+
+async function loadHotspot() {
+  try { hotspot = await api('/api/network/hotspot', { silent: true }); } catch { hotspot = null; }
+  renderHotspot();
+}
+
+function hotspotSeg(label, current, fn) {
+  return `<div class="seg seg-sm" role="radiogroup" aria-label="${label}">` +
+    [[true, 'On'], [false, 'Off']].map(([v, l]) => `<button type="button" class="seg-btn ${current === v ? 'active' : ''}"
+      role="radio" aria-checked="${current === v}" onclick="${fn}(${v})">${l}</button>`).join('') + `</div>`;
+}
+
+function renderHotspot() {
+  const box = document.getElementById('hotspot-section');
+  if (!box) return;
+  if (!hotspot) { box.innerHTML = ''; return; }
+  let html = `<div class="diag-section-title" style="margin-top:0.6rem">Hotspot</div>`;
+  if (!hotspot.exists) {
+    box.innerHTML = html + `<div class="row"><span class="label">Status</span><span class="value">Not set up yet, open Network on the device once</span></div>`;
+    return;
+  }
+  const pw = hotspot.password || '';
+  const pending = hotspot.pending ? ` <span class="diag-dot dot-warn" style="font-size:0.55rem;padding:0 0.4rem">${escHtml(hotspot.pending.toUpperCase())}</span>` : '';
+  html += `
+    <div class="row"><span class="label">Hotspot</span><span class="value">${hotspotSeg('Hotspot', hotspot.active, 'setHotspotActive')}${pending}</span></div>
+    <div class="row"><span class="label">SSID</span><span class="value">${escHtml(hotspot.ssid)}</span></div>
+    <div class="row"><span class="label">Password</span><span class="value">
+      <span style="font-family:var(--mono, monospace)">${hotspotShowPw ? escHtml(pw) : '&bull;'.repeat(pw.length)}</span>
+      <button type="button" class="btn btn-sm" onclick="hotspotShowPw=!hotspotShowPw;renderHotspot()">${hotspotShowPw ? 'Hide' : 'Show'}</button>
+      <button type="button" class="btn btn-sm" onclick="editHotspotPassword()">Edit</button></span></div>
+    <div class="row"><span class="label">Gateway</span><span class="value">${escHtml(hotspot.gateway)}
+      <button type="button" class="btn btn-sm" onclick="editHotspotGateway()">Edit</button></span></div>
+    ${hotspot.active ? `<div class="row"><span class="label">Clients</span><span class="value">${hotspotClients ?? hotspot.clients}</span></div>` : ''}
+    <div class="row" title="Answers a Tesla's internet check on the hotspot, so it stays on it instead of switching to LTE, even with no data here">
+      <span class="label">Keep a Tesla online</span><span class="value">${hotspotSeg('Keep a Tesla online', hotspot.tesla_online, 'setHotspotTesla')}</span></div>`;
+  box.innerHTML = html;
+}
+
+async function putHotspot(body, done) {
+  try {
+    hotspot = await api('/api/network/hotspot', { method: 'PUT', body: JSON.stringify(body) });
+    toast(done, 'success');
+    /* the change itself runs after the reply, check back once it had time */
+    if (hotspot.pending) setTimeout(loadHotspot, 8000);
+  } catch {}
+  renderHotspot();
+}
+
+function setHotspotActive(on) {
+  if (!hotspot || on === hotspot.active) return;
+  const wifi = wifiMetered && wifiMetered.wifi ? `<b>${escHtml(wifiMetered.wifi)}</b>` : 'its Wi-Fi';
+  const body = on
+    ? `<p>The device leaves ${wifi} while the hotspot is on. If this page reaches it over that Wi-Fi, it loses it: join
+       <b>${escHtml(hotspot.ssid)}</b> and open <b>http://${escHtml(hotspot.gateway)}</b> to get back.</p>`
+    : `<p>Everything on <b>${escHtml(hotspot.ssid)}</b> drops, and the device goes back to its saved Wi-Fi.</p>`;
+  showModal(on ? 'Turn On the Hotspot' : 'Turn Off the Hotspot', body, [
+    { label: 'Cancel' },
+    { label: on ? 'Turn On' : 'Turn Off', cls: 'btn-primary', action: `putHotspot({active:${on}},'Hotspot ${on ? 'starting' : 'stopping'}')` },
+  ]);
+}
+
+function setHotspotTesla(on) {
+  if (!hotspot || on === hotspot.tesla_online) return;
+  putHotspot({ tesla_online: on }, on ? 'A Tesla on the hotspot stays online' : 'Tesla internet check no longer answered');
+}
+
+const HOTSPOT_RESTART_NOTE = '<p>The hotspot is on: it restarts, and everything on it reconnects.</p>';
+
+function editHotspotPassword() {
+  showModal('Hotspot Password', `
+    <input type="text" id="hotspot-pw-input" class="param-edit-input" value="${escHtml(hotspot.password || '')}"
+      minlength="8" maxlength="63" autocomplete="off" spellcheck="false" style="margin-top:0.5rem">
+    <p style="font-size:0.8rem;opacity:0.7">8 to 63 characters.</p>${hotspot.active ? HOTSPOT_RESTART_NOTE : ''}`, [
+    { label: 'Cancel' },
+    { label: 'Save', cls: 'btn-primary', action: 'saveHotspotPassword()' },
+  ]);
+}
+
+function saveHotspotPassword() {
+  const pw = document.getElementById('hotspot-pw-input').value;
+  if (pw === hotspot.password) return;
+  if (pw.length < 8 || pw.length > 63) { toast('The password needs 8 to 63 characters', 'error'); return; }
+  putHotspot({ password: pw }, 'Hotspot password changed');
+}
+
+function editHotspotGateway() {
+  showModal('Hotspot Gateway', `
+    <input type="text" id="hotspot-gw-input" class="param-edit-input" value="${escHtml(hotspot.gateway)}"
+      inputmode="decimal" autocomplete="off" spellcheck="false" style="margin-top:0.5rem">
+    <p style="font-size:0.8rem;opacity:0.7">A private address (10.x, 172.16-31.x or 192.168.x). Devices on the hotspot get
+      addresses in its /24, and PitStop is at http://&lt;gateway&gt; from there.</p>${hotspot.active ? HOTSPOT_RESTART_NOTE : ''}`, [
+    { label: 'Cancel' },
+    { label: `Default (${escHtml(hotspot.default_gateway)})`, action: `saveHotspotGateway('${escHtml(hotspot.default_gateway)}')` },
+    { label: 'Save', cls: 'btn-primary', action: 'saveHotspotGateway()' },
+  ]);
+}
+
+function saveHotspotGateway(ip) {
+  const gw = (ip || document.getElementById('hotspot-gw-input').value).trim();
+  if (gw === hotspot.gateway) return;
+  putHotspot({ gateway: gw }, `Hotspot gateway set to ${gw}`);
+}
+
 function renderNetworkCard(n) {
   const el = document.getElementById('card-network').querySelector('.card-body');
   if (!n || !n.type) { el.textContent = 'No data'; return; }
@@ -342,8 +546,9 @@ function renderNetworkCard(n) {
 
   let rows = `
     <div class="row"><span class="label">Type</span><span class="value">${n.type}</span></div>
-    <div class="row"><span class="label">Signal</span><span class="value"><span class="diag-dot ${sigDot}" style="font-size:0.55rem;padding:0 0.4rem">${n.strength}</span></span></div>
+    <div class="row"><span class="label">Signal</span><span class="value"><span class="diag-dot ${sigDot}" style="font-size:0.68rem;padding:0.1rem 0.45rem;text-transform:uppercase">${escHtml(n.strength || '—')}</span></span></div>
     <div class="row"><span class="label">Metered</span><span class="value">${n.metered != null ? (n.metered ? 'Yes' : 'No') : '—'}</span></div>
+    <div class="row" id="wifi-metered-row" hidden><span class="label">Wi-Fi usage</span><span class="value" id="wifi-metered-ctl"></span></div>
     ${n.tech ? `<div class="row"><span class="label">Technology</span><span class="value">${escHtml(n.tech)}</span></div>` : ''}
     ${n.net_state ? `<div class="row"><span class="label">State</span><span class="value">${escHtml(n.net_state)}</span></div>` : ''}
     ${n.mac ? `<div class="row"><span class="label">MAC</span><span class="value">${escHtml(n.mac)}</span></div>` : ''}
@@ -358,18 +563,14 @@ function renderNetworkCard(n) {
     `;
   }
 
-  if (n.hotspot && n.hotspot.active) {
-    rows += `
-      <div class="diag-section-title" style="margin-top:0.6rem">Hotspot</div>
-      <div class="row"><span class="label">Status</span><span class="value"><span class="diag-dot dot-ok" style="font-size:0.55rem;padding:0 0.4rem">ACTIVE</span></span></div>
-      <div class="row"><span class="label">SSID</span><span class="value">${escHtml(n.hotspot.ssid || '—')}</span></div>
-      <div class="row"><span class="label">Password</span><span class="value">${escHtml(n.hotspot.password || '—')}</span></div>
-      <div class="row"><span class="label">Gateway</span><span class="value">${escHtml(n.hotspot.gateway || '—')}</span></div>
-      <div class="row"><span class="label">Clients</span><span class="value">${n.hotspot.clients != null ? n.hotspot.clients : '—'}</span></div>
-    `;
-  }
+  rows += `<div id="hotspot-section"></div>`;
 
   el.innerHTML = rows;
+  /* the Wi-Fi setting only changes when the connection does: fetch it once per network type */
+  if (n.type !== wifiMeteredFor) { wifiMeteredFor = n.type; loadWifiMetered(); } else renderWifiMetered();
+  hotspotClients = n.hotspot && n.hotspot.active ? n.hotspot.clients : null;
+  const hsActive = !!(n.hotspot && n.hotspot.active);
+  if (hsActive !== hotspotActiveSeen) { hotspotActiveSeen = hsActive; loadHotspot(); } else renderHotspot();
 }
 
 function renderSunnylinkCard(s) {

@@ -18,6 +18,8 @@ from .navigation import NavigationMixin
 from .diagnostics import DiagnosticMixin
 from .logs import LogMixin
 from .utils import UtilMixin
+from .cameras import CameraMixin
+from .connman import HotspotMixin, apply_hotspot_rules, hotspot_enabled, start_dns, stop_dns
 from .constants import HOST, PORT, EXTERNAL_PORT, PITSTOP_DATA_DIR
 
 logger = logging.getLogger("pitstop")
@@ -55,7 +57,7 @@ async def access_log_middleware(request, handler):
     return web.json_response({"error": f"{type(e).__name__}: {e}"[:300], "path": request.path}, status=500)
 
 
-class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, DiagnosticMixin, LogMixin, UtilMixin):
+class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, DiagnosticMixin, LogMixin, UtilMixin, HotspotMixin, CameraMixin):
 
   def __init__(self):
     self.params = Params()
@@ -71,7 +73,9 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     self._speed_data = {}
     self._cockpit_data = {}
     self._cockpit_live = None
+    self._drive_snapshot = None
     self._drive_recorder = DriveRecorder()
+    self._cameras = {}
     self._is_engaged = False
     self._setting_gates = None
     self._panda_states = []
@@ -113,11 +117,16 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/api/gps", self.handle_gps)
     app.router.add_get("/api/calibration", self.handle_calibration)
     app.router.add_get("/api/network", self.handle_network)
+    app.router.add_get("/api/network/wifi-metered", self.handle_wifi_metered)
+    app.router.add_put("/api/network/wifi-metered", self.handle_wifi_metered)
+    app.router.add_get("/api/network/hotspot", self.handle_hotspot)
+    app.router.add_put("/api/network/hotspot", self.handle_hotspot)
     app.router.add_get("/api/sunnylink", self.handle_sunnylink)
     app.router.add_get("/api/storage", self.handle_storage)
     app.router.add_get("/api/speeds", self.handle_speeds)
     app.router.add_get("/api/cockpit", self.handle_cockpit)
     app.router.add_get("/api/cockpit/live", self.handle_cockpit_live)
+    app.router.add_get("/api/cockpit/camera/{name}", self.handle_cockpit_camera)
 
     # Params
     app.router.add_get("/api/params", self.handle_params_list)
@@ -129,6 +138,8 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
 
     # Settings
     app.router.add_get("/api/settings/schema", self.handle_settings_schema)
+    app.router.add_get("/api/settings/values", self.handle_settings_values)
+    app.router.add_get("/api/settings/defaults", self.handle_settings_defaults)
     app.router.add_get("/api/capabilities", self.handle_capabilities)
 
     # Backup
@@ -203,10 +214,16 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_delete("/api/vehicle/select", self.handle_vehicle_select)
     app.router.add_get("/api/vehicle/fingerprint_diagnostics", self.handle_fingerprint_diagnostics)
     app.router.add_get("/api/vehicle/ignition_diagnostics", self.handle_ignition_diagnostics)
+    app.router.add_get("/api/vehicle/overview", self.handle_vehicle_overview)
 
     # OpenAPI / Swagger
     app.router.add_get("/openapi.json", self.handle_openapi)
     app.router.add_get("/docs", self.handle_docs)
+
+    # a Tesla on the hotspot checking for internet, see connman.py
+    app.router.add_get("/online/status.html", self.handle_online_status)
+    app.on_startup.append(start_dns)
+    app.on_cleanup.append(stop_dns)
 
     # SPA catch-all (must be last)
     app.router.add_get("/{filename:.*}", self.handle_static)
@@ -231,6 +248,7 @@ def main():
 
   _setup_port_redirect()
   server = PitStopServer()
+  apply_hotspot_rules(hotspot_enabled(server.params))
   app = server.build_app()
   logger.info(f"PitStop starting on {HOST}:{PORT} (accessible at :{EXTERNAL_PORT})")
   web.run_app(app, host=HOST, port=PORT, print=lambda *a: None)

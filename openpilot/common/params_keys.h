@@ -183,6 +183,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // pitstop params
     {"PitStopEnabled", {PERSISTENT | BACKUP, BOOL}},
+    {"HotspotTeslaOnline", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"HasAcceptedTermsSP", {PERSISTENT, STRING, "0"}},
     {"HideVEgoUI", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"IntelligentCruiseButtonManagement", {PERSISTENT | BACKUP , BOOL}},

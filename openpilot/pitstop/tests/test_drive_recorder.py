@@ -63,6 +63,42 @@ class TestDriveRecorder(unittest.TestCase):
     self.assertAlmostEqual(20., s["maxSpeed"])
 
 
+class FakeSubMaster:
+  """Real, default-filled messages for every service the cockpit reads: any field the schema lacks raises."""
+  LISTS = {"onroadEvents", "pandaStates"}
+
+  def __init__(self, services):
+    from openpilot.cereal import messaging
+    self.msgs = {}
+    for s in services:
+      msg = messaging.new_message(s, 1) if s in self.LISTS else messaging.new_message(s)
+      self.msgs[s] = getattr(msg.as_reader(), s)
+    self.seen = self.alive = self.valid = self.updated = dict.fromkeys(services, True)
+
+  def __getitem__(self, s):
+    return self.msgs[s]
+
+
+class TestCockpitWithRealMessages(unittest.TestCase):
+  SERVICES = ["carState", "carControl", "controlsState", "selfdriveState", "selfdriveStateSP", "longitudinalPlan",
+              "longitudinalPlanSP", "radarState", "carStateSP", "liveMapDataSP", "onroadEvents"]
+
+  def test_record_drive_and_snapshot(self):
+    # a field that does not exist (selfdriveState.experimentalMode) froze the cockpit on a drive
+    from openpilot.pitstop.subscribers import SubscriberMixin
+    sm = FakeSubMaster(self.SERVICES)
+    obj = SubscriberMixin.__new__(SubscriberMixin)
+    obj._drive_recorder = DriveRecorder()
+    obj._record_drive(sm, 1.0, True, 3, True)
+    assert obj._cockpit_live is not None
+    self.assertEqual(1.0, obj._cockpit_live["t"])
+    self.assertEqual(1, len(obj._drive_recorder.cols["t"]))
+    snap = SubscriberMixin._build_drive_snapshot(sm, True)
+    self.assertIsNotNone(snap["car"])
+    self.assertIsNotNone(snap["selfdrive"])
+    self.assertEqual(1, len(snap["events"]))
+
+
 class TestCockpitParams(unittest.TestCase):
   def test_params_the_loop_reads_exist(self):
     # an unknown key raises, and that stopped the whole diagnostics loop once (IsOnroad)

@@ -5,9 +5,9 @@ import time
 
 from aiohttp import web
 
-from openpilot.common.basedir import BASEDIR
-from openpilot.cereal import messaging, log
+from openpilot.cereal import custom, messaging, log
 from .logs import LogMixin
+from .vehicle_info import car_profile, drive_checks, fw_text
 
 logger = logging.getLogger("pitstop")
 
@@ -15,7 +15,8 @@ logger = logging.getLogger("pitstop")
 class DiagnosticMixin(LogMixin):
 
   def _get_car_list(self) -> dict:
-    car_list_path = os.path.join(BASEDIR, "sunnypilot", "selfdrive", "car", "car_list.json")
+    # next to this package, so it works whether BASEDIR is the repo root or the openpilot folder
+    car_list_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sunnypilot", "selfdrive", "car", "car_list.json")
     try:
       with open(car_list_path) as f:
         return json.load(f)
@@ -79,6 +80,78 @@ class DiagnosticMixin(LogMixin):
       "brand": bundle_brand, "fingerprint": fingerprint,
       "platform_bundle": platform_bundle, "status": status,
       "is_offroad": self.params.get_bool("IsOffroad"),
+    })
+
+  def _read_car_params(self) -> tuple[dict | None, dict | None]:
+    """CarParams of the last fingerprinted car (kept across boots), as plain values."""
+    def name(x):
+      return str(x).split('.')[-1] if x is not None else None
+    cp_dict = sp_dict = None
+    raw = self.params.get("CarParamsPersistent")
+    if raw:
+      from opendbc.car.structs import car
+      cp = messaging.log_from_bytes(raw, car.CarParams)
+      safety = list(cp.safetyConfigs)
+      lat = cp.lateralTuning.which() if hasattr(cp, "lateralTuning") else None
+      cp_dict = {
+        "carFingerprint": str(cp.carFingerprint), "brand": str(cp.brand), "fingerprintSource": name(cp.fingerprintSource),
+        "fuzzyFingerprint": bool(cp.fuzzyFingerprint), "carVin": str(cp.carVin), "dashcamOnly": bool(cp.dashcamOnly),
+        "steerControlType": name(cp.steerControlType), "minSteerSpeed": float(cp.minSteerSpeed),
+        "steerAtStandstill": bool(cp.steerAtStandstill), "maxLateralAccel": float(cp.maxLateralAccel),
+        "steerActuatorDelay": float(cp.steerActuatorDelay), "lateralTuning": str(lat) if lat else None,
+        "openpilotLongitudinalControl": bool(cp.openpilotLongitudinalControl),
+        "alphaLongitudinalAvailable": bool(cp.alphaLongitudinalAvailable), "pcmCruise": bool(cp.pcmCruise),
+        "minEnableSpeed": float(cp.minEnableSpeed), "autoResumeSng": bool(cp.autoResumeSng),
+        "radarUnavailable": bool(cp.radarUnavailable),
+        "safetyModels": [name(s.safetyModel) for s in safety], "safetyParam": int(safety[-1].safetyParam) if safety else None,
+        "mass": float(getattr(cp, "mass", 0.) or 0.) or None, "wheelbase": float(cp.wheelbase), "steerRatio": float(cp.steerRatio),
+        "centerToFront": float(cp.centerToFront), "transmissionType": name(cp.transmissionType),
+        "networkLocation": name(cp.networkLocation), "flags": int(cp.flags),
+        "carFw": [{"ecu": name(f.ecu), "address": int(f.address), "subAddress": int(f.subAddress), "bus": int(f.bus),
+                   "fwVersion": fw_text(bytes(f.fwVersion)), "brand": str(f.brand), "logging": bool(f.logging),
+                   "obdMultiplexing": bool(f.obdMultiplexing)} for f in cp.carFw],
+      }
+    raw_sp = self.params.get("CarParamsSPPersistent")
+    if raw_sp:
+      sp = messaging.log_from_bytes(raw_sp, custom.CarParamsSP)
+      sp_dict = {"flags": int(sp.flags), "safetyParam": int(sp.safetyParam), "pcmCruiseSpeed": bool(sp.pcmCruiseSpeed),
+                 "intelligentCruiseButtonManagementAvailable": bool(sp.intelligentCruiseButtonManagementAvailable),
+                 "nnlcModel": str(sp.neuralNetworkLateralControl.model.name)}
+    return cp_dict, sp_dict
+
+  async def handle_vehicle_overview(self, request):
+    """Everything the Vehicle page shows: the car, its capabilities and the live drive-side checks."""
+    bundle = self.params.get("CarPlatformBundle")
+    if isinstance(bundle, str):
+      try:
+        bundle = json.loads(bundle)
+      except Exception:
+        bundle = None
+    try:
+      cp, sp = self._read_car_params()
+    except Exception:
+      logger.warning("vehicle overview: CarParams", exc_info=True)
+      cp, sp = None, None
+    profile = car_profile(cp, sp, self._get_car_list(), bundle)
+    live = self._drive_snapshot or {}
+    cockpit = self._cockpit_data or {}
+    snap = {
+      **live,
+      "onroad": not self.params.get_bool("IsOffroad"),
+      "isMetric": self.params.get_bool("IsMetric"),
+      "pandas": self._panda_states,
+      "processes": (self._diag or {}).get("processes", []),
+      "services": (self._diag or {}).get("services", []),
+      "calibration": self._calibration,
+      "params": cockpit.get("liveParameters") or {},
+      "dms": cockpit.get("driverMonitoringState") or {},
+    }
+    return web.json_response({
+      "profile": profile,
+      "readiness": drive_checks(profile, snap),
+      "fingerprintLog": self._parse_fingerprint_logs(),
+      "isOffroad": not snap["onroad"],
+      "isMetric": snap["isMetric"],
     })
 
   async def handle_vehicle_platforms(self, request):

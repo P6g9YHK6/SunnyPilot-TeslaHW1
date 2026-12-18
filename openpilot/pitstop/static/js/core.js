@@ -50,6 +50,7 @@ function loadPage(name, force) {
   if (name !== 'dashboard') stopDashboardPoll();
   if (name !== 'models') { stopModelsProgressPoll(); stopModelsStatusPoll(); }
   if (name !== 'cockpit') stopCockpitPoll();
+  if (name !== 'vehicle') stopVehiclePoll();
   if (name !== 'maps') stopMapProgressPoll();
   if (name !== 'navigate') stopNavPoll();
   if (name === 'dashboard') loadDashboard();
@@ -376,7 +377,10 @@ function fmtUpdateStatus(u) {
   let detail = '';
   if (u?.state === 'ready' || u?.state === 'fetch_available') detail = u.description;
   else if (u?.state === 'failed') detail = u.last_exception || `${u.failed_count} failed attempt(s)`;
-  else if (u?.state === 'up_to_date' && u?.last_update_time) detail = `checked ${new Date(u.last_update_time).toLocaleString()}`;
+  else if (u?.state === 'up_to_date' && u?.last_update_time) {
+    const ago = Math.max(0, Math.round((Date.now() - new Date(u.last_update_time).getTime()) / 1000));
+    detail = isFinite(ago) ? `checked ${fmtDuration(ago)} ago` : '';
+  }
   const checkBtn = `<button class="btn btn-sm" style="margin-left:0.4rem" onclick="checkForUpdate(this)" ${busy ? 'disabled' : ''}>Check</button>`;
   return `<span class="badge-ign ${s.cls}">${s.label}</span>` +
     (detail ? ` <span style="font-size:0.7rem;color:var(--text-dim)">${escHtml(detail)}</span>` : '') +

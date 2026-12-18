@@ -44,7 +44,8 @@ function fmtDuration(seconds) {
   const s = seconds % 60;
   if (m < 60) return `${m}m ${s}s`;
   const h = Math.floor(m / 60);
-  return `${h}h ${m % 60}m`;
+  if (h < 24) return `${h}h ${m % 60}m`;
+  return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
 function fmtPendingVal(v) {
@@ -475,12 +476,160 @@ const WIDGET_OVERRIDES = {
   },
 };
 
+/* ---- Choice and number controls ----
+   A few short choices: all of them in one row, one tap. More: a button that opens the list.
+   Numbers: - and + around the value, tap the value to type it. */
+const SEGMENT_MAX_OPTIONS = 5;
+const SEGMENT_MAX_CHARS = 34;  /* all labels together, so the row still fits a phone */
+const settingsChoices = {};    /* key -> {title, choices}, for the picker */
+
+/* Stored values can differ in format ("1.0" vs 1) */
+function sameValue(a, b) {
+  return a === b || (a !== '' && b !== '' && !isNaN(Number(a)) && Number(a) === Number(b));
+}
+
+function choiceControl(key, title, choices, current, enabled, needsAttest) {
+  settingsChoices[key] = { title, choices };
+  const sel = choices.find(c => sameValue(c.value, current));
+  const totalChars = choices.reduce((n, c) => n + c.label.length, 0);
+  const attest = needsAttest ? '1' : '';
+  if (sel && choices.length <= SEGMENT_MAX_OPTIONS && totalChars <= SEGMENT_MAX_CHARS) {
+    return `<div class="seg" role="radiogroup" aria-label="${escHtml(title)}">` + choices.map(c =>
+      `<button type="button" class="seg-btn ${c === sel ? 'active' : ''}" role="radio" aria-checked="${c === sel}"
+        data-param="${key}" data-value="${escHtml(c.value)}" data-attestation="${attest}" ${c.enabled ? '' : 'disabled'}>${escHtml(c.label)}</button>`
+    ).join('') + `</div>`;
+  }
+  /* a stored value that matches no option is shown as it is */
+  const shown = sel ? sel.label : (current || '—');
+  return `<button type="button" class="pick-btn" data-param="${key}" data-attestation="${attest}" ${enabled ? '' : 'disabled'}>
+    <span class="pick-val">${escHtml(shown)}</span><span class="pick-caret">&#9662;</span></button>`;
+}
+
+function openChoicePicker(key) {
+  const c = settingsChoices[key];
+  if (!c) return;
+  const current = String(settingsParamCache[key] ?? '');
+  const short = c.choices.every(o => o.label.length <= 8);
+  const body = `<div class="pick-list ${short ? 'grid' : ''}">` + c.choices.map((o, i) => {
+    const on = sameValue(o.value, current);
+    return `<button type="button" class="pick-opt ${on ? 'active' : ''}" ${o.enabled ? '' : 'disabled'}
+      onclick="pickChoice('${key}', ${i})">${on ? '&#10003; ' : ''}${escHtml(o.label)}</button>`;
+  }).join('') + `</div>`;
+  showModal(escHtml(c.title), body, [{ label: 'Cancel', action: '' }]);
+  setTimeout(() => document.querySelector('.pick-opt.active')?.scrollIntoView({ block: 'center' }), 30);
+}
+
+function pickChoice(key, i) {
+  const o = settingsChoices[key]?.choices[i];
+  closeModal();
+  if (o) queueSettingFrom(document.querySelector(`.pick-btn[data-param="${key}"]`), key, o.value);
+}
+
+/* Queue a change using the row it came from for the label and the restart badge */
+function queueSettingFrom(el, key, value) {
+  if (el && el.dataset.attestation === '1') {
+    toast('This setting can only be changed on the device itself', 'error');
+    return;
+  }
+  const row = el?.closest('.section-item');
+  const label = row?.querySelector('.item-title')?.textContent.trim() || settingsTitles[key] || key;
+  const needsCycle = !!row?.querySelector('.badge-restart');
+  if (sameValue(String(settingsParamCache[key] ?? ''), value)) return;
+  queueChange(key, value, label, needsCycle);
+}
+
+function stepperControl(key, title, item, value, unit, enabled) {
+  const step = parseFloat(item.step) || 1;
+  const v = parseFloat(value);
+  const has = !isNaN(v);
+  const atMin = has && item.min !== undefined && v - step < parseFloat(item.min) - 1e-9;
+  const atMax = has && item.max !== undefined && v + step > parseFloat(item.max) + 1e-9;
+  const dis = enabled ? '' : 'disabled';
+  return `<div class="stepper" data-param="${key}" data-min="${item.min ?? ''}" data-max="${item.max ?? ''}" data-step="${step}">
+    <button type="button" class="step-btn" data-dir="-1" aria-label="Decrease ${escHtml(title)}" ${dis || (atMin ? 'disabled' : '')}>&#8722;</button>
+    <button type="button" class="num-edit-btn" data-param="${key}"
+      data-min="${item.min ?? ''}" data-max="${item.max ?? ''}" data-step="${step}"
+      data-label="${escHtml(title)}" data-needs-cycle="${item.needs_onroad_cycle ? '1' : ''}" ${dis}>${fmtVal(value)}${unit}</button>
+    <button type="button" class="step-btn" data-dir="1" aria-label="Increase ${escHtml(title)}" ${dis || (atMax ? 'disabled' : '')}>+</button>
+  </div>`;
+}
+
+function stepSetting(btn) {
+  const box = btn.closest('.stepper');
+  const key = box.dataset.param;
+  const step = parseFloat(box.dataset.step) || 1;
+  const min = box.dataset.min !== '' ? parseFloat(box.dataset.min) : -Infinity;
+  const max = box.dataset.max !== '' ? parseFloat(box.dataset.max) : Infinity;
+  const precision = String(step).includes('.') ? String(step).split('.')[1].length : 0;
+  const cur = parseFloat(settingsParamCache[key]);
+  const next = (isNaN(cur) ? Math.max(min, 0) : cur) + Number(btn.dataset.dir) * step;
+  const v = parseFloat(Math.min(max, Math.max(min, next)).toFixed(precision));
+  queueSettingFrom(btn, key, String(v));
+}
+
+/* ---- Changed from default: a dot by the title, tap it to put the default back ---- */
+let settingsDefaults = {};
+const DEFAULT_MARK_WIDGETS = new Set(['toggle', 'multiple_button', 'option', 'calibrate']);
+
+function isChangedFromDefault(key) {
+  if (!key || !(key in settingsDefaults)) return false;
+  const v = settingsParamCache[key];
+  const d = settingsDefaults[key];
+  if (v === null || v === undefined || v === '') return false;
+  if (d === null || d === undefined) return true;
+  const bool = x => ({ 'true': '1', 'false': '0' }[String(x).toLowerCase()] ?? String(x));
+  return !sameValue(bool(v), bool(d));
+}
+
+function defaultLabel(key, widget) {
+  const d = settingsDefaults[key];
+  if (d === null || d === undefined) return 'not set';
+  if (widget === 'toggle') return ['1', 'true'].includes(String(d).toLowerCase()) ? 'On' : 'Off';
+  const labels = settingsOptionLabels[key] || {};
+  const hit = Object.keys(labels).find(v => sameValue(v, String(d)));
+  return hit !== undefined ? labels[hit] : String(d);
+}
+
+function defaultMark(key, widget, enabled) {
+  if (!DEFAULT_MARK_WIDGETS.has(widget) || !isChangedFromDefault(key)) return '';
+  const label = escHtml(defaultLabel(key, widget));
+  return `<button type="button" class="changed-mark" data-param="${key}" data-default-label="${label}"
+    title="Changed from the default (${label})${enabled ? '. Tap to reset' : ''}" aria-label="Changed from default, default is ${label}"
+    ${enabled ? '' : 'disabled'}></button>`;
+}
+
+function resetToDefault(btn) {
+  const key = btn.dataset.param;
+  const d = settingsDefaults[key];
+  const title = settingsTitles[key] || key;
+  if (d === null || d === undefined) {
+    toast(`${title} has no default value to go back to`, 'error');
+    return;
+  }
+  showModal(escHtml(title), `<p>Back to the default: <b>${btn.dataset.defaultLabel}</b>?</p>
+    <p class="modal-note">It joins the pending changes, nothing is saved until you apply them.</p>`, [
+    { label: 'Cancel', action: '' },
+    { label: 'Reset', action: `queueSettingFrom(document.querySelector('.changed-mark[data-param="${key}"]'), '${key}', settingsDefaults['${key}'])`, cls: 'btn-primary' },
+  ]);
+}
+
 /* ---- Render a single setting item ---- */
 let _descId = 0;
 /* settings that only act together with another one: a note under them while the other one isn't set */
 const SETTING_DEPENDS = {
   TeslaSetSpeedFollowsLimit: { key: 'SpeedLimitMode', value: '3', note: 'Only acts with Speed Limit Mode set to Assist' },
 };
+
+/* What a setting means on this car, when a capability changes it */
+const CAPABILITY_NOTES = {
+  SpeedLimitMode: { field: 'tesla_set_speed_follow', note: 'On this car Assist is "Set Speed Follows the Speed Limit": the car\'s own set speed is moved to the limit with the cruise stalk, with or without openpilot longitudinal. No need to set 130 km/h.' },
+};
+
+function capabilityNote(key, caps) {
+  const c = CAPABILITY_NOTES[key];
+  if (!c || !caps || caps[c.field] !== true) return '';
+  return `<div class="item-dep-note info">&#8505; ${escHtml(c.note)}</div>`;
+}
 
 function dependencyNote(key, paramCache) {
   const dep = SETTING_DEPENDS[key];
@@ -523,29 +672,16 @@ function renderSettingItem(item, caps, paramCache, status, depth, forceDisabled 
     </label>`;
 
   } else if (widget === 'multiple_button' || widget === 'option') {
-    /* Always render as <select> — cleaner on portrait and desktop alike */
     const opts = item.options || [];
-    const currentVal = String(paramCache[key] ?? '');
     if (opts.length) {
-      controlHtml = `<select class="setting-select" data-param="${key}" data-widget="${widget}" data-attestation="${needsAttest ? '1' : ''}" ${!enabled ? 'disabled' : ''}>`;
-      /* Stored values can differ in format ("1.0" vs 1), and may match no option: show them instead of the first option */
-      const isCurrent = v => currentVal === String(v) || (currentVal !== '' && String(v) !== '' && Number(currentVal) === Number(v));
-      if (!opts.some(o => isCurrent(o.value))) {
-        controlHtml += `<option value="${escHtml(currentVal)}" selected disabled>${escHtml(currentVal || '—')}</option>`;
-      }
-      opts.forEach(o => {
-        const optEnabled = enabled && (widget === 'option' || evaluateRules(o.enablement, caps, paramCache, status));
-        controlHtml += `<option value="${o.value}" ${isCurrent(o.value) ? 'selected' : ''} ${!optEnabled ? 'disabled' : ''}>${o.label}</option>`;
-      });
-      controlHtml += `</select>`;
+      const choices = opts.map(o => ({
+        value: String(o.value), label: String(o.label),
+        enabled: enabled && (widget === 'option' || evaluateRules(o.enablement, caps, paramCache, status)),
+      }));
+      controlHtml = choiceControl(key, title, choices, String(paramCache[key] ?? ''), enabled, needsAttest);
     } else if (item.min !== undefined || item.max !== undefined) {
-      /* Numeric option — stepper button */
       const unit = buildUnit(item, status.is_metric);
-      const safeTitle = title.replace(/'/g, "\\'");
-      controlHtml = `<button class="num-edit-btn" data-param="${key}"
-        data-min="${item.min ?? ''}" data-max="${item.max ?? ''}" data-step="${item.step ?? 1}"
-        data-label="${safeTitle}" data-needs-cycle="${item.needs_onroad_cycle ? '1' : ''}"
-        ${!enabled ? 'disabled' : ''}>${fmtVal(paramCache[key])}${unit}</button>`;
+      controlHtml = stepperControl(key, title, item, paramCache[key], unit, enabled);
     } else {
       /* option widget with no predefined choices and no range = display only */
       const unit = buildUnit(item, status.is_metric);
@@ -606,7 +742,7 @@ function renderSettingItem(item, caps, paramCache, status, depth, forceDisabled 
   const favBtn = key ? `<button class="fav-btn ${isFav ? 'active' : ''}" onclick="toggleSettingsFav('${key}', this)" title="Favorite">${isFav ? '★' : '☆'}</button>` : '';
 
   let html = `<div class="section-item ${extraClasses}"${indentStyle}${rowTitle}>`;
-  html += `<div class="item-info"><div class="item-title">${title}${favBtn}${detailBtn}${warningBadge}${needsCycle}${offroadOnly}${blockedBadge}${reasonBadge}</div>${descHtml}${dependencyNote(key, paramCache)}</div>`;
+  html += `<div class="item-info"><div class="item-title">${title}${defaultMark(key, widget, enabled)}${favBtn}${detailBtn}${warningBadge}${needsCycle}${offroadOnly}${blockedBadge}${reasonBadge}</div>${descHtml}${dependencyNote(key, paramCache)}${capabilityNote(key, caps)}</div>`;
   html += `<div class="item-control">${controlHtml}</div>`;
   html += `</div>`;
 
@@ -710,14 +846,15 @@ async function loadSettings() {
     });
     Object.values(schema.vehicle_settings || {}).forEach(v => walkItems(v.items || v));
 
-    /* Batch-fetch all needed param values */
-    const paramPromises = [...neededKeys].map(async k => {
-      try {
-        const r = await api(`/api/params/${k}`, { silent: true });
-        settingsParamCache[k] = r.value;
-      } catch { settingsParamCache[k] = null; }
-    });
-    await Promise.all(paramPromises);
+    /* One request for every value, stored or default, as sunnylink's getParams */
+    const keys = [...neededKeys];
+    const q = encodeURIComponent(keys.join(','));
+    const [values, defaults] = await Promise.all([
+      api(`/api/settings/values?keys=${q}`, { silent: true }).catch(() => ({})),
+      api(`/api/settings/defaults?keys=${q}`, { silent: true }).catch(() => ({})),
+    ]);
+    settingsDefaults = defaults;
+    keys.forEach(k => { settingsParamCache[k] = k in values ? values[k] : null; });
 
     try { settingsFavorites = await api('/api/settings/favorites'); } catch { settingsFavorites = []; }
 
@@ -741,7 +878,7 @@ function renderSettingsUI() {
   if (!offroadBanner) {
     offroadBanner = document.createElement('div');
     offroadBanner.id = 'offroad-status-banner';
-    container.parentElement.insertBefore(offroadBanner, container);
+    container.parentElement.insertBefore(offroadBanner, document.getElementById('settings-nav') || container);
   }
   if (st.is_offroad) {
     offroadBanner.className = 'offroad-banner offroad-banner-on';
@@ -752,9 +889,11 @@ function renderSettingsUI() {
   }
 
   function subPanelVisible(sub) {
-    if (!sub.trigger_key) return true;
+    /* trigger_key names the param whose item opens the panel; only trigger_condition decides when it is
+       available. Without one the panel is always there, like the device's Speed Limit button
+       (its trigger SpeedLimitMode is an item of the panel itself, so gating on it would hide its own control). */
+    if (!sub.trigger_key || sub.trigger_condition === undefined || sub.trigger_condition === null) return true;
     const val = pc[sub.trigger_key];
-    if (sub.trigger_condition === undefined) return val === '1' || val === true;
     if (sub.trigger_condition && typeof sub.trigger_condition === 'object')
       return evaluateRule(sub.trigger_condition, caps, pc, st);
     return String(val) === String(sub.trigger_condition);
@@ -770,6 +909,7 @@ function renderSettingsUI() {
   }
 
   let html = '';
+  const navItems = [];  /* [panel element id, label] for the section bar */
 
   /* Favorites panel */
   if (settingsFavorites.length) {
@@ -794,7 +934,8 @@ function renderSettingsUI() {
     });
     Object.values(schema.vehicle_settings || {}).forEach(v => collectFav(v.items || v));
     if (favItems.length) {
-      let favHtml = `<div class="panel"><div class="panel-header">&#11088; Favorites</div><div class="panel-section">`;
+      navItems.push(['sp-favorites', '★ Favorites']);
+      let favHtml = `<div class="panel" id="sp-favorites"><div class="panel-header"><span>&#11088; Favorites</span></div><div class="panel-section">`;
       favHtml += renderSubItems(favItems, caps, pc, st, 0);
       favHtml += `</div></div>`;
       html += favHtml;
@@ -845,7 +986,10 @@ function renderSettingsUI() {
       panelHtml += `<div class="panel-section">${sectionHead}${sectionHtml}</div>`;
     }
     if (!panelHtml) continue;
-    html += `<div class="panel"><div class="panel-header">${panel.label}</div>${panelHtml}</div>`;
+    const pid = `sp-${panel.id}`;
+    navItems.push([pid, panel.label]);
+    const pdesc = panel.description ? `<span class="panel-desc">${escHtml(panel.description)}</span>` : '';
+    html += `<div class="panel" id="${pid}"><div class="panel-header"><span>${panel.label}</span>${pdesc}</div>${panelHtml}</div>`;
   }
 
   /* vehicle_settings: filter by current car brand if capability data available */
@@ -857,13 +1001,15 @@ function renderSettingsUI() {
     totalItems += vsCount;
     visibleItems += items.length;
     if (!items || !items.length) continue;
-    html += `<div class="panel"><div class="panel-header">Vehicle Settings: ${brand}</div>`;
+    navItems.push([`sp-vehicle-${brand}`, 'Vehicle']);
+    html += `<div class="panel" id="sp-vehicle-${brand}"><div class="panel-header"><span>Vehicle: ${brand}</span><span class="panel-desc">Settings for this car</span></div>`;
     html += `<div class="panel-section">`;
     html += renderSubItems(items, caps, pc, st, 0);
     html += `</div></div>`;
   }
 
-  container.innerHTML = html;
+  container.innerHTML = html || (q ? '<p class="settings-empty">No setting matches your search.</p>' : '');
+  renderSettingsNav(navItems);
 
   const countEl = document.getElementById('settings-search-count');
   if (countEl) countEl.textContent = q ? `${visibleItems} / ${totalItems}` : '';
@@ -895,35 +1041,27 @@ function renderSettingsUI() {
     });
   });
 
-  /* Wire up all <select> controls — queue change */
-  container.querySelectorAll('select.setting-select').forEach(sel => {
-    sel.addEventListener('change', (e) => {
-      if (e.target.dataset.attestation === '1') {
-        toast('This setting can only be changed on the device itself', 'error');
-        return;
-      }
-      const key = e.target.dataset.param;
-      const val = e.target.value;
-      const labelEl = e.target.closest('.section-item')?.querySelector('.item-title');
-      const label = labelEl ? labelEl.textContent.trim() : key;
-      const needsCycle = e.target.closest('.section-item')?.querySelector('.badge-restart') !== null;
-      queueChange(key, val, label, needsCycle);
+  container.querySelectorAll('button.changed-mark').forEach(btn => btn.addEventListener('click', () => resetToDefault(btn)));
+
+  /* Choices: one tap in a row, or a picker for longer lists */
+  container.querySelectorAll('button.seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => queueSettingFrom(btn, btn.dataset.param, btn.dataset.value));
+  });
+  container.querySelectorAll('button.pick-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.attestation === '1') { toast('This setting can only be changed on the device itself', 'error'); return; }
+      openChoicePicker(btn.dataset.param);
     });
   });
 
-  /* Wire up numeric stepper buttons */
+  /* Numbers: - and + step, the value opens the editor */
+  container.querySelectorAll('.stepper button.step-btn').forEach(btn => {
+    btn.addEventListener('click', () => stepSetting(btn));
+  });
   container.querySelectorAll('button.num-edit-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      const key = e.target.dataset.param;
-      openNumModal(
-        key,
-        settingsParamCache[key],
-        e.target.dataset.min,
-        e.target.dataset.max,
-        e.target.dataset.step,
-        e.target.dataset.label,
-        e.target.dataset.needsCycle === '1',
-      );
+    btn.addEventListener('click', () => {
+      const d = btn.dataset;
+      openNumModal(d.param, settingsParamCache[d.param], d.min, d.max, d.step, d.label, d.needsCycle === '1');
     });
   });
 
@@ -952,6 +1090,43 @@ function renderSettingsUI() {
         toast(`Executed ${key}`, 'success');
       } catch {}
     });
+  });
+}
+
+/* ---- Section bar: jump to a panel, and show the one being read ---- */
+let settingsNavObserver = null;
+let settingsNavActive = null;
+
+function renderSettingsNav(items) {
+  const nav = document.getElementById('settings-nav');
+  if (!nav) return;
+  nav.innerHTML = items.map(([id, label]) =>
+    `<button type="button" class="snav-btn ${id === settingsNavActive ? 'active' : ''}" data-target="${id}">${escHtml(label)}</button>`).join('');
+  nav.hidden = items.length < 2;
+  nav.querySelectorAll('.snav-btn').forEach(b => b.addEventListener('click', () => {
+    settingsNavActive = b.dataset.target;
+    markSettingsNav();
+    document.getElementById(b.dataset.target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+
+  settingsNavObserver?.disconnect();
+  if (!('IntersectionObserver' in window)) return;
+  const visible = new Map();
+  settingsNavObserver = new IntersectionObserver(entries => {
+    entries.forEach(e => visible.set(e.target.id, e.isIntersecting ? e.boundingClientRect.top : null));
+    /* the panel nearest the top of the screen */
+    let best = null, bestTop = Infinity;
+    visible.forEach((top, id) => { if (top !== null && Math.abs(top) < bestTop) { best = id; bestTop = Math.abs(top); } });
+    if (best && best !== settingsNavActive) { settingsNavActive = best; markSettingsNav(); }
+  }, { rootMargin: '-110px 0px -55% 0px' });
+  items.forEach(([id]) => { const el = document.getElementById(id); if (el) settingsNavObserver.observe(el); });
+}
+
+function markSettingsNav() {
+  document.querySelectorAll('#settings-nav .snav-btn').forEach(b => {
+    const on = b.dataset.target === settingsNavActive;
+    b.classList.toggle('active', on);
+    if (on) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
 }
 
