@@ -12,6 +12,72 @@ function fmtTemp(v) {
   return v.toFixed(1) + ' °C';
 }
 
+/* ── Status strip: the state at a glance ── */
+const DASH_ICONS = {
+  car: '<path d="M5 16h14M6.5 16l1.4-5.2A2 2 0 0 1 9.8 9.3h4.4a2 2 0 0 1 1.9 1.5L17.5 16M4 16v3h2.5v-1.5h11V19H20v-3l-1.2-1.1M8 13.5h.01M16 13.5h.01" />',
+  code: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" />',
+  model: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" />',
+  device: '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="0.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" />',
+  net: '<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 15.8a5 5 0 0 1 6.8 0" /><circle cx="12" cy="19" r="1.2"/>',
+  health: '<path d="M12 21s-7.5-4.6-9.2-9.5C1.6 7.9 4 5 7 5c2 0 3.6 1.2 5 3 1.4-1.8 3-3 5-3 3 0 5.4 2.9 4.2 6.5C19.5 16.4 12 21 12 21z" /><path d="M7 12.5h2.5l1.5-2.5 2 4 1.5-1.5H17" />',
+};
+const _dashTiles = {};
+
+function dashTile(id, icon, label, main, sub, state, onclick) {
+  _dashTiles[id] = `<div class="dash-tile ${state || ''}"${onclick ? ` onclick="${onclick}"` : ''}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${DASH_ICONS[icon]}</svg>
+    <div class="t-body"><div class="t-label">${label}</div><div class="t-main">${main}</div><div class="t-sub">${sub || '&nbsp;'}</div></div>
+  </div>`;
+  const el = document.getElementById('dash-strip');
+  if (el) el.innerHTML = ['car', 'software', 'model', 'device', 'net', 'health'].map(k => _dashTiles[k] || '').join('');
+}
+
+function prettyFingerprint(fp) {
+  if (!fp) return '';
+  return fp.split('_').map(w => /^(HW\d|[A-Z]{1,2}\d*)$/.test(w) && w.length <= 3 ? w : w[0] + w.slice(1).toLowerCase()).join(' ');
+}
+
+function renderDashStrip({ device, status, telemetry, updateStatus, model, modelSlot, network, sunnylink }) {
+  const car = (telemetry && telemetry.car) || {};
+  const motion = (telemetry && telemetry.motion) || {};
+  const offroad = status ? status.is_offroad : true;
+  const speed = motion.speed_ms != null ? fmtMps(motion.speed_ms) : '';
+  dashTile('car', 'car', prettyFingerprint(car.fingerprint) || 'Car',
+    offroad ? 'Parked' : 'Driving', offroad ? `Ignition ${telemetry && telemetry.ignition ? 'on' : 'off'}` : speed,
+    offroad ? '' : 'ok live');
+
+  const u = updateStatus || {};
+  const upd = { ready: ['Update ready', 'info'], failed: ['Update failed', 'bad'], downloading: ['Downloading update', 'info'],
+                checking: ['Checking for updates', 'info'] }[u.state] || ['Up to date', 'ok'];
+  dashTile('software', 'code', 'Software', escHtml((device && device.branch) || '—'),
+    `${device && device.git_commit ? device.git_commit.slice(0, 8) + ' · ' : ''}${upd[0]}`, upd[1],
+    "document.getElementById('card-device').scrollIntoView({behavior:'smooth'})");
+
+  dashTile('model', 'model', 'Driving model', escHtml(model.displayName || model.internalName || 'Default model'),
+    MODEL_SLOTS[modelSlot] ? MODEL_SLOTS[modelSlot].label : '', 'info', "navigateTo('models')");
+
+  const dev = (telemetry && telemetry.device) || {};
+  const th = (dev.thermal_status || '').toLowerCase();
+  dashTile('device', 'device', 'Device', dev.temp_c != null ? `${dev.temp_c.toFixed(0)} °C` : '—',
+    `CPU ${dev.cpu_pct != null ? dev.cpu_pct.toFixed(0) : '—'}% · RAM ${dev.memory_pct != null ? dev.memory_pct.toFixed(0) : '—'}%`,
+    th === 'red' || th === 'danger' ? 'bad' : th === 'yellow' ? 'warn' : 'ok');
+
+  const n = network || {};
+  const online = !!(sunnylink && sunnylink.enabled && sunnylink.online);
+  const cloud = n.last_athena_ping != null ? `cloud ${fmtDuration(n.last_athena_ping)} ago` : 'cloud offline';
+  dashTile('net', 'net', 'Connection', n.type ? `${escHtml(({ wifi: 'Wi-Fi', cell: 'Cellular', ethernet: 'Ethernet' })[n.type] || n.type)}${n.strength ? ' · ' + escHtml(n.strength) : ''}` : 'Offline',
+    `${cloud}${sunnylink ? ' · sunnylink ' + (online ? 'on' : 'off') : ''}`, !n.type ? 'bad' : n.last_athena_ping == null ? 'warn' : 'ok');
+}
+
+function renderHealthTile(h) {
+  if (!h) { dashTile('health', 'health', 'Health', '—', 'no data', ''); return; }
+  const n = h.problems.length;
+  const crit = h.problems.some(p => p.severity === 'critical');
+  dashTile('health', 'health', 'Health', n ? `${n} issue${n === 1 ? '' : 's'}` : 'All good',
+    n ? escHtml(h.problems[0].text) : 'no problems found', n ? (crit ? 'bad' : 'warn') : 'ok',
+    "document.getElementById('card-health').scrollIntoView({behavior:'smooth'})");
+}
+
 function renderTelemetryCard(t) {
   if (!t) { document.getElementById('card-telemetry').querySelector('.card-body').textContent = 'No data'; return; }
   const ign = t.ignition;
@@ -180,8 +246,7 @@ let chestnutHtml = '';
   }
 
   el.innerHTML = rows + (histHtml ? `
-    <div class="row" style="margin-top:0.4rem"><span class="label">Freq Time</span><span class="value"></span></div>
-    ${histHtml}` : '') + chestnutHtml;
+    <details class="dash-details"><summary>Time at each frequency</summary>${histHtml}</details>` : '') + chestnutHtml;
 }
 
 /* ── Diagnostic card (services / alert / error badge) ── */
@@ -481,7 +546,7 @@ function renderNetworkCard(n) {
 
   let rows = `
     <div class="row"><span class="label">Type</span><span class="value">${n.type}</span></div>
-    <div class="row"><span class="label">Signal</span><span class="value"><span class="diag-dot ${sigDot}" style="font-size:0.55rem;padding:0 0.4rem">${n.strength}</span></span></div>
+    <div class="row"><span class="label">Signal</span><span class="value"><span class="diag-dot ${sigDot}" style="font-size:0.68rem;padding:0.1rem 0.45rem;text-transform:uppercase">${escHtml(n.strength || '—')}</span></span></div>
     <div class="row"><span class="label">Metered</span><span class="value">${n.metered != null ? (n.metered ? 'Yes' : 'No') : '—'}</span></div>
     <div class="row" id="wifi-metered-row" hidden><span class="label">Wi-Fi usage</span><span class="value" id="wifi-metered-ctl"></span></div>
     ${n.tech ? `<div class="row"><span class="label">Technology</span><span class="value">${escHtml(n.tech)}</span></div>` : ''}

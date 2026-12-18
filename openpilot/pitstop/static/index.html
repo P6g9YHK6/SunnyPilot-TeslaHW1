@@ -57,7 +57,8 @@
   <main id="main">
     <div id="page-dashboard" class="page active">
       <h1>Dashboard</h1>
-      <div class="cards">
+      <div class="dash-strip" id="dash-strip"></div>
+      <div class="cards dash-masonry">
         <div class="card" id="card-device">
           <h3>Interceptor</h3>
           <div class="card-body">Loading...</div>
@@ -98,6 +99,8 @@
           <h3>Sunnylink</h3>
           <div class="card-body">Loading...</div>
         </div>
+      </div>
+      <div class="cards">
         <div class="card card-wide" id="card-health">
           <h3>System Health <span id="health-summary-badge"></span></h3>
           <div class="card-body">Loading...</div>
@@ -119,18 +122,10 @@
 
     <div id="page-vehicle" class="page">
       <h1>Vehicle</h1>
-      <p class="page-desc">Fingerprint and platform selection</p>
-      <div class="construction-banner"><span>&#9888; Under Construction &#9888;</span></div>
+      <p class="page-desc">What car this is, what openpilot can do with it, and whether the driving side is ready</p>
       <div id="vehicle-content">
-        <div class="vehicle-current" id="vehicle-current">
-          <div class="vehicle-status-card">
-            <div class="vehicle-status-header">
-              <span class="vehicle-name" id="vehicle-name">Loading...</span>
-              <span class="vehicle-status-badge" id="vehicle-status-badge"></span>
-            </div>
-            <div class="vehicle-status-details" id="vehicle-status-details"></div>
-            <div class="vehicle-actions" id="vehicle-actions"></div>
-          </div>
+        <div id="vehicle-current">
+          <div class="vh-hero" id="vh-hero"><div class="vh-loading">Loading...</div></div>
         </div>
         <div class="vehicle-selector" id="vehicle-selector" style="display:none">
           <div class="vehicle-selector-header">
@@ -143,21 +138,24 @@
           </div>
           <div class="vehicle-list" id="vehicle-list"></div>
         </div>
-        <div class="vehicle-legend">
-          <div class="legend-item"><span class="legend-dot" style="background:var(--green)"></span> Auto-detected</div>
-          <div class="legend-item"><span class="legend-dot" style="background:var(--accent)"></span> Manual selection</div>
-          <div class="legend-item"><span class="legend-dot" style="background:var(--orange)"></span> Unrecognized</div>
+
+        <div class="vh-section-head">
+          <h2>Drive-side diagnostics</h2>
+          <span class="vh-live" id="vh-live"></span>
         </div>
-        <div class="fingerprint-section">
-          <h3>Fingerprinting Troubleshooting</h3>
-          <div class="fp-tree" id="fp-tree"></div>
-          <div class="fingerprint-workflow" id="fingerprint-workflow"></div>
-        </div>
-        <div class="ignition-section">
-          <h3>Ignition Troubleshooting</h3>
+        <div class="vh-ready" id="vh-ready"></div>
+
+        <div class="vh-section-head"><h2>Capabilities</h2></div>
+        <div class="vh-caps" id="vh-caps"></div>
+
+        <div class="vh-section-head"><h2>Fingerprint</h2></div>
+        <div class="vh-fp" id="vh-fp"></div>
+
+        <details class="vh-ign">
+          <summary>Ignition troubleshooting</summary>
           <div class="fp-tree" id="ignition-tree"></div>
           <div class="ignition-workflow" id="ignition-workflow"></div>
-        </div>
+        </details>
       </div>
     </div>
 
@@ -283,6 +281,29 @@
 
       <h2 class="ck-systems-title">Systems</h2>
       <div class="cards">
+        <div class="card ck-cam-card" id="card-cockpit-cameras">
+          <h3>Cameras <button class="btn btn-sm" id="ck-cam-toggle" onclick="ckCamToggle()">Show cameras</button></h3>
+          <div class="card-body">
+            <p class="ck-cam-note" id="ck-cam-note">Off. Tap Show cameras to see the front, wide and inside cameras.</p>
+            <div class="ck-cam-grid" id="ck-cam-grid" hidden>
+            <figure class="ck-cam" data-cam="road">
+              <img alt="Front camera">
+              <span class="ck-cam-msg">Loading</span>
+              <figcaption><span>Front</span><button class="btn btn-sm" onclick="ckCamFull(this)">Full screen</button></figcaption>
+            </figure>
+            <figure class="ck-cam" data-cam="wide">
+              <img alt="Wide camera">
+              <span class="ck-cam-msg">Loading</span>
+              <figcaption><span>Wide</span><button class="btn btn-sm" onclick="ckCamFull(this)">Full screen</button></figcaption>
+            </figure>
+            <figure class="ck-cam" data-cam="driver">
+              <img alt="Inside camera">
+              <span class="ck-cam-msg">Loading</span>
+              <figcaption><span>Inside</span><button class="btn btn-sm" onclick="ckCamFull(this)">Full screen</button></figcaption>
+            </figure>
+            </div>
+          </div>
+        </div>
         <div class="card" id="card-cockpit-speeds">
           <h3>Speeds</h3>
           <div class="card-body">Loading...</div>
@@ -319,6 +340,7 @@
         </div>
         <span id="settings-search-count"></span>
       </div>
+      <nav id="settings-nav" class="settings-nav" aria-label="Settings sections"></nav>
       <div id="settings-panels">Loading settings...</div>
     </div>
 
@@ -412,6 +434,7 @@
   <script src="js/dashboard.js"></script>
   <script src="js/cockpit.js"></script>
   <script src="js/cockpit_live.js"></script>
+  <script src="js/cockpit_cameras.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/models.js"></script>
   <script src="js/vehicle.js"></script>

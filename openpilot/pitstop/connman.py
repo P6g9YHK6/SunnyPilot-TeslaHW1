@@ -31,9 +31,11 @@ import asyncio
 import logging
 import struct
 import subprocess
+from typing import Any, cast
 
 from aiohttp import web
 
+from .base import PitStopBase
 from .constants import CONNMAN_DNS_PORT, EXTERNAL_PORT, HOTSPOT_IP, HOTSPOT_SUBNET, PORT
 from .hotspot import hotspot_address
 
@@ -153,8 +155,8 @@ async def stop_dns(app: web.Application) -> None:
     transport.close()
 
 
-class HotspotMixin:
+class HotspotMixin(PitStopBase):
   async def handle_online_status(self, request):
     if request.host.split(":")[0].lower() == CONNMAN_HOST and hotspot_enabled(self.params):
       return web.Response(text=STATUS_BODY, content_type="text/html", headers={"X-ConnMan-Status": "online"})
-    return await self.handle_static(request)
+    return await cast(Any, self).handle_static(request)  # from HandlerMixin

@@ -263,12 +263,14 @@ async function loadDashboard() {
       <div class="row"><span class="label">20 Hz</span><span class="value">${dm.is20hz !== undefined ? fmtBool(dm.is20hz) : '—'}</span></div>
     `;
 
+    renderDashStrip({ device, status, telemetry, updateStatus, model: dm, modelSlot: slot, network, sunnylink });
     renderTelemetryCard(telemetry);
     renderSystemCard(telemetry, status);
     renderGpuCard(gpu);
     renderDiagCard(diag);
     renderProcessesCard(diag);
-    api('/api/health', { silent: true }).then(renderHealthCard).catch(() => renderHealthCard(null));
+    api('/api/health', { silent: true }).then(h => { renderHealthCard(h); renderHealthTile(h); })
+      .catch(() => { renderHealthCard(null); renderHealthTile(null); });
     renderGpsCard(gps);
     renderCalibrationCard(calibration);
     renderNetworkCard(network);

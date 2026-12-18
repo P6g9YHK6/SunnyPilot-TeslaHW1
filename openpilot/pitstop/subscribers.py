@@ -1,6 +1,7 @@
 import logging
 import math
 import time
+from typing import Any
 
 from openpilot.cereal import messaging
 from .base import PitStopBase
@@ -9,6 +10,15 @@ from .drive_recorder import flag_bits
 NAN = math.nan
 
 logger = logging.getLogger("pitstop")
+_warned: set[str] = set()
+
+
+def warn_once(what: str, exc: Exception) -> None:
+  """These loops run 5 times a second: log each distinct error once, not a traceback per tick."""
+  key = f"{what}: {type(exc).__name__}: {exc}"
+  if key not in _warned:
+    _warned.add(key)
+    logger.warning(what, exc_info=exc)
 
 
 class SubscriberMixin(PitStopBase):
@@ -57,7 +67,7 @@ class SubscriberMixin(PitStopBase):
         'lateralTorqueParameters', 'radarState', 'lateralDelay',
         'selfdriveState', 'managerState', 'controlsState',
         'longitudinalPlanSP', 'liveMapDataSP', 'carStateSP', 'selfdriveStateSP', 'pandaStates',
-        'carState', 'carControl',
+        'carState', 'carControl', 'onroadEvents',
       ])
       onroad = onroad_prev = False
       drive_t0 = 0.0
@@ -81,8 +91,8 @@ class SubscriberMixin(PitStopBase):
             onroad = not self.params.get_bool("IsOffroad")
             speed_limit_mode = self.params.get("SpeedLimitMode", return_default=True) or 0
             is_metric = self.params.get_bool("IsMetric")
-          except Exception:
-            logger.warning("cockpit params error", exc_info=True)
+          except Exception as e:
+            warn_once("cockpit params error", e)
         params_frame += 1
         if onroad and not onroad_prev:
           self._drive_recorder.new_drive()
@@ -90,8 +100,12 @@ class SubscriberMixin(PitStopBase):
         onroad_prev = onroad
         try:
           self._record_drive(sm, now - drive_t0, onroad, int(speed_limit_mode), is_metric)
-        except Exception:
-          logger.warning("drive recorder error", exc_info=True)
+        except Exception as e:
+          warn_once("drive recorder error", e)
+        try:
+          self._drive_snapshot = self._build_drive_snapshot(sm, onroad)
+        except Exception as e:
+          warn_once("drive snapshot error", e)
         services = []
         for s in ['extrinsicsCalibration', 'deviceMotion', 'vehicleParameters', 'longitudinalPlan',
                    'modelV2', 'cameraOdometry', 'driverMonitoringState',
@@ -211,8 +225,8 @@ class SubscriberMixin(PitStopBase):
               "clusterSpeed": cs.vCruiseCluster if cs is not None else None,
             },
           }
-        except Exception:
-          logger.warning("cockpit data error", exc_info=True)
+        except Exception as e:
+          warn_once("cockpit data error", e)
 
         try:
           sds = sm['controlsState'].deprecated if sm.seen['controlsState'] else None
@@ -281,10 +295,35 @@ class SubscriberMixin(PitStopBase):
             "carSpeedLimit": cssp.speedLimit if cssp is not None else None,
             "icbmVtarget": icbm_vtarget,
           }
-        except Exception:
-          logger.warning("speed data error", exc_info=True)
+        except Exception as e:
+          warn_once("speed data error", e)
     except Exception:
       logger.warning("diag loop error", exc_info=True)
+
+  @staticmethod
+  def _build_drive_snapshot(sm, onroad: bool) -> dict:
+    """carState, selfdriveState and current events as plain values, for the Vehicle page's drive-side checks."""
+    def name(x):
+      return str(x).split('.')[-1]
+    car = None
+    if onroad and sm.seen['carState'] and sm.alive['carState']:
+      cs = sm['carState']
+      car: dict[str, Any] = {k: bool(getattr(cs, k, False)) for k in (
+        'canValid', 'canTimeout', 'steerFaultTemporary', 'steerFaultPermanent', 'accFaulted', 'espDisabled',
+        'invalidLkasSetting', 'doorOpen', 'seatbeltUnlatched', 'gasPressed', 'brakePressed', 'steeringPressed',
+        'parkingBrake', 'standstill')}
+      car.update({'canErrorCounter': int(cs.canErrorCounter), 'vEgo': float(cs.vEgo), 'gear': name(cs.gearShifter),
+                  'cruiseAvailable': bool(cs.cruiseState.available), 'cruiseEnabled': bool(cs.cruiseState.enabled)})
+    selfdrive = None
+    if onroad and sm.seen['selfdriveState']:
+      sd = sm['selfdriveState']
+      selfdrive = {'state': name(sd.state), 'enabled': bool(sd.enabled), 'active': bool(sd.active),
+                   'engageable': bool(sd.engageable)}
+    events = []
+    if onroad and sm.seen['onroadEvents'] and sm.alive['onroadEvents']:
+      from openpilot.pitstop.vehicle_info import EVENT_KINDS
+      events = [{'name': name(e.name), 'kinds': [k for k in EVENT_KINDS if getattr(e, k, False)]} for e in sm['onroadEvents']]
+    return {'onroad': onroad, 'car': car, 'selfdrive': selfdrive, 'events': events}
 
   def _record_drive(self, sm, t: float, onroad: bool, speed_limit_mode: int, is_metric: bool) -> None:
     """One Cockpit sample (stored while onroad) and the live snapshot the instruments show."""
@@ -349,7 +388,6 @@ class SubscriberMixin(PitStopBase):
       "gear": str(cs.gearShifter).split('.')[-1] if cs is not None else None,
       "cruiseEnabled": bool(cs.cruiseState.enabled) if cs is not None else None,
       "state": str(sd.state).split('.')[-1] if sd is not None else None,
-      "experimental": bool(sd.experimentalMode) if sd is not None else None,
       "alert": alert,
       "madsState": str(mads.state).split('.')[-1] if mads is not None else None,
       "lead": {"present": True, "dRel": num(lead.dRel), "vRel": num(lead.vRel), "vLead": num(lead.vLead),

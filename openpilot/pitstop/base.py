@@ -26,6 +26,7 @@ class PitStopBase:
   _speed_data: dict
   _cockpit_data: dict
   _cockpit_live: dict | None
+  _drive_snapshot: dict | None
   _drive_recorder: DriveRecorder
   _is_engaged: bool
   _panda_states: list

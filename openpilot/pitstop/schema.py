@@ -548,6 +548,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
     ("get", "/api/speeds", "system", "Speeds, cruise, lead and plan (503 until the first sample)"),
     ("get", "/api/cockpit", "system", "Driving state for the cockpit view (503 until the first sample)"),
     ("get", "/api/cockpit/live", "system", "Cockpit instruments and the current drive's samples (?drive=&since=, ?max=)"),
+    ("get", "/api/cockpit/camera/{name}", "system", "Newest road, wide or driver camera frame as a JPEG (?size=small|full; 503 while the cameras are off)"),
     ("get", "/api/update", "system", "Update status: branch, versions, last check"),
     ("post", "/api/update/check", "system", "Ask the updater to check now"),
     ("post", "/api/system/reboot", "system", "Reboot the device"),
@@ -581,6 +582,9 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
     ("delete", "/api/vehicle/select", "vehicle", "Go back to fingerprinting"),
     ("get", "/api/vehicle/fingerprint_diagnostics", "vehicle", "Why the car was or was not recognized"),
     ("get", "/api/vehicle/ignition_diagnostics", "vehicle", "How ignition is detected"),
+    ("get", "/api/settings/values", "settings", "Settings values (stored or default), keys=a,b,c"),
+    ("get", "/api/settings/defaults", "settings", "Settings defaults (off for a toggle without one), keys=a,b,c"),
+    ("get", "/api/vehicle/overview", "vehicle", "The car, its capabilities and live drive-side checks"),
   ]
   for method, path, tag, summary in brief:
     schema["paths"].setdefault(path, {})[method] = {"tags": [tag], "summary": summary, "responses": {"200": {"description": "OK"}}}

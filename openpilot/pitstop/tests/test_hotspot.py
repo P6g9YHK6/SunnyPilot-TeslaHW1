@@ -4,6 +4,7 @@ import ipaddress
 import subprocess
 import types
 import unittest
+from typing import Any, cast
 from unittest import mock
 
 from aiohttp import web
@@ -119,7 +120,7 @@ class FakeParams:
 
 class Server(HandlerMixin):
   def __init__(self, offroad=True):
-    self.params = FakeParams(offroad)
+    self.params = cast(Any, FakeParams(offroad))
     self._setting_gates = {}
     self._is_engaged = False
 
@@ -155,7 +156,7 @@ class TestHandler(unittest.TestCase):
     server = Server()
     res = self.put(server, {"tesla_online": False})
     self.assertFalse(res["tesla_online"])
-    self.assertIs(False, server.params.values["HotspotTeslaOnline"])
+    self.assertIs(False, cast(Any, server.params).values["HotspotTeslaOnline"])
     self.mocks["apply_hotspot_rules"].assert_called_once_with(False)
 
   def test_gateway_change_rebuilds_the_rules_and_restarts_a_running_hotspot(self):

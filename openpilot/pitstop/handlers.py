@@ -729,6 +729,7 @@ class HandlerMixin(LogMixin, UtilMixin):
     self._apply_setting_side_effects(key, value)
     try:
       self.params.put_bool(key, value)
+      self._bump_params_version()
     except Exception as e:
       raise web.HTTPBadRequest(text=f"Cannot set '{key}': {e}") from None
     return web.json_response({"key": key, "value": value, "status": "ok"})
@@ -745,6 +746,7 @@ class HandlerMixin(LogMixin, UtilMixin):
       raise web.HTTPBadRequest(text="'value' must be a number")
     try:
       self.params.put(key, int(value))
+      self._bump_params_version()
     except Exception as e:
       raise web.HTTPBadRequest(text=f"Cannot set '{key}': {e}") from None
     return web.json_response({"key": key, "value": int(value), "status": "ok"})
@@ -761,9 +763,37 @@ class HandlerMixin(LogMixin, UtilMixin):
       raise web.HTTPBadRequest(text="'value' must be a number")
     try:
       self.params.put(key, float(value))
+      self._bump_params_version()
     except Exception as e:
       raise web.HTTPBadRequest(text=f"Cannot set '{key}': {e}") from None
     return web.json_response({"key": key, "value": float(value), "status": "ok"})
+
+  async def handle_settings_values(self, request):
+    """All the settings page's values in one request; unknown keys are left out."""
+    keys = [k for k in request.query.get("keys", "").split(",") if k][:500]
+    values = {}
+    for key in keys:
+      if key == QUICKBOOT_KEY:
+        values[key] = "1" if os.path.exists(PREBUILT_PATH) else "0"
+        continue
+      try:
+        values[key] = self._setting_value(key)
+      except Exception:
+        continue
+    return web.json_response(values)
+
+  async def handle_settings_defaults(self, request):
+    """Each setting's default, so the page can mark the ones that were changed; unknown keys are left out."""
+    keys = [k for k in request.query.get("keys", "").split(",") if k][:500]
+    defaults = {}
+    for key in keys:
+      if key == QUICKBOOT_KEY:
+        continue
+      try:
+        defaults[key] = self._setting_default(key)
+      except Exception:
+        continue
+    return web.json_response(defaults)
 
   async def handle_settings_schema(self, request):
     try:

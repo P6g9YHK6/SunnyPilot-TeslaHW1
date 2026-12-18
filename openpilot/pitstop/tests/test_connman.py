@@ -1,6 +1,7 @@
 import asyncio
 import struct
 import unittest
+from typing import Any, cast
 from unittest import mock
 
 from aiohttp import web
@@ -108,7 +109,7 @@ class TestRules(unittest.TestCase):
 
 class Server(HotspotMixin):
   def __init__(self, value=None):
-    self.params = FakeParams(value)
+    self.params = cast(Any, FakeParams(value))
 
   async def handle_static(self, request):
     return web.Response(text="static")
