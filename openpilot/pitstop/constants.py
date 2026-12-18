@@ -11,6 +11,8 @@ CONNMAN_DNS_PORT = 8053  # answers the Tesla's connectivity-check lookup, see co
 # the device's own hotspot, TETHERING_IP_ADDRESS in system/ui/lib/wifi_manager.py
 HOTSPOT_IP = "100.100.0.1"
 HOTSPOT_SUBNET = "100.100.0.0/24"
+# what the Default button of the gateway editor sets
+DEFAULT_GATEWAY = HOTSPOT_IP
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 PITSTOP_DATA_DIR = "/data/pitstop"

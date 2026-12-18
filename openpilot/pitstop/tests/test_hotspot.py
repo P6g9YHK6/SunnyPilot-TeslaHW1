@@ -74,11 +74,17 @@ class TestGateway(unittest.TestCase):
     self.assertEqual("10.0.5.0/24", str(check_gateway("10.0.5.1", HOME).network))
     self.assertEqual("172.31.0.0/24", str(check_gateway("172.31.0.254", HOME).network))
 
-  def test_accepts_the_device_default(self):
-    self.assertEqual("100.100.0.0/24", str(check_gateway("100.100.0.1", HOME).network))
+  def test_default_is_valid(self):
+    self.assertEqual("100.100.0.0/24", str(check_gateway(hotspot.DEFAULT_GATEWAY, HOME).network))
+    self.assertEqual("100.100.0.1", get_hotspot.__globals__["DEFAULT_GATEWAY"])
+
+  def test_accepts_public_addresses(self):
+    for ip in ("8.8.8.8", "100.64.0.1", "172.32.0.1", "44.10.20.1"):
+      self.assertEqual(ip, str(check_gateway(ip, HOME).ip))
 
   def test_rejects(self):
-    for ip in ("8.8.8.8", "100.128.0.1", "172.32.0.1", "192.168.43.0", "192.168.43.255", "192.168.1.200", "junk", "", "192.168.43.1/24"):
+    for ip in ("127.0.0.1", "169.254.1.1", "224.0.0.1", "240.0.0.1", "0.1.2.3", "192.168.43.0", "192.168.43.255", "192.168.1.200",
+               "junk", "", "192.168.43.1/24"):
       with self.assertRaises(ValueError, msg=ip):
         check_gateway(ip, HOME)
 

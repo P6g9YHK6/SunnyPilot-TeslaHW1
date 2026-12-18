@@ -9,15 +9,13 @@ import subprocess
 import threading
 import time
 
-from .constants import HOTSPOT_IP, HOTSPOT_SUBNET
+from .constants import DEFAULT_GATEWAY, HOTSPOT_IP, HOTSPOT_SUBNET
 from .extra_settings import _nmcli
 
 logger = logging.getLogger("pitstop")
 
 CONNECTION = "Hotspot"
 MIN_PASSWORD_LENGTH = 8  # WPA2's minimum, the device UI's MIN_PASSWORD_LENGTH
-# 100.64.0.0/10 too, the device's own hotspot default is 100.100.0.1
-PRIVATE_NETS = tuple(ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.168.0.0/16"))
 
 
 def _unescape(value: str) -> str:
@@ -63,7 +61,7 @@ def get_hotspot() -> dict:
     "password": password,
     "gateway": gateway,
     "subnet": subnet,
-    "default_gateway": HOTSPOT_IP,
+    "default_gateway": DEFAULT_GATEWAY,
     "clients": hotspot_clients() if active else 0,
   }
 
@@ -106,8 +104,10 @@ def check_gateway(ip: str, taken: list[ipaddress.IPv4Network]) -> ipaddress.IPv4
   except ValueError:
     raise ValueError("gateway must be an IPv4 address like 192.168.43.1") from None
   iface = ipaddress.IPv4Interface(f"{addr}/24")
-  if not any(addr in net for net in PRIVATE_NETS):
-    raise ValueError("gateway must be a private address (10.x, 100.64-127.x, 172.16-31.x or 192.168.x)")
+  # any ordinary unicast address, public ones too: some setups want the hotspot on a routable range
+  if addr.is_loopback or addr.is_multicast or addr.is_link_local or addr.is_reserved or addr.is_unspecified \
+     or addr in ipaddress.IPv4Network("0.0.0.0/8"):
+    raise ValueError("gateway must be an ordinary unicast address (not 0.x, 127.x, 169.254.x, multicast or 240.x and up)")
   if addr in (iface.network.network_address, iface.network.broadcast_address):
     raise ValueError("gateway can't end in .0 or .255")
   for net in taken:

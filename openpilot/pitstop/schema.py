@@ -490,12 +490,12 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
         "put": {
           "tags": ["system"],
           "summary": " ".join((
-            "Turn the hotspot on or off, change its password or gateway IP (a private address, its /24 is the hotspot's),",
+            "Turn the hotspot on or off, change its password or gateway IP (any unicast IPv4, its /24 is the hotspot's),",
             "or the Tesla keep-online answer. Bringing the hotspot up drops the device's Wi-Fi, so that runs after the reply",
           )),
           "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {
             "active": {"type": "boolean"}, "password": {"type": "string", "minLength": 8, "maxLength": 63},
-            "gateway": {"type": "string", "example": "192.168.43.1"}, "tesla_online": {"type": "boolean"}}}}}},
+            "gateway": {"type": "string", "example": "100.100.0.1"}, "tesla_online": {"type": "boolean"}}}}}},
           "responses": {"200": {"description": "The hotspot, with pending = starting, stopping, restarting or null"},
                         "400": {"description": "Bad value"}, "409": {"description": "Onroad"}},
         },
