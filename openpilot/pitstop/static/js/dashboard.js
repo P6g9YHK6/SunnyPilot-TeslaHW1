@@ -351,18 +351,19 @@ function renderProcessesCard(d) {
   }).join('');
 }
 
-async function updateLogsErrorBadge() {
-  try {
-    const entries = await api('/api/logs?source=swaglog&level=40&limit=50', { silent: true });
+// the error count on the Log tab, followed live once the dashboard has drawn it
+function updateLogsErrorBadge() {
+  if (LIVE.watches['badge:errors']) return;
+  liveWatch('badge:errors', '/api/logs?source=swaglog&level=40&limit=50', 10000, (entries, st) => {
     const badge = document.getElementById('nav-logs-badge');
-    if (!badge) return;
+    if (!badge || st !== 200) return;
     if (entries && entries.length > 0) {
       badge.textContent = entries.length >= 50 ? '50+' : String(entries.length);
       badge.classList.remove('hidden');
     } else {
       badge.classList.add('hidden');
     }
-  } catch (_) {}
+  });
 }
 
 /* ── New dashboard card renderers ── */
@@ -638,4 +639,3 @@ function restartPitstop() {
   ]);
 }
 
-function stopDashboardPoll() {}   // kept for loadPage() call-site compatibility

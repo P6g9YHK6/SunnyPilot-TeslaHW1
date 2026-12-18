@@ -4,7 +4,6 @@ let settingsCapabilities = {};
 let settingsParamCache = {};
 let settingsStatus = { is_offroad: true, is_metric: false };
 let reEvalPending = false;
-let settingsStatusInterval = null;
 let settingsSearchQuery = '';
 let settingsFavorites = [];
 let settingsTitles = {};
@@ -777,22 +776,33 @@ function renderSubItems(items, caps, paramCache, status, depth, forceDisabled = 
   return html;
 }
 
-/* ---- Poll offroad state while settings page is active ---- */
+/* ---- Follow the comma live while the settings page is open (live.js) ---- */
+let settingsValuesPath = null;  // the values request of the loaded page, watched so changes made elsewhere show
 function startSettingsStatusPoll() {
-  if (settingsStatusInterval) return;
-  settingsStatusInterval = setInterval(async () => {
-    try {
-      const s = await api('/api/status', { silent: true });
-      if (s.is_offroad !== settingsStatus.is_offroad || s.is_metric !== settingsStatus.is_metric || s.engaged !== settingsStatus.engaged) {
-        settingsStatus = s;
-        maybeReEval();
+  liveWatch('set:status', '/api/status', 1000, (s, st) => {
+    if (st !== 200 || !s) return;
+    if (s.is_offroad !== settingsStatus.is_offroad || s.is_metric !== settingsStatus.is_metric || s.engaged !== settingsStatus.engaged) {
+      settingsStatus = s;
+      maybeReEval();
+    }
+  });
+  if (settingsValuesPath) {
+    liveWatch('set:values', settingsValuesPath, 2000, (values, st) => {
+      if (st !== 200 || !values) return;
+      let changed = false;
+      for (const k of Object.keys(settingsParamCache)) {
+        const v = k in values ? values[k] : null;
+        // a value the user is editing here stays as they left it
+        if (k in pendingChanges || JSON.stringify(v) === JSON.stringify(settingsParamCache[k])) continue;
+        settingsParamCache[k] = v;
+        changed = true;
       }
-    } catch {}
-  }, 3000);
+      if (changed) maybeReEval();
+    });
+  }
 }
 function stopSettingsStatusPoll() {
-  clearInterval(settingsStatusInterval);
-  settingsStatusInterval = null;
+  liveUnwatchPrefix('set:');
 }
 
 /* ---- Main settings loader ---- */
@@ -855,6 +865,8 @@ async function loadSettings() {
     ]);
     settingsDefaults = defaults;
     keys.forEach(k => { settingsParamCache[k] = k in values ? values[k] : null; });
+    settingsValuesPath = `/api/settings/values?keys=${q}`;
+    startSettingsStatusPoll();  // now with the values watch too
 
     try { settingsFavorites = await api('/api/settings/favorites'); } catch { settingsFavorites = []; }
 

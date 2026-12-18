@@ -3,7 +3,6 @@ let vehicleData = null;      // /api/vehicle: manual selection state, used by th
 let vehiclePlatforms = null;
 let vehicleOverview = null;  // /api/vehicle/overview
 let fingerprintDiag = null;
-let _vehiclePoll = null;
 
 const VH_ICONS = {
   steer: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.2"/><path d="M3.8 10.5l6 1.2M20.2 10.5l-6 1.2M12 14.2V20.4"/>',
@@ -50,12 +49,18 @@ async function loadVehicle() {
   await refreshVehicleOverview();
   loadFingerprintDiagnostics();
   loadIgnitionDiagnostics();
-  _vehiclePoll = setInterval(refreshVehicleOverview, 1500);
+  liveWatch('vh:overview', '/api/vehicle/overview', 1500, (v, st) => {
+    if (st !== 200 || !v) return;
+    vehicleOverview = v;
+    renderVehicleHero();
+    renderReadiness();
+    renderCapabilities();
+    renderFingerprint();
+  });
 }
 
 function stopVehiclePoll() {
-  if (_vehiclePoll) clearInterval(_vehiclePoll);
-  _vehiclePoll = null;
+  liveUnwatchPrefix('vh:');
 }
 
 async function refreshVehicleOverview() {

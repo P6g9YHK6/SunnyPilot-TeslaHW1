@@ -33,17 +33,6 @@
       <button class="nav-refresh-btn font-scale-btn" id="font-inc-btn" onclick="adjFont(0.1)" title="Increase font size">A+</button>
       <button class="nav-refresh-btn" id="theme-cycle-btn" onclick="cycleTheme()" title="Toggle theme">&#9775;</button>
       <button class="nav-refresh-btn" id="refresh-now-btn" onclick="refreshNow()" title="Refresh now">&#8635;</button>
-      <select id="refresh-interval-select" onchange="setAutoRefresh(this.value)">
-        <option value="0">Off</option>
-        <option value="0.5">0.5s</option>
-        <option value="1">1s</option>
-        <option value="2">2s</option>
-        <option value="5">5s</option>
-        <option value="10">10s</option>
-        <option value="15">15s</option>
-        <option value="20">20s</option>
-        <option value="custom">Custom…</option>
-      </select>
       <button class="nav-refresh-btn" id="reset-ui-btn" onclick="resetWebUI()" title="Reset Web UI">&#128465;</button>
     </div>
   </nav>
@@ -431,6 +420,7 @@
 
   <!-- order matters: core first, main last -->
   <script src="js/core.js"></script>
+  <script src="js/live.js"></script>
   <script src="js/dashboard.js"></script>
   <script src="js/cockpit.js"></script>
   <script src="js/cockpit_live.js"></script>

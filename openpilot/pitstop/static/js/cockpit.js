@@ -27,12 +27,16 @@ function _cgrid(rows) {
 }
 
 /* the Systems cards under the glass panel (cockpit_live.js polls them) */
-async function loadCockpitSystems() {
+// the systems cards follow /api/speeds and /api/cockpit live (live.js)
+const CKSYS = { speeds: null, cockpit: null };
+function loadCockpitSystems() {
+  liveWatch('ck:speeds', '/api/speeds', 1000, (d, st) => { CKSYS.speeds = st === 200 ? d : null; renderCockpitSystems(); });
+  liveWatch('ck:sys', '/api/cockpit', 1000, (d, st) => { CKSYS.cockpit = st === 200 ? d : null; renderCockpitSystems(); });
+}
+
+function renderCockpitSystems() {
   try {
-    const [speeds, cockpit] = await Promise.all([
-      api('/api/speeds', { silent: true }).catch(() => null),
-      api('/api/cockpit', { silent: true }).catch(() => null),
-    ]);
+    const { speeds, cockpit } = CKSYS;
 
     // Speeds card (reuses existing renderers from dashboard, but targets cockpit IDs)
     const sEl = document.getElementById('card-cockpit-speeds');
@@ -210,23 +214,38 @@ async function loadCockpitSystems() {
   }
 }
 
-async function loadDashboard() {
+/* The dashboard follows the comma live: each card's source is watched (live.js) and the page is drawn again
+   when any of them changes. Slow or costly sources are watched less often. */
+const DASH_SOURCES = {
+  device: ['/api/device', 10000], caps: ['/api/capabilities', 5000], status: ['/api/status', 1000],
+  activeModel: ['/api/models/active', 3000], telemetry: ['/api/telemetry', 1000], gpu: ['/api/gpu', 1000],
+  diag: ['/api/diag', 2000], updateStatus: ['/api/update', 5000], gps: ['/api/gps', 1000],
+  calibration: ['/api/calibration', 2000], network: ['/api/network', 5000], sunnylink: ['/api/sunnylink', 10000],
+  storage: ['/api/storage', 10000], health: ['/api/health', 2000],
+};
+const DASH = { data: {}, timer: null };
+
+function loadDashboard() {
+  DASH.data = {};
+  for (const [key, [path, ms]] of Object.entries(DASH_SOURCES)) {
+    liveWatch('dash:' + key, path, ms, (data, status) => {
+      DASH.data[key] = status === 200 ? data : null;
+      // draw once every source has answered, then on each change (changes arriving together are drawn once)
+      if (Object.keys(DASH.data).length < Object.keys(DASH_SOURCES).length || DASH.timer) return;
+      DASH.timer = setTimeout(() => { DASH.timer = null; renderDashboard(DASH.data); }, 50);
+    });
+  }
+}
+
+function stopDashboardPoll() {
+  liveUnwatchPrefix('dash:');
+  clearTimeout(DASH.timer);
+  DASH.timer = null;
+}
+
+function renderDashboard(d) {
   try {
-    const [device, caps, status, activeModel, telemetry, gpu, diag, updateStatus, gps, calibration, network, sunnylink, storage] = await Promise.all([
-      api('/api/device'),
-      api('/api/capabilities'),
-      api('/api/status'),
-      api('/api/models/active'),
-      api('/api/telemetry', { silent: true }).catch(() => null),
-      api('/api/gpu', { silent: true }).catch(() => null),
-      api('/api/diag', { silent: true }).catch(() => null),
-      api('/api/update', { silent: true }).catch(() => null),
-      api('/api/gps', { silent: true }).catch(() => null),
-      api('/api/calibration', { silent: true }).catch(() => null),
-      api('/api/network', { silent: true }).catch(() => null),
-      api('/api/sunnylink', { silent: true }).catch(() => null),
-      api('/api/storage', { silent: true }).catch(() => null),
-    ]);
+    const { device, caps, status, activeModel, telemetry, gpu, diag, updateStatus, gps, calibration, network, sunnylink, storage } = d;
 
     _checkWebVersion(status?.webVersion);
 
@@ -269,8 +288,8 @@ async function loadDashboard() {
     renderGpuCard(gpu);
     renderDiagCard(diag);
     renderProcessesCard(diag);
-    api('/api/health', { silent: true }).then(h => { renderHealthCard(h); renderHealthTile(h); })
-      .catch(() => { renderHealthCard(null); renderHealthTile(null); });
+    renderHealthCard(d.health);
+    renderHealthTile(d.health);
     renderGpsCard(gps);
     renderCalibrationCard(calibration);
     renderNetworkCard(network);

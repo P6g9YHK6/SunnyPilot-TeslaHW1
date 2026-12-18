@@ -19,6 +19,7 @@ from .diagnostics import DiagnosticMixin
 from .logs import LogMixin
 from .utils import UtilMixin
 from .cameras import CameraMixin
+from .live import LiveMixin
 from .connman import HotspotMixin, apply_hotspot_rules, hotspot_enabled, start_dns, stop_dns
 from .constants import HOST, PORT, EXTERNAL_PORT, PITSTOP_DATA_DIR
 
@@ -57,7 +58,7 @@ async def access_log_middleware(request, handler):
     return web.json_response({"error": f"{type(e).__name__}: {e}"[:300], "path": request.path}, status=500)
 
 
-class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, DiagnosticMixin, LogMixin, UtilMixin, HotspotMixin, CameraMixin):
+class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, DiagnosticMixin, LogMixin, UtilMixin, HotspotMixin, CameraMixin, LiveMixin):
 
   def __init__(self):
     self.params = Params()
@@ -104,6 +105,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
   def build_app(self):
     app = web.Application()
     app.middlewares.append(access_log_middleware)
+    self.live_setup(app)  # /api/ws, and any change made here wakes the live pages
 
     # System
     app.router.add_get("/api/status", self.handle_status)
