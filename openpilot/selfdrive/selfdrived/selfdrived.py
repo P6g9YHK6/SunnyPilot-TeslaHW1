@@ -55,6 +55,7 @@ MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
 TurnDirection = custom.ModelDataV2SP.TurnDirection
 
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
+BIG_MODEL_CHIME_DELAY = 2.  # s after initializing
 
 
 class SelfdriveD:
@@ -88,6 +89,7 @@ class SelfdriveD:
     self.big_model_active = False
     self.big_model_failed = False
     self.big_model_ready_t = 0.
+    self.big_model_chime_due = False
 
     # Setup sockets
     self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents'] + ['selfdriveStateSP', 'onroadEventsSP'])
@@ -139,6 +141,7 @@ class SelfdriveD:
     self.events = Events()
 
     self.initialized = False
+    self.initialized_t = 0.
     self.enabled = False
     self.active = False
     self.mismatch_counter = 0
@@ -206,6 +209,11 @@ class SelfdriveD:
     loading = self.chestnut_loading
     if self.big_model_loading and not loading:
       self.big_model_ready_t = time.monotonic()
+      self.big_model_chime_due = True
+    # the panda changes its safety mode right after we initialize. a sound playing just then can hang its audio
+    # interrupt, which starves bus 2 until the sound ends, so the chime waits for that to be over
+    if self.big_model_chime_due and self.initialized and time.monotonic() > self.initialized_t + BIG_MODEL_CHIME_DELAY:
+      self.big_model_chime_due = False
       self.events_sp.add(custom.OnroadEventSP.EventName.bigModelReady)
     self.big_model_loading = loading
     if self.big_model_loading:
@@ -574,6 +582,7 @@ class SelfdriveD:
           self.state_machine.state = State.enabled
 
         self.initialized = True
+        self.initialized_t = time.monotonic()
         cloudlog.event(
           "selfdrived.initialized",
           dt=self.sm.frame*DT_CTRL,
