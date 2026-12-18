@@ -523,8 +523,9 @@ function editHotspotGateway() {
   showModal('Hotspot Gateway', `
     <input type="text" id="hotspot-gw-input" class="param-edit-input" value="${escHtml(hotspot.gateway)}"
       inputmode="decimal" autocomplete="off" spellcheck="false" style="margin-top:0.5rem">
-    <p style="font-size:0.8rem;opacity:0.7">A private address (10.x, 172.16-31.x or 192.168.x). Devices on the hotspot get
-      addresses in its /24, and PitStop is at http://&lt;gateway&gt; from there.</p>${hotspot.active ? HOTSPOT_RESTART_NOTE : ''}`, [
+    <p style="font-size:0.8rem;opacity:0.7">Any IPv4 address; a private one (10.x, 172.16-31.x or 192.168.x) is the usual choice.
+      Devices on the hotspot get addresses in its /24, and PitStop is at http://&lt;gateway&gt; from there.
+      A public address hides the real hosts of that /24 from devices on the hotspot.</p>${hotspot.active ? HOTSPOT_RESTART_NOTE : ''}`, [
     { label: 'Cancel' },
     { label: `Default (${escHtml(hotspot.default_gateway)})`, action: `saveHotspotGateway('${escHtml(hotspot.default_gateway)}')` },
     { label: 'Save', cls: 'btn-primary', action: 'saveHotspotGateway()' },
