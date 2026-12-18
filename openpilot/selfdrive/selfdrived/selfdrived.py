@@ -559,6 +559,8 @@ class SelfdriveD:
 
     self.icbm.run(CS, self.sm['carControl'], self.sm['longitudinalPlanSP'], self.is_metric)
     self.set_speed_follower.update(CS, self.sm['longitudinalPlanSP'], self.is_metric)
+    if self.set_speed_follower.announce:
+      self.events_sp.add(custom.OnroadEventSP.EventName.speedLimitChanged)
 
   def data_sample(self):
     _car_state = messaging.recv_one(self.car_state_sock)
