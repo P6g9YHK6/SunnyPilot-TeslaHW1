@@ -9,8 +9,11 @@ Assist: Information and Warning never touch the set speed. This only decides up 
 nothing; the car's interface presses its cruise buttons (Tesla HW1: opendbc sunnypilot/car/tesla/set_speed_follow.py).
 
 The driver always wins: changing the set speed by hand pauses following until the limit changes.
-A new limit is only followed once it has held for STABLE_TIME, so a limit flickering between two roads (seen at a
-junction: 80, 60, 80, 60, each for about 1 s) doesn't drag the set speed up and down.
+A new limit is followed almost at once: STABLE_TIME only drops single bad readings. A limit that flickers more slowly
+(seen at a junction: 80, 60, 80, 60, each for about 1 s) is followed each time, and ends a manual override.
+
+`announce` is True for the one update where the set speed starts moving to a new target, so the driver gets a chime
+instead of the speed changing silently.
 """
 from openpilot.cereal import custom
 from opendbc.car.structs import car
@@ -24,7 +27,7 @@ SendButtonState = custom.IntelligentCruiseButtonManagement.SendButtonState
 ButtonType = car.CarState.ButtonEvent.Type
 
 MANUAL_BUTTONS = (ButtonType.accelCruise, ButtonType.decelCruise)
-STABLE_TIME = 1.5  # s a new limit must hold before the set speed follows it
+STABLE_TIME = 0.1  # s a new limit must hold before the set speed follows it
 
 
 class SetSpeedFollower:
@@ -39,6 +42,8 @@ class SetSpeedFollower:
     self.candidate: tuple[float | None, int] | None = None  # (target m/s, rounded) not yet stable
     self.candidate_frames = 0
     self.stable: tuple[float | None, int] | None = None
+    self.announce = False
+    self.announced: int | None = None  # the target last chimed for, forgotten when cruise turns off
 
   def _stable_target(self, target: float | None, rounded: int | None) -> tuple[float | None, int | None]:
     key = None if rounded is None else (target, rounded)
@@ -57,6 +62,7 @@ class SetSpeedFollower:
 
   def update(self, CS: car.CarState, LP_SP: custom.LongitudinalPlanSP, is_metric: bool) -> None:
     self.cruise_button = SendButtonState.none
+    self.announce = False
     if not self.enabled or not self.assist_mode:
       self.state = State.inactive
       return
@@ -78,6 +84,8 @@ class SetSpeedFollower:
     ready = CS.cruiseState.enabled and CS.cruiseState.speed > 0 and not CS.gasPressed and not CS.brakePressed
     if not ready or target is None:
       self.state = State.inactive
+      if not CS.cruiseState.enabled:
+        self.announced = None
       return
     if self.paused:
       self.state = State.holding
@@ -91,3 +99,5 @@ class SetSpeedFollower:
       self.state, self.cruise_button = State.decreasing, SendButtonState.decrease
     else:
       self.state = State.holding
+    if self.cruise_button != SendButtonState.none and target_rounded != self.announced:
+      self.announce, self.announced = True, target_rounded
