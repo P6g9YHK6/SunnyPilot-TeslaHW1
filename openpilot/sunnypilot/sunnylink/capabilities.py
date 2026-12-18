@@ -41,6 +41,7 @@ CAPABILITY_FIELDS = (
   "is_development",
   "tesla_has_vehicle_bus",
   "tesla_mads_stalk",
+  "tesla_set_speed_follow",
   "tesla_coop_steering_available",
   "has_stop_and_go",
   "stock_longitudinal",
@@ -67,6 +68,7 @@ CAPABILITY_LABELS: dict[str, str] = {
   "is_development": "Development branch",
   "tesla_has_vehicle_bus": "Tesla vehicle bus",
   "tesla_mads_stalk": "Tesla HW1 MADS stalk toggle",
+  "tesla_set_speed_follow": "Tesla HW1 set speed follows the speed limit",
   "tesla_coop_steering_available": "Tesla cooperative steering",
   "has_stop_and_go": "Stop and Go",
   "stock_longitudinal": "stock longitudinal",
@@ -219,6 +221,7 @@ def generate_capabilities(params: Params | None = None) -> dict:
       caps["has_icbm"] = bool(CP_SP.intelligentCruiseButtonManagementAvailable) and params.get_bool("IntelligentCruiseButtonManagement")
       caps["tesla_has_vehicle_bus"] = bool(CP_SP.flags & TeslaFlagsSP.HAS_VEHICLE_BUS)
       caps["tesla_mads_stalk"] = bool(CP_SP.flags & TeslaFlagsSP.MADS_STALK)
+      caps["tesla_set_speed_follow"] = bool(CP_SP.flags & TeslaFlagsSP.SET_SPEED_FOLLOW)
     except Exception:
       cloudlog.exception("capabilities: failed to deserialize CarParamsSPPersistent")
 
