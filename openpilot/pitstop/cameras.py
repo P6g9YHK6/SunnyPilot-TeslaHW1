@@ -58,7 +58,7 @@ class CameraGrabber:
       hit = self.cache.get(step)
       if hit is not None and time.monotonic() - hit[0] < MAX_AGE:
         return hit[1]
-      if not self._connect():
+      if not self._connect() or self.client is None:
         return None
       buf = self.client.recv(200)
       if buf is None:

@@ -86,7 +86,7 @@ function ckOnLive(res, status) {
 /* ---------- static DOM: annunciators, charts ---------- */
 
 const CK_ANN = [
-  // id, label, colour, blink
+  // id, label, color, blink
   ['engaged', 'ENGAGED', 'green'], ['lat', 'LAT', 'green'], ['long', 'LONG', 'green'], ['mads', 'MADS', 'cyan'],
   ['cruise', 'CRUISE', 'cyan'], ['follow', 'FOLLOW', 'green'],
   ['gas', 'GAS', 'amber'], ['brake', 'BRAKE', 'amber'], ['override', 'OVERRIDE', 'amber'],
@@ -171,10 +171,10 @@ function ckRenderDom() {
   }
 
   const flags = L ? L.flags : 0;
-  for (const [id, label, colour, blink] of CK_ANN) {
+  for (const [id, label, color, blink] of CK_ANN) {
     const el = document.getElementById(`ck-ann-${id}`);
     if (!el) continue;
-    let on = false, text = label, col = colour, info = false;
+    let on = false, text = label, col = color, info = false;
     if (id === 'cruise') on = !!(L && L.cruiseEnabled);
     else if (id === 'follow') {
       const st = L && L.follow && L.follow.state;
@@ -344,7 +344,7 @@ function ckDrawSpeed(cv) {
   ctx.lineTo(bx + bw, center + bh / 2); ctx.lineTo(bx, center + bh / 2); ctx.closePath(); ctx.fill(); ctx.stroke();
   ckText(ctx, v === null ? '---' : String(Math.round(v)), bx + bw / 2 + 2, center + 1, { size: S * 0.075, weight: 700 });
 
-  // header: the unit; under the tape: the target values in the colours of their markers
+  // header: the unit; under the tape: the target values in the colors of their markers
   ckText(ctx, ckSpdU().toUpperCase(), x0, S * 0.055, { size: S * 0.042, color: CKC.dim, align: 'left' });
   const val = (x, ok = true) => (ckNum(x) && ok ? String(Math.round(x * f)) : '---');
   const row = [['SET', val(sh.vSet, sh.vSet > 0), CKC.cyan], ['LIM', val(sh.vLimit), CKC.magenta], ['TGT', val(sh.vTarget), CKC.green]];
@@ -385,7 +385,7 @@ function ckDrawSteer(cv) {
   const range = [30, 90, 180, 360, 540].find(x => x >= need) || 540;
   CK.steerRange += (range - CK.steerRange) * 0.1;
   const sweep = 120 * Math.PI / 180;  // each side of straight up
-  const ang = deg => -Math.PI / 2 + Math.max(-1, Math.min(1, -deg / CK.steerRange)) * sweep;  // left (positive) is to the left
+  const needleAngle = deg => -Math.PI / 2 + Math.max(-1, Math.min(1, -deg / CK.steerRange)) * sweep;  // left (positive) is to the left
 
   // scale
   ctx.lineWidth = 2; ctx.strokeStyle = '#3a4554';
@@ -402,7 +402,7 @@ function ckDrawSteer(cv) {
   }
   // commanded bug and actual pointer
   const marker = (deg, color, filled, inset) => {
-    const a = ang(deg), rr = R - inset;
+    const a = needleAngle(deg), rr = R - inset;
     ctx.save(); ctx.translate(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); ctx.rotate(a + Math.PI / 2);
     ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-7, 12); ctx.lineTo(7, 12); ctx.closePath();  // tip on the arc

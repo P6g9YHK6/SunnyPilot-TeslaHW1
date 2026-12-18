@@ -39,7 +39,7 @@ def hotspot_active() -> bool:
 
 
 def hotspot_clients() -> int:
-  # the dnsmasq lease file is root only and there's no iw, so neighbours on wlan0 it has heard from
+  # the dnsmasq lease file is root only and there's no iw, so neighbors on wlan0 it has heard from
   try:
     out = subprocess.run(["ip", "neigh", "show", "dev", "wlan0"], capture_output=True, text=True, timeout=3).stdout
   except (OSError, subprocess.SubprocessError):

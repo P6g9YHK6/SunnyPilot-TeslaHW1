@@ -55,12 +55,12 @@ class TestLive(unittest.IsolatedAsyncioTestCase):
   async def watch(self, wid, path, ms=200):
     await self.ws.send_str(json.dumps({"watch": {"id": wid, "path": path, "ms": ms}}))
 
-  async def recv(self, timeout=1.0):
-    return json.loads((await self.ws.receive(timeout=timeout)).data)
+  async def recv(self, wait=1.0):
+    return json.loads((await self.ws.receive(timeout=wait)).data)
 
-  async def nothing(self, timeout=0.6):
-    with self.assertRaises(asyncio.TimeoutError):
-      await self.ws.receive(timeout=timeout)
+  async def nothing(self, wait=0.6):
+    with self.assertRaises(TimeoutError):
+      await self.ws.receive(timeout=wait)
 
   async def test_first_answer_then_only_changes(self):
     await self.watch("v", "/api/value?q=x")
@@ -75,7 +75,7 @@ class TestLive(unittest.IsolatedAsyncioTestCase):
     await self.recv()
     resp = await self.client.post("/api/value", json={"value": 7})
     self.assertEqual(200, resp.status)
-    self.assertEqual(7, (await self.recv(timeout=0.5))["data"]["value"])
+    self.assertEqual(7, (await self.recv(wait=0.5))["data"]["value"])
 
   async def test_path_params(self):
     await self.watch("i", "/api/item/abc")

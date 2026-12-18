@@ -89,7 +89,7 @@ class LiveHub:
 
 
 class Watch:
-  __slots__ = ("path", "ms", "due", "last", "force")
+  __slots__ = ("due", "force", "last", "ms", "path")
 
   def __init__(self, path: str, ms: int):
     self.path, self.ms, self.due, self.last, self.force = path, ms, 0., None, False
@@ -149,7 +149,7 @@ async def run_connection(hub: LiveHub, ws: web.WebSocketResponse) -> None:
           await ws.send_str(f'{{"id":{json.dumps(wid)},"status":{status},"data":{text}}}')
       try:
         await asyncio.wait_for(wake.wait(), TICK)
-      except asyncio.TimeoutError:
+      except TimeoutError:
         pass
   except (ConnectionResetError, RuntimeError):
     pass

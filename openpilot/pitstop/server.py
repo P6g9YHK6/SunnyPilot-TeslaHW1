@@ -58,7 +58,8 @@ async def access_log_middleware(request, handler):
     return web.json_response({"error": f"{type(e).__name__}: {e}"[:300], "path": request.path}, status=500)
 
 
-class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, DiagnosticMixin, LogMixin, UtilMixin, HotspotMixin, CameraMixin, LiveMixin):
+class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, DiagnosticMixin, LogMixin, UtilMixin, HotspotMixin,
+                    CameraMixin, LiveMixin):
 
   def __init__(self):
     self.params = Params()
