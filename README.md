@@ -32,25 +32,19 @@ If AGNOS versions differ, `op fork <N>` updates the OS automatically before rebo
 ## Upstream Updates
 | Upstream | Branch | Last Commit |
 |----------|--------|-------------|
-| [sunnypilot/sunnypilot](https://github.com/sunnypilot/sunnypilot) | `master` | `7f5446a81` (2026-12-09) |
-| [sunnypilot/opendbc](https://github.com/sunnypilot/opendbc) | `master` | `c9f9841e` (2026-12-05) |
+| [sunnypilot/sunnypilot](https://github.com/sunnypilot/sunnypilot) | `master` | `5e47de5df2` (2026-12-18) |
+| [sunnypilot/opendbc](https://github.com/sunnypilot/opendbc) | `master` | `4cae2ae0` (2026-12-18) |
 | [xnor-tech/openpilot](https://github.com/xnor-tech/openpilot) | `xnor-dev` | `eae878da2` (2026-04-25) |
 | [xnor-tech/opendbc](https://github.com/xnor-tech/opendbc) | `master-xnor` | `78039539` (2026-04-25) |
 | [xnor-tech/panda](https://github.com/xnor-tech/panda) | `master-xnor` | `56920ec6` (2026-04-11) |
 
-Needs AGNOS 20.8 since the 2026-12 sync. The device updates itself on the first boot.
-
-## Tesla Documentation
-| File | Purpose |
-|------|---------|
-| [`imports_to_maintain.md`](https://github.com/P6g9YHK6/opendbc/blob/master/opendbc/car/tesla/imports_to_maintain.md) | Tracks all HW1 changes from xnor-tech/StarPilot that must be preserved across upstream merges, with diff commands and merge checklist |
-| [`todo_HW1.md`](https://github.com/P6g9YHK6/opendbc/blob/master/opendbc/car/tesla/todo_HW1.md) | Improvement TODO list for Tesla HW1 (AP1) (Model S/X 2014-16) covering missing signals, safety, longitudinal/lateral control, UI, and more |
+Needs AGNOS 20.8-sunnypilot.1 since the 2026-12-18 sync. The device updates itself on the first boot.
 
 ## Features
 ### Tesla HW1
 - **Steering and cruise on HW1/AP1**, through the xnor harness.
-- **Cruise stalk switching:** a pull of the stalk while cruising turns steering on, the side button toggles it, a firm wheel turn ends steering only and cruise stays. Full MADS settings work on HW1.
-- **Set speed follows the speed limit (optional):** openpilot moves the car's own cruise set speed with stalk presses once a new limit has held for 2 s.
+- **Cruise stalk switching:** a pull of the stalk while cruising or its side button turns steering on, pushing the stalk away turns everything off, a firm wheel turn ends steering only and cruise stays. Full MADS settings work on HW1.
+- **Set speed follows the speed limit (optional):** openpilot moves the car's own cruise set speed with stalk presses once a new limit has held for 1.5 s. Needs Speed Limit Mode on Assist.
 - **Follow distance dial** on the stalk picks the driving personality.
 - **Blind spots from the parking sensors:** the corner and rear side sensors feed openpilot's blind spot checks, so lane changes wait for a clear side and the "Car in Blindspot" warning works.
 - **Car GPS fallback:** maps and navigation use the car's own GPS when the device has no fix.
@@ -58,7 +52,8 @@ Needs AGNOS 20.8 since the 2026-12 sync. The device updates itself on the first 
 ### Device
 - **PitStop:** a local web UI on the device (port 80), independent from sunnylink. Settings, diagnostics and system health, offline map downloads, navigation, model management, backups, updates and a CAN API.
 - **Navigation without comma prime:** set a destination from PitStop, routed from the car's position (OSRM, or Mapbox with your own token).
-- **Chestnut (USB GPU):** the big driving model runs on the chestnut accessory, with its status, link speed and GPU telemetry in PitStop. Upstream turned the big model off in 2026-12, this fork keeps it on.
+- **Chestnut (USB GPU):** a big driving model picked in PitStop runs on the chestnut accessory, with its status, link speed and GPU telemetry in PitStop.
+- **Network streaming (optional):** stream the car's messages to Cabana or PlotJuggler on a computer without SSH.
 - **`op fork`:** switch between forks from the device.
 
 ### Planned
