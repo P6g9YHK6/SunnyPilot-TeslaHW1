@@ -84,15 +84,14 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     self._mads_state = None
     self._boot_slot = None
     self._static_version = self._hash_static()
-    if not os.path.isdir(PITSTOP_DATA_DIR):
-      raise SystemExit(f"ERROR: {PITSTOP_DATA_DIR} does not exist")
     try:
+      os.makedirs(PITSTOP_DATA_DIR, exist_ok=True)  # not there yet on a fresh device
       test_file = os.path.join(PITSTOP_DATA_DIR, ".write_test")
       with open(test_file, "w") as f:
         f.write("test")
       os.remove(test_file)
     except Exception as e:
-      raise SystemExit(f"ERROR: {PITSTOP_DATA_DIR} is not writable: {e}") from e
+      raise SystemExit(f"ERROR: {PITSTOP_DATA_DIR} can't be created or written: {e}") from e
     for target in (
       self._model_manager_loop,
       self._device_state_loop,
@@ -237,10 +236,12 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
 def _setup_port_redirect():
   ipt = ["sudo", "iptables-legacy", "-t", "nat"]
   rule = ["-p", "tcp", "--dport", str(EXTERNAL_PORT), "-j", "REDIRECT", "--to-port", str(PORT)]
-  subprocess.run(ipt + ["-D", "PREROUTING"] + rule, capture_output=True)
-  subprocess.run(ipt + ["-A", "PREROUTING"] + rule, capture_output=True)
-  subprocess.run(ipt + ["-D", "OUTPUT", "-o", "lo"] + rule, capture_output=True)
-  subprocess.run(ipt + ["-A", "OUTPUT", "-o", "lo"] + rule, capture_output=True)
+  for chain in (["PREROUTING"], ["OUTPUT", "-o", "lo"]):
+    # drop the rule from a previous start first; that fails when there is none, which is fine
+    subprocess.run(ipt + ["-D"] + chain + rule, capture_output=True)
+    added = subprocess.run(ipt + ["-A"] + chain + rule, capture_output=True, text=True)
+    if added.returncode != 0:
+      logger.warning(f"port {EXTERNAL_PORT} redirect ({chain[0]}) failed, exit {added.returncode}: {added.stderr.strip()}")
 
 
 def main():
