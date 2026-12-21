@@ -2386,7 +2386,7 @@ html:not([data-theme="light"]) #nav-map .leaflet-tile-pane { filter: invert(1) h
 .vh-actions { display: flex; gap: 0.5rem; margin-top: 0.9rem; flex-wrap: wrap; }
 .dim { color: var(--text-muted); }
 .vh-verdict { text-align: center; min-width: 150px; }
-.vh-ring-wrap { position: relative; width: 116px; height: 116px; margin: 0 auto 0.4rem; }
+.vh-ring-wrap { position: relative; width: 116px; height: 116px; margin: 0 auto 0.4rem; flex-shrink: 0; }
 .vh-ring { width: 100%; height: 100%; transform: rotate(-90deg); }
 .vh-ring circle { fill: none; stroke-width: 9; }
 .vh-ring-bg { stroke: var(--surface3); }
@@ -2394,7 +2394,8 @@ html:not([data-theme="light"]) #nav-map .leaflet-tile-pane { filter: invert(1) h
 .vh-ring-seg.ok { stroke: var(--green); } .vh-ring-seg.warn { stroke: var(--orange); } .vh-ring-seg.bad { stroke: var(--red); }
 .vh-ring-label { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .vh-ring-label b { font-size: 1.6rem; line-height: 1; }
-.vh-ring-label span { font-size: 0.65rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em; }
+.vh-ring-label span { font-size: 0.65rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em;
+  max-width: 62%; text-align: center; line-height: 1.15; }  /* wraps at the space inside the ring, never past it */
 .vh-verdict-text { font-weight: 700; }
 .vh-verdict.ok .vh-verdict-text { color: var(--green); } .vh-verdict.warn .vh-verdict-text { color: var(--orange); }
 .vh-verdict.bad .vh-verdict-text { color: var(--red); } .vh-verdict.idle .vh-verdict-text { color: var(--text-dim); }
@@ -2469,6 +2470,8 @@ html:not([data-theme="light"]) #nav-map .leaflet-tile-pane { filter: invert(1) h
   .vh-hero-car { max-width: 260px; }
   .vh-verdict { display: flex; align-items: center; gap: 1rem; text-align: left; }
   .vh-ring-wrap { width: 84px; height: 84px; margin: 0; }
+  .vh-ring-label b { font-size: 1.3rem; }
+  .vh-ring-label span { font-size: 0.55rem; letter-spacing: 0.03em; }
   .vh-stepper { flex-direction: column; gap: 0.6rem; }
   .vh-step { display: grid; grid-template-columns: 34px 1fr; gap: 0 0.7rem; text-align: left; }
   .vh-step-node { grid-row: span 3; margin: 0; }
