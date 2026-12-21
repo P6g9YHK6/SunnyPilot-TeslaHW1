@@ -37,7 +37,7 @@ What this fork adds to sunnypilot.
 **Tesla HW1**
 - **Steering and cruise on HW1 (AP1)** through the xnor harness
 - **Cruise stalk switching:** a pull of the stalk while cruising turns steering on, the side button toggles it, a firm turn of the wheel ends steering only and cruise stays. Every MADS setting works on HW1
-- **Set speed follows the speed limit** (optional): openpilot moves the car's own cruise set speed with stalk presses once a new limit has held for 2 s
+- **Set speed follows the speed limit** (optional): openpilot moves the car's own cruise set speed with stalk presses almost as soon as a new limit shows up
 - **Follow distance dial** on the stalk picks the driving personality
 - **Blind spots from the parking sensors:** the corner and rear side sensors feed openpilot's blind spot checks, so lane changes wait for a clear side and the "Car in Blindspot" warning works
 - **Car GPS fallback:** maps and navigation use the car's own GPS when the device has no fix
@@ -75,7 +75,7 @@ Branches: `master` is what devices install, `dev` is where the work happens and 
 
 - **Cars:** Tesla Model S and Model X 2014-16 with Autopilot HW1 (AP1). Tested on a 2015 Model S and a 2016 Model X. HW2 may work but is untested; cars without Autopilot hardware (pre-AP) are not supported
 - **Hardware:** a comma 3X or comma 4 and the [xnor harness](https://xnor.shop) for HW1
-- **OS:** needs AGNOS 20.8 since the 2026-12 sync with sunnypilot. The device updates itself on the first boot
+- **OS:** needs AGNOS 20.8-sunnypilot.1 since the 2026-12-18 sync with sunnypilot. The device updates itself on the first boot
 - **PitStop** listens on port 80 of the device on every network it is on, with no password: use it on your own Wi-Fi or the device's hotspot, not on a shared network
 - **Safety:** the car's own limits still apply, and openpilot's panda safety code checks every command sent to the car. Steering and speed control can still do the wrong thing at any moment, so stay ready to take over
 - **Not upstream:** sunnypilot's and comma's docs, Discord and support are for their own software. Questions about this fork go to this repository's issues
@@ -85,8 +85,8 @@ Branches: `master` is what devices install, `dev` is where the work happens and 
 
 | Upstream | Branch | Last commit |
 |----------|--------|-------------|
-| [sunnypilot/sunnypilot](https://github.com/sunnypilot/sunnypilot) | `master` | `7f5446a81` (2026-12-09) |
-| [sunnypilot/opendbc](https://github.com/sunnypilot/opendbc) | `master` | `c9f9841e` (2026-12-05) |
+| [sunnypilot/sunnypilot](https://github.com/sunnypilot/sunnypilot) | `master` | `5e47de5df2` (2026-12-18) |
+| [sunnypilot/opendbc](https://github.com/sunnypilot/opendbc) | `master` | `4cae2ae0` (2026-12-18) |
 | [xnor-tech/openpilot](https://github.com/xnor-tech/openpilot) | `xnor-dev` | `eae878da2` (2026-04-25) |
 | [xnor-tech/opendbc](https://github.com/xnor-tech/opendbc) | `master-xnor` | `78039539` (2026-04-25) |
 | [xnor-tech/panda](https://github.com/xnor-tech/panda) | `master-xnor` | `56920ec6` (2026-04-11) |
