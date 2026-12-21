@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import os
 from typing import Any
@@ -161,13 +160,6 @@ class ModelMixin(PitStopBase):
       result["chestnutHardwareState"] = hw.state.value
       result["chestnutHardwareLabel"] = CHESTNUT_STATE_LABELS[hw.state]
       result["chestnutAvailable"] = hw.state in CHESTNUT_USABLE_STATES
-
-    raw = self.params.get("ModelStaticProvisioningStatus")
-    if raw:
-      try:
-        result["staticProvisioning"] = json.loads(raw)
-      except (ValueError, TypeError):
-        pass
 
     return web.json_response(result)
 

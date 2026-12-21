@@ -307,9 +307,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
                                                 "deviceState.chestnutPresent - the same VID/PID-only signal the " +
                                                 "model manager daemon itself uses), chestnutHardwareState/-Label/" +
                                                 "-Available when relevant (chestnutAvailable mirrors the same " +
-                                                "CHESTNUT_USABLE_STATES gate used for per-bundle selectability), " +
-                                                "and staticProvisioning (outcome of the post-update default-model " +
-                                                "self-heal, if any)"}},
+                                                "CHESTNUT_USABLE_STATES gate used for per-bundle selectability)"}},
         }
       },
       "/api/models/{name}": {
