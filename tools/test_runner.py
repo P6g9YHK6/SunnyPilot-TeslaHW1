@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 IGNORED = (
   ROOT / "openpilot/selfdrive/test/process_replay/test_processes.py",
   ROOT / "openpilot/tools/sim",
+  ROOT / "openpilot/third_party",  # sunnypilot: vendored packages, e.g. aiohttp.test_utils for pitstop
 )
 FAILURES = {"failed", "error", "xpassed"}
 CLASS_FIXTURES = ("setUpClass", "tearDownClass", "setup_class", "teardown_class")
