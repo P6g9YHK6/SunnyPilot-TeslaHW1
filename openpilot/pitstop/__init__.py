@@ -11,4 +11,6 @@ if importlib.util.find_spec("aiohttp") is None:
   # the copy has no compiled parts, so tell each package not to look for them
   for name in ("AIOHTTP", "MULTIDICT", "YARL", "PROPCACHE", "FROZENLIST"):
     os.environ.setdefault(f"{name}_NO_EXTENSIONS", "1")
-  sys.path.append(DEPS_DIR)  # after everything else, so it never replaces a package that is installed
+  # first in the path: aiohttp needs its own versions of yarl, multidict and the rest, and an older one installed
+  # for something else (like yarl in a CI .venv without aiohttp) would break it
+  sys.path.insert(0, DEPS_DIR)
