@@ -30,7 +30,7 @@ PLACES_FILE = "nav_places.json"
 MAX_RECENTS = 10
 MAX_FAVORITES = 50
 ROUTE_POINTS = 400
-ROUTING_CHOICES = ("auto", "mapbox", "comma", "osm")  # NavRouting, as navd reads it
+ROUTING_CHOICES = ("auto", "mapbox", "comma", "osm", "offline")  # NavRouting, as navd reads it
 FRESH_SECONDS = 3.
 MAPBOX_URL = "https://api.mapbox.com"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
@@ -153,8 +153,8 @@ class NavigationMixin(PitStopBase):
   def _nav_routing(self) -> str:
     """Who navd routes with, the way it decides (navd.RouteEngine.routing)."""
     choice = self._nav_routing_choice()
-    if choice == "osm":
-      return "osm"
+    if choice in ("osm", "offline"):
+      return choice
     if choice in ("auto", "mapbox") and self.params.get("NavMapboxToken"):
       return "mapbox"
     return "comma" if (self.params.get("PrimeType") or 0) > 0 else "osm"
@@ -193,6 +193,7 @@ class NavigationMixin(PitStopBase):
       "route_from_car": (getattr(self, "_tesla_route", None) or {}).get("state") in ("used", "line") and bool(destination)
                         and (destination or {}).get("source") == "tesla",
       "speed_limit": self._nav_speed_limit(),
+      "offline_route": getattr(self, "_offline_route", None),
       "places": {k: places[k] for k in ("home", "work", "favorites", "recents")},
     })
 

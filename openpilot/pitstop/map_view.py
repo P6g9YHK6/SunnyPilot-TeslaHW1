@@ -19,6 +19,8 @@ from aiohttp import web
 from .base import PitStopBase
 from .constants import PITSTOP_DATA_DIR
 from .mapd_tiles import TileStore, parse_tile_id, tile_id, tile_key
+from .offline_router import GraphStore, OfflineRouter
+from .tile_route import build_route
 
 logger = logging.getLogger("pitstop")
 
@@ -29,6 +31,7 @@ MAX_ZOOM_LEVEL = 2
 MAP_CACHE_DIR = os.path.join(PITSTOP_DATA_DIR, "map_cache")
 PREBUILD_LEVELS = (0, 1)
 PREBUILD_PAUSE = 0.2  # seconds between squares, the build runs at low priority on top of that
+ROUTE_SECONDS = 25.   # an offline route search gives up after this
 
 
 def level_for_zoom(zoom: int) -> int:
@@ -46,6 +49,10 @@ class MapMixin(PitStopBase):
     # one square at a time: in parallel they only slow each other down, and the first asked come first
     self._map_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="map")
     self._map_build_lock = threading.Lock()
+    self._graphs = GraphStore(self._tiles, cache_dir)
+    self._router = OfflineRouter(self._graphs)
+    self._route_request_time = None
+    self._offline_route: dict | None = None
 
   def _osm_country_at(self, lat: float, lon: float) -> dict | None:
     """The smallest country box around a position, from the list the Maps page caches."""
@@ -129,8 +136,8 @@ class MapMixin(PitStopBase):
       have = set()
     for name in have:
       # a square downloaded again has a new version: its old files go (the detailed level too)
-      if name.endswith(".json.gz") and name not in wanted:
-        parts = name[:-len(".json.gz")].split("_")
+      if name.endswith((".json.gz", ".npz")) and name not in wanted:
+        parts = name.removesuffix(".json.gz").removesuffix(".npz").split("_")
         if len(parts) == 4 and self._tiles.version(parse_tile_id(f"{parts[0]}_{parts[1]}")) != parts[3]:
           try:
             os.remove(os.path.join(self._map_cache_dir, name))
@@ -140,7 +147,54 @@ class MapMixin(PitStopBase):
       if name not in have:
         self._map_roads_body(key, level, version)
         return True
+    # then the road networks the offline router reads
+    for key in sorted(self._tiles.coverage()):
+      if not self._graphs.have(key):
+        with self._map_build_lock:
+          self._graphs.get(key)
+        return True
     return False
+
+  def map_route_step(self) -> bool:
+    """Answer navd's request for a route on the offline maps (NavRouteRequest kind offline), once per request."""
+    request = self.params.get("NavRouteRequest")
+    if not isinstance(request, dict) or request.get("kind") != "offline" or request.get("time") == self._route_request_time:
+      return False
+    self._route_request_time = request.get("time")
+    try:
+      start = (float(request["from"]["latitude"]), float(request["from"]["longitude"]))
+      end = (float(request["to"]["latitude"]), float(request["to"]["longitude"]))
+    except (KeyError, TypeError, ValueError):
+      return False
+    bearing = request["from"].get("bearing")
+    t0 = time.monotonic()
+    with self._map_build_lock:
+      found = self._router.route(start, end, bearing, deadline=t0 + ROUTE_SECONDS)
+      result = build_route(found["points"], self._tiles, found["seconds"] / 60) if found else None
+    took = time.monotonic() - t0
+    if not found or not result or not result.get("routes"):
+      on_maps = self._tiles.covered(*start) and self._tiles.covered(*end)
+      why = "no road found between them" if on_maps else "outside the offline maps"
+      self._offline_route = {"state": "none", "message": f"No offline route: {why}, using OpenStreetMap online",
+                             "at": time.time()}
+      logger.info(f"[ROUTE] no offline route ({why}), {took:.1f}s")
+      return True
+    self.params.put("NavRouteOverride", {"version": int(time.time() * 1000), "source": "offline",
+                                         "destination": {"latitude": end[0], "longitude": end[1]}, **result})
+    km = round(found["meters"] / 1000, 1)
+    self._offline_route = {"state": "used", "km": km, "minutes": round(found["seconds"] / 60), "at": time.time(),
+                           "message": f"Route made on the comma, {km} km"}
+    logger.info(f"[ROUTE] offline route {km} km, {found['seconds'] / 60:.0f} min, {found['expansions']} steps, {took:.1f}s")
+    return True
+
+  def _map_route_loop(self):
+    """Routes on the offline maps, when navd asks for one."""
+    while True:
+      try:
+        self.map_route_step()
+      except Exception:
+        logger.exception("[ROUTE] offline route failed")
+      time.sleep(1.)
 
   def _map_prebuild_loop(self):
     """While parked, build the coarse map squares ahead, at low priority."""

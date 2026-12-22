@@ -269,7 +269,10 @@ function nvRenderNotice() {
 function nvRouteSource() {
   const s = NV.state;
   if (s.route_from_car) return NV.tesla?.route?.state === 'line' ? "The car's route, without turns (off the offline maps)" : "The car's route";
-  const base = { mapbox: 'Route from Mapbox', comma: 'Route from comma', osm: 'Route from OpenStreetMap' }[s.routing] || '';
+  const off = s.offline_route;
+  if (s.routing === 'offline' && off) return escHtml(off.state === 'used' ? 'Route made on the comma' : off.message || '');
+  const base = { mapbox: 'Route from Mapbox', comma: 'Route from comma', osm: 'Route from OpenStreetMap',
+                 offline: 'Route made on the comma' }[s.routing] || '';
   const r = NV.tesla?.route;
   if (s.destination?.source === 'tesla' && r && r.state === 'stale') return `${base} (${escHtml(r.message || '')})`;
   return base;
@@ -686,6 +689,7 @@ function nvRenderSettings() {
           <option value="mapbox">Mapbox (needs a token, live traffic)</option>
           <option value="comma">comma (needs comma prime)</option>
           <option value="osm">OpenStreetMap (free, no traffic)</option>
+          <option value="offline">Offline, on the comma (no internet, no traffic)</option>
         </select>
       </label>
       <div id="nv-routing" class="nv-muted nv-small"></div>
@@ -717,6 +721,7 @@ function nvRenderSettingsLive() {
     mapbox: 'Mapbox, with your token (live traffic).',
     comma: "comma's navigation service (comma prime).",
     osm: 'the free OpenStreetMap routing service (no live traffic).',
+    offline: 'the comma itself, from the offline maps (no internet, no traffic). Outside them, OpenStreetMap online.',
   }[s.routing] || s.routing);
   if (s.routing_choice === 'mapbox' && !s.mapbox_token_set) routing.textContent += ' Mapbox needs a token (Advanced, below).';
   if (s.routing_choice === 'comma' && s.routing !== 'comma') routing.textContent += ' comma refused: no comma prime.';

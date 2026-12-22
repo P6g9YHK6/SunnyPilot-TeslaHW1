@@ -162,10 +162,11 @@ class TestEndpoints(unittest.TestCase):
       self.assertEqual(body, self.server._map_roads_body(key, 0, version))
 
   def test_prebuild(self):
-    self.assertTrue(self.server.map_prebuild_step())
-    self.assertTrue(self.server.map_prebuild_step())
+    for _ in range(3):  # the two coarse levels, then the road network for the offline router
+      self.assertTrue(self.server.map_prebuild_step())
     self.assertFalse(self.server.map_prebuild_step())
-    self.assertEqual(2, len(os.listdir(self.cache)))
+    self.assertEqual(3, len(os.listdir(self.cache)))
+    self.assertEqual(1, len([n for n in os.listdir(self.cache) if n.endswith(".npz")]))
     # a square downloaded again: its old files go and the new ones get built
     old = os.listdir(self.cache)
     with mock.patch.object(self.server._tiles, "version", return_value="new-1"):
