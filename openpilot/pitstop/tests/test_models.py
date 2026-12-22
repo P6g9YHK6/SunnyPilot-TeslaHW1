@@ -91,6 +91,35 @@ class TestModelSlots(unittest.TestCase):
     self.assertEqual([("SMALL", "qcom")], [(b["internalName"], b["source"]) for b in json.loads(res.text)])
 
 
+  def test_favorites_are_read_back(self):
+    s = Server(FakeParams(), chestnut_present=False)
+    run(s.handle_models_favorites(post("/api/models/favorites", {"refs": ["r1", "r7"]})))
+    res = run(s.handle_models_favorites(make_mocked_request("GET", "/api/models/favorites")))
+    self.assertEqual(["r1", "r7"], json.loads(res.text))
+
+  def test_delete_goes_by_ref_when_names_repeat(self):
+    twins = [bundle(1, "PM", "old", "old.pkl", "a"), bundle(2, "PM", "new", "new.pkl", "b")]
+    s = Server(FakeParams({"IsOffroad": True}), chestnut_present=False)
+
+    def delete(ref):
+      return run(s.handle_models_delete(make_mocked_request("DELETE", f"/api/models/PM?source=qcom&ref={ref}", match_info={"name": "PM"})))
+
+    with tempfile.TemporaryDirectory() as d:
+      for name in ("old.pkl", "new.pkl"):
+        open(os.path.join(d, name), "w").close()
+      with mock.patch.dict(CATALOG, {"qcom": twins}), mock.patch.object(models.Paths, "model_root", return_value=d), \
+           mock.patch.object(models, "get_selected_bundle", side_effect=lambda _, source: twins[0] if source == "qcom" else None):
+        self.assertEqual(["new.pkl"], json.loads(delete("new").text)["deleted"])
+        with self.assertRaises(web.HTTPConflict):
+          delete("old")
+      self.assertEqual(["old.pkl"], os.listdir(d))
+
+  def test_selected_chestnut_bundle_counts_as_compiled(self):
+    for selected in (None, bundle(7, "BIG", "r7")):
+      with mock.patch.object(models, "get_selected_bundle", return_value=selected), mock.patch.object(models, "chestnut_compiled", return_value=False):
+        self.assertEqual(selected is not None, models.chestnut_has_model(FakeParams()))
+
+
 class TestFileMatches(unittest.TestCase):
   def test_hash_is_cached_until_the_file_changes(self):
     with tempfile.TemporaryDirectory() as d:

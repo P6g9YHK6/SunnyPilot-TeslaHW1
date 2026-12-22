@@ -314,7 +314,10 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
         "delete": {
           "tags": ["models"],
           "summary": "Delete a cached model bundle's files",
-          "parameters": [{"name": "name", "in": "path", "required": True, "schema": {"type": "string"}}],
+          "parameters": [{"name": "name", "in": "path", "required": True, "schema": {"type": "string"}},
+                         {"name": "source", "in": "query", "schema": {"type": "string", "enum": ["qcom", "chestnut"]}},
+                         {"name": "ref", "in": "query", "schema": {"type": "string"},
+                          "description": "Bundle ref; send it when known, names are not unique"}],
           "responses": {"200": {"description": "OK"}, "404": {"description": "Bundle not found"},
                         "409": {"description": "Refused: offroad required, or this bundle is the currently active model"}},
         }

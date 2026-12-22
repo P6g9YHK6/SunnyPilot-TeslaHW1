@@ -17,7 +17,6 @@ from openpilot.common.hardware.usb import (CHESTNUT_SLOW_USB_MBPS, CHESTNUT_USAB
                                             get_chestnut_hardware_state, get_usb_state, is_chestnut_usb_id)
 from openpilot.common.params import ParamKeyFlag, ParamKeyType, UnknownKeyName
 from openpilot.common.version import get_build_metadata
-from openpilot.selfdrive.modeld.helpers import chestnut_compiled
 from openpilot.system.hardware.chestnut.status import GPU_TEMP_LIMIT, MEMORY_TEMP_LIMIT, TEMP_HYSTERESIS
 from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities
 from . import health
@@ -32,6 +31,7 @@ from opendbc.car.structs import car
 
 from .constants import STATIC_DIR, PITSTOP_DATA_DIR, BACKUP_DIR_NAME, EXTERNAL_PORT, PREBUILT_PATH
 from .logs import LogMixin
+from .models import chestnut_has_model
 from .utils import UtilMixin
 
 logger = logging.getLogger("pitstop")
@@ -533,7 +533,7 @@ class HandlerMixin(LogMixin, UtilMixin):
     except Exception:
       usb_state = []
     cs = self._chestnut_state
-    hw = get_chestnut_hardware_state(usb_state, cs, chestnut_compiled(), self.params.get_bool("ChestnutActive"))
+    hw = get_chestnut_hardware_state(usb_state, cs, chestnut_has_model(self.params), self.params.get_bool("ChestnutActive"))
 
     chestnut = None
     chestnut_usb = self._chestnut_usb_state(usb_state)

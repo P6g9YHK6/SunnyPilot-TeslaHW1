@@ -30,6 +30,11 @@ def _file_matches(path: str, sha256: str) -> bool:
   return _hash_cache[key] == sha256.lower()
 
 
+def chestnut_has_model(params) -> bool:
+  """A selected chestnut bundle is downloaded already compiled, so it counts like a built-in compiled big model."""
+  return chestnut_compiled() or get_selected_bundle(params, "chestnut") is not None
+
+
 class ModelMixin(PitStopBase):
 
   def _require_offroad(self):
@@ -69,7 +74,7 @@ class ModelMixin(PitStopBase):
       usb_state = get_usb_state()
     except Exception:
       usb_state = []
-    return get_chestnut_hardware_state(usb_state, self._chestnut_state, chestnut_compiled(), self.params.get_bool("ChestnutActive"))
+    return get_chestnut_hardware_state(usb_state, self._chestnut_state, chestnut_has_model(self.params), self.params.get_bool("ChestnutActive"))
 
   async def _source_bundles_async(self, source: str):
     # get_bundles_for_source() does a blocking requests.get(timeout=10) on a cache miss/
@@ -116,12 +121,14 @@ class ModelMixin(PitStopBase):
       bundles, source = await self._source_bundles_async(source)
     except Exception as e:
       raise web.HTTPInternalServerError(text=str(e)) from e
-    bundle = next((b for b in bundles if b.internalName == name), None)
+    # short names repeat in the catalog ("PM" is two models), so a client that knows the ref sends it
+    ref = request.query.get("ref")
+    bundle = next((b for b in bundles if (b.ref == ref if ref else b.internalName == name)), None)
     if bundle is None:
       raise web.HTTPNotFound(text=f"Bundle '{name}' not found")
     # files can be shared, so keep whatever either slot uses
     in_use = [get_selected_bundle(self.params, s) for s in ACTIVE_BUNDLE_KEYS]
-    if any(b is not None and b.internalName == name for b in in_use):
+    if any(b is not None and (b.ref == bundle.ref if b.ref and bundle.ref else b.internalName == bundle.internalName) for b in in_use):
       raise web.HTTPConflict(text=f"Cannot delete '{name}': it is the currently active model")
     model_dir = Paths.model_root()
     deleted = []
@@ -221,9 +228,8 @@ class ModelMixin(PitStopBase):
 
   async def handle_models_favorites(self, request):
     if request.method == "GET":
-      raw_b = self.params.get("ModelManager_Favs")
-      raw = raw_b.decode("utf-8", errors="replace") if isinstance(raw_b, bytes) else ""
-      refs = [r for r in raw.split(";") if r] if raw else []
+      raw = self.params.get("ModelManager_Favs") or ""
+      refs = [r for r in raw.split(";") if r]
       return web.json_response(refs)
     else:
       try:
