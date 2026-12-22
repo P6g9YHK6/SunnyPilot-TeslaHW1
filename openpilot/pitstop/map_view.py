@@ -119,7 +119,7 @@ class MapMixin(PitStopBase):
     deadline = time.monotonic() + SEARCH_SECONDS
     results = await asyncio.get_running_loop().run_in_executor(None, lambda: self._tiles.search(query, origin, deadline=deadline))
     for r in results:
-      r["address"] = "Street"
+      r.setdefault("address", "Street")
       r["type"] = "street"
     note = None
     if not results:
