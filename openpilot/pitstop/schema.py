@@ -577,6 +577,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
     ("delete", "/api/nav/favorites", "navigation", "Remove a favorite place"),
     ("delete", "/api/nav/recents", "navigation", "Clear recent destinations"),
     ("post", "/api/nav/token", "navigation", "Save the Mapbox token"),
+    ("post", "/api/nav/routing", "navigation", "Choose who routes: auto, mapbox, comma or osm"),
     ("post", "/api/nav/token/test", "navigation", "Test a Mapbox token"),
     ("get", "/api/tesla/status", "navigation", "Tesla link: account, car, the car's trip, send progress"),
     ("post", "/api/tesla/link", "navigation", "Tesla sign in (action start, finish, token), choose a car (select), settings"),

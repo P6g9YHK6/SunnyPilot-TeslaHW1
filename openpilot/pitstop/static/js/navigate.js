@@ -268,10 +268,10 @@ function nvRenderNotice() {
 
 function nvRouteSource() {
   const s = NV.state;
-  if (s.route_from_car) return "The car's route";
+  if (s.route_from_car) return NV.tesla?.route?.state === 'line' ? "The car's route, without turns (off the offline maps)" : "The car's route";
   const base = { mapbox: 'Route from Mapbox', comma: 'Route from comma', osm: 'Route from OpenStreetMap' }[s.routing] || '';
   const r = NV.tesla?.route;
-  if (s.destination?.source === 'tesla' && r && ['off_maps', 'stale'].includes(r.state)) return `${base} (${escHtml(r.message || '')})`;
+  if (s.destination?.source === 'tesla' && r && r.state === 'stale') return `${base} (${escHtml(r.message || '')})`;
   return base;
 }
 
@@ -680,6 +680,14 @@ function nvRenderSettings() {
     </section>
     <section class="nv-section">
       <h3 class="nv-h">Routing</h3>
+      <label class="nv-field">Routes come from
+        <select id="nv-routing-choice" onchange="nvSetRouting(this.value)">
+          <option value="auto">Automatic (Mapbox with a token, else comma, else OpenStreetMap)</option>
+          <option value="mapbox">Mapbox (needs a token, live traffic)</option>
+          <option value="comma">comma (needs comma prime)</option>
+          <option value="osm">OpenStreetMap (free, no traffic)</option>
+        </select>
+      </label>
       <div id="nv-routing" class="nv-muted nv-small"></div>
       <details class="nv-advanced">
         <summary>Advanced: Mapbox token</summary>
@@ -703,12 +711,16 @@ function nvRenderSettingsLive() {
   const s = NV.state;
   const routing = document.getElementById('nv-routing');
   if (!routing || !s) return;
-  routing.textContent = {
+  const choice = document.getElementById('nv-routing-choice');
+  if (choice && document.activeElement !== choice) choice.value = s.routing_choice || 'auto';
+  routing.textContent = 'Now: ' + ({
     mapbox: 'Mapbox, with your token (live traffic).',
     comma: "comma's navigation service (comma prime).",
-    osm: 'The free OpenStreetMap routing service (no live traffic).',
-  }[s.routing] || s.routing;
-  if (NV.tesla?.linked) routing.textContent += " When the destination comes from the car, the car's own route is used.";
+    osm: 'the free OpenStreetMap routing service (no live traffic).',
+  }[s.routing] || s.routing);
+  if (s.routing_choice === 'mapbox' && !s.mapbox_token_set) routing.textContent += ' Mapbox needs a token (Advanced, below).';
+  if (s.routing_choice === 'comma' && s.routing !== 'comma') routing.textContent += ' comma refused: no comma prime.';
+  if (NV.tesla?.linked) routing.textContent += " A destination from the car always follows the car's own route.";
   document.getElementById('nav-token-saved').innerHTML = s.mapbox_token_set
     ? `Saved token: <code>${escHtml(s.mapbox_token_masked)}</code>` : 'No Mapbox token saved.';
   document.getElementById('nav-token-remove').style.display = s.mapbox_token_set ? '' : 'none';
@@ -861,6 +873,14 @@ async function nvTeslaDoSignOut() {
   const r = await nvCall('/api/tesla/link', 'DELETE');
   if (!r.ok) { toast(r.data.error || 'Could not unlink', 'error'); return; }
   nvLinked(r.data);
+}
+
+async function nvSetRouting(choice) {
+  const r = await nvCall('/api/nav/routing', 'POST', { routing: choice });
+  if (!r.ok) { toast(r.data.error || 'Could not change the routing', 'error'); return; }
+  NV.state = { ...NV.state, routing: r.data.routing, routing_choice: r.data.routing_choice };
+  nvRenderSettingsLive();
+  toast('Routing changed, used from the next route', 'success');
 }
 
 function nvSetOnlineMode(mode) {

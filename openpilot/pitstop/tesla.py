@@ -14,7 +14,7 @@ from aiohttp import web
 
 from .base import PitStopBase
 from .mapd_tiles import meters, tile_key
-from .tile_route import build_route
+from .tile_route import build_route, single_step
 from .tesla_api import (REGIONS, TeslaClient, TeslaError, TeslaStore, authorize_url, destination_text, parse_callback, pkce_pair,
                         trip_from_drive_state)
 
@@ -32,6 +32,8 @@ ROUTE_END_M = 200.             # the car's route must end this close to its dest
 MIN_MATCHED = 0.7              # turns are only given when this much of the route is on the offline maps
 ARRIVED_M = 300.               # a stored route ending this close to the car is a finished trip
 NAME_M = 300.                  # the street named for a destination taken from the route's end
+NO_ROUTE = ("The car has no route right now. With the car off, Tesla keeps only a route the car already planned: " +
+            "set the destination on the car, or switch the car on")
 
 
 def near(a: dict | None, b: dict | None) -> bool:
@@ -295,29 +297,32 @@ class TeslaMixin(PitStopBase):
       logger.info("[TESLA] the car's route ends elsewhere, an old one: not used")
       return
     tiles = getattr(self, "_tiles", None)
-    if tiles is None:
-      return
-    result = build_route(points, tiles, trip.get("minutes_to_arrival"))
+    minutes = trip.get("minutes_to_arrival")
+    result = build_route(points, tiles, minutes) if tiles is not None else single_step(points, minutes)
+    line_only = result.get("matched", 0) < MIN_MATCHED
+    if line_only:
+      # off the offline maps the turns would be wrong, but the car's line is still the one to follow
+      result = single_step(points, minutes)
     steps = len(result["routes"][0]["legs"][0]["steps"]) if result.get("routes") else 0
-    if result.get("matched", 0) < MIN_MATCHED:
-      self.params.remove("NavRouteOverride")
-      self._tesla_route = {"state": "off_maps", "matched": result.get("matched"), "at": time.time(),
-                           "message": "The car's route leaves the offline maps, using the online route"}
-      logger.info(f"[TESLA] the car's route is only {result.get('matched', 0):.0%} on the offline maps: not used")
-      return
     self.params.put("NavRouteOverride", {
       "version": int(time.time() * 1000), "source": "tesla",
       "destination": {"latitude": trip["latitude"], "longitude": trip["longitude"]}, **result})
-    self._tesla_route = {"state": "used", "steps": steps, "matched": result["matched"], "at": time.time(),
-                         "km": round(result["routes"][0]["distance"] / 1000, 1), "message": "Following the car's route"}
-    logger.info(f"[TESLA] the car's route: {steps} steps, {result['matched']:.0%} on the offline maps")
+    km = round(result["routes"][0]["distance"] / 1000, 1)
+    if line_only:
+      self._tesla_route = {"state": "line", "matched": result.get("matched"), "km": km, "at": time.time(),
+                           "message": "Following the car's route, without turns: it leaves the offline maps"}
+      logger.info("[TESLA] the car's route is mostly off the offline maps: its line only, no turns")
+    else:
+      self._tesla_route = {"state": "used", "steps": steps, "matched": result["matched"], "km": km, "at": time.time(),
+                           "message": "Following the car's route"}
+      logger.info(f"[TESLA] the car's route: {steps} steps, {result['matched']:.0%} on the offline maps")
 
   def _tesla_trip_from_route(self, vehicle_id, drive_state: dict) -> dict | str:
     """The destination at the end of the route the car keeps, or why there is none."""
     route = self._tesla.active_route(vehicle_id)
     points = (route or {}).get("points") or []
     if len(points) < 2:
-      return "The car has no destination set"
+      return NO_ROUTE
     end = points[-1]
     car = (drive_state.get("latitude"), drive_state.get("longitude"))
     if None not in car and meters(car, end) < ARRIVED_M:
@@ -386,6 +391,21 @@ class TeslaMixin(PitStopBase):
     except Exception:
       return False
 
+  def _tesla_answer_route_request(self, vehicle_id) -> bool:
+    """navd left the car's line and asks for its new route: the car reroutes by itself, fetch that now."""
+    request = self.params.get("NavRouteRequest")
+    if not isinstance(request, dict) or request.get("time") == self._tesla_follow.get("request_time"):
+      return False
+    self._tesla_follow["request_time"] = request.get("time")
+    current = self._nav_current_destination()
+    if not current or current.get("source") != "tesla":
+      return False
+    trip = self._tesla_trip if self._tesla_trip and near(self._tesla_trip, current) else {
+      "latitude": current["latitude"], "longitude": current["longitude"]}
+    logger.info(f"[TESLA] off the car's route, fetching its new one (try {request.get('try')})")
+    self._tesla_route_job(vehicle_id, trip)
+    return True
+
   def _tesla_loop(self):
     logger.info("[LOOP] tesla follow started")
     follow = self._tesla_follow
@@ -401,7 +421,10 @@ class TeslaMixin(PitStopBase):
           continue
         follow["onroad"] = True
         data = self._tesla_store.load()
-        if not data.get("refresh_token") or not data.get("vehicle") or not data.get("auto_follow", True):
+        if not data.get("refresh_token") or not data.get("vehicle"):
+          continue
+        self._tesla_answer_route_request(data["vehicle"]["id"])
+        if not data.get("auto_follow", True):
           continue
         if time.monotonic() < follow["next"]:
           continue

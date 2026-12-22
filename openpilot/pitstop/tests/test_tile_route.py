@@ -159,6 +159,31 @@ class TestRouteJob(RouteCase):
     self.assertNotIn("NavRouteOverride", self.values)
     self.assertEqual("stale", (self.server._tesla_route or {}).get("state"))
 
+  def test_route_off_the_maps_is_still_followed(self):
+    # the car's line goes where no offline map is: no turns, but navd follows the line, never an online route
+    self.client.active_route.return_value = {"points": [list(at(3000, 3000)), list(at(1000, 1000)), list(at(400, 0))], "marks": []}
+    self.server._tesla_route_job(1, self.trip)
+    override = self.values["NavRouteOverride"]
+    steps = override["routes"][0]["legs"][0]["steps"]
+    self.assertEqual(["depart", "arrive"], [st["maneuver"]["type"] for st in steps])
+    self.assertEqual(120, override["routes"][0]["duration"])
+    self.assertEqual("line", (self.server._tesla_route or {}).get("state"))
+
+  def test_answers_navd_when_off_the_line(self):
+    self.server._nav_apply_destination({"name": "Side Road", "address": "", "latitude": self.trip["latitude"],
+                                        "longitude": self.trip["longitude"]}, source="tesla")
+    self.client.active_route.return_value = {"points": [list(p) for p in line((0, -400), (0, 0), (400, 0), step=10)], "marks": []}
+    self.assertFalse(self.server._tesla_answer_route_request(1))  # nothing asked
+    self.values["NavRouteRequest"] = {"time": 1.0, "try": 1}
+    self.assertTrue(self.server._tesla_answer_route_request(1))
+    self.client.active_route.assert_called_once_with(1)
+    self.assertIn("NavRouteOverride", self.values)
+    self.assertFalse(self.server._tesla_answer_route_request(1))  # the same request is answered once
+    # a destination set in PitStop is routed by navd, not by the car
+    self.server._nav_apply_destination({"name": "y", "address": "", "latitude": 46.0, "longitude": 6.0}, source="pitstop")
+    self.values["NavRouteRequest"] = {"time": 2.0, "try": 1}
+    self.assertFalse(self.server._tesla_answer_route_request(1))
+
   def test_route_due(self):
     self.server._nav_apply_destination({"name": "x", "address": "", "latitude": self.trip["latitude"],
                                         "longitude": self.trip["longitude"]}, source="tesla")

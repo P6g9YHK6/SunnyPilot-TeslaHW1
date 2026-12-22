@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 
 from openpilot.pitstop.map_view import MapMixin, level_for_zoom
@@ -170,6 +171,21 @@ class TestEndpoints(unittest.TestCase):
     with mock.patch.object(self.server._tiles, "version", return_value="new-1"):
       self.assertTrue(self.server.map_prebuild_step())
       self.assertTrue(all(name not in os.listdir(self.cache) for name in old))
+
+  def test_routing_choice(self):
+    values = {"NavMapboxToken": "pk.mine"}
+    params = mock.MagicMock()
+    params.get.side_effect = values.get
+    params.put.side_effect = values.__setitem__
+    self.server.params = params
+    self.assertEqual("mapbox", self.server._nav_routing())
+    req = make_mocked_request("POST", "/api/nav/routing")
+    req.json = mock.AsyncMock(return_value={"routing": "osm"})
+    body = json.loads(asyncio.run(self.server.handle_nav_routing(req)).body)
+    self.assertEqual(("osm", "osm"), (body["routing_choice"], body["routing"]))
+    req.json = mock.AsyncMock(return_value={"routing": "offline-ish"})
+    with self.assertRaises(web.HTTPBadRequest):
+      asyncio.run(self.server.handle_nav_routing(req))
 
   def test_search_is_offline_first(self):
     resp = self.get(self.server.handle_nav_search, "/api/nav/search?q=rhodanie")
