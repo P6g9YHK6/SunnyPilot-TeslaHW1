@@ -1,15 +1,33 @@
 /* ============ MODELS ============ */
-/* The device keeps one selected model per slot: "qcom" runs on the comma's own GPU, "chestnut" on the
-   external GPU. The model manager downloads a requested model into the slot whose catalog it comes from,
-   so both slots can be managed here; the list shows one slot's catalog at a time. */
+/* The device keeps one selected model per slot: small ("qcom") runs on the comma's own GPU, large ("chestnut")
+   on the external GPU. The model manager downloads a requested model into the slot whose catalog it comes from,
+   so both can be managed here whether or not the external GPU is connected. */
 const MODEL_SLOTS = {
-  qcom: { label: 'On-device', sub: "the comma's own GPU" },
-  chestnut: { label: 'Chestnut', sub: 'external GPU, big models' },
+  qcom: { label: 'Small model', plural: 'small models', runs: "The comma's own GPU" },
+  chestnut: { label: 'Large model', plural: 'large models', runs: 'External GPU' },
 };
+const MODEL_SORTS = { newest: 'Newest first', oldest: 'Oldest first', name: 'Name, A to Z', cached: 'Downloaded first' };
+const MODEL_GROUPS = { folder: 'Collection', year: 'Year', none: 'No groups' };
+const MODEL_ENVS = { release: 'Release', master: 'Master', development: 'Development' };
+/* A filter is only offered when the list has more than one value for it */
+const MODEL_FACETS = [
+  { key: 'folder', label: 'Collection', of: b => bundleFolder(b) || 'Other' },
+  { key: 'year', label: 'Year', of: b => modelYear(b) },
+  { key: 'env', label: 'Release channel', of: b => MODEL_ENVS[b.environment] || b.environment || 'Unknown' },
+  { key: 'gen', label: 'Generation', of: b => `Gen ${b.generation ?? '?'}` },
+];
 let modelsData = null;   // { active, bundles, favorites, slot }
 let modelsSlot = null;   // slot picked by the user; null follows the one the device uses
+let modelsLoadId = 0;    // only the latest load may draw
+const modelsCatalog = {};  // slot -> its last list, so switching is instant
+const modelsFilters = { qcom: newModelFilter(), chestnut: newModelFilter() };
+const modelsOpen = {};   // group headers the user opened or closed
+const modelsView = {
+  sort: savedChoice('pitstop_model_sort', MODEL_SORTS, 'newest'),
+  group: savedChoice('pitstop_model_group', MODEL_GROUPS, 'folder'),
+};
 let modelsProgressInterval = null;
-let modelsDoneBundle = null;  // the finished download already reloaded for, so it can't loop
+let modelsDoneBundle = null;  // ref of the ended download that was already handled
 let modelsStatus = { is_offroad: true, offroad_mode: false, engaged: false };
 let modelsStatusInterval = null;
 
@@ -18,13 +36,22 @@ function stopModelsProgressPoll() {
 }
 
 function modelsLocked() { return !modelsStatus.is_offroad; }
-function slotsKey(active) { return Object.entries(active.slots || {}).map(([k, v]) => `${k}:${v ? v.internalName : ''}`).join(','); }
+function slotsKey(active) { return Object.entries(active.slots || {}).map(([k, v]) => `${k}:${v ? v.ref || v.internalName : ''}`).join(','); }
 function bundleFolder(b) { return ((b.overrides || []).find(o => o.key === 'folder') || {}).value || ''; }
 function splitModelName(b) {
   const name = b.displayName || b.internalName || '';
   const m = name.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
   return m ? { title: m[1], date: m[2] } : { title: name, date: '' };
 }
+function newModelFilter() { return { fav: false, cached: false, folder: new Set(), year: new Set(), env: new Set(), gen: new Set() }; }
+function savedChoice(key, choices, fallback) {
+  const v = localStorage.getItem(key);
+  return Object.hasOwn(choices, v) ? v : fallback;
+}
+function modelTime(b) { return Date.parse(splitModelName(b).date) || 0; }
+function modelYear(b) { const t = modelTime(b); return t ? String(new Date(t).getFullYear()) : 'No date'; }
+/* short names repeat in the catalog, the ref doesn't */
+function sameModel(a, b) { return !!a && !!b && (a.ref && b.ref ? a.ref === b.ref : a.internalName === b.internalName); }
 /* With the chestnut selected but not usable, the device drives on the on-device model */
 function drivingSlot(active) {
   if (active.activeSource === 'chestnut' && active.chestnutAvailable === false) return 'qcom';
@@ -50,6 +77,7 @@ function startModelsStatusPoll() {
         await loadModels({ quiet: true });
       } else if (statusChanged) {
         renderModelsOffroadBanner();
+        renderModelSlots();
         updateModelsToolbar();
         renderModelList();
       }
@@ -98,58 +126,198 @@ async function setForceOffroad(on) {
   }
 }
 
+/* Which model drives. An empty large slot does not fall back to the selected small model: with the external GPU
+   connected the comma then runs its built-in one. */
+function modelDriver(a) {
+  const small = a.slots?.qcom, large = a.slots?.chestnut;
+  const name = b => `<b>${escHtml(splitModelName(b).title)}</b>`;
+  const parked = modelsStatus.is_offroad;
+  const verb = parked ? 'will drive' : 'is driving';
+  const smallName = small ? name(small) : 'the built-in small model';
+  const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+  if (!a.chestnutPresent) {
+    return { slot: 'qcom', text: `${cap(smallName)} ${verb}: no external GPU is connected.${large ? ` ${name(large)} takes over once it is.` : ''}` };
+  }
+  if (!large) return { slot: null, text: `The built-in small model ${verb}: the external GPU is connected, but no large model is selected.` };
+  if (!parked && a.chestnutAvailable === false) {
+    return { slot: 'qcom', text: `${cap(smallName)} is driving: the external GPU isn't ready (${escHtml(a.chestnutHardwareLabel || 'unknown state')}).` };
+  }
+  return { slot: 'chestnut', text: `${name(large)} ${verb} on the external GPU. ${cap(smallName)} takes over if the GPU fails.` };
+}
+
 function renderModelSlots() {
-  const el = document.getElementById('model-slots');
   const a = modelsData.active;
-  const slots = ['qcom', 'chestnut'];
-  const driving = drivingSlot(a);
-  el.innerHTML = slots.map(slot => {
+  const driver = modelDriver(a);
+  document.getElementById('model-driver').innerHTML = driver.text;
+  document.getElementById('model-slots').innerHTML = Object.keys(MODEL_SLOTS).map(slot => {
     const b = (a.slots || {})[slot];
-    const name = b ? splitModelName(b) : { title: 'Default model', date: '' };
-    const notReady = slot === 'chestnut' && (!a.chestnutPresent || a.chestnutAvailable === false);
-    const badge = notReady ? '<span class="slot-badge slot-badge-warn">Not ready</span>'
-      : slot === driving ? '<span class="slot-badge slot-badge-on">Driving</span>' : '<span class="slot-badge">Standby</span>';
-    const meta = b ? [`Gen ${b.generation ?? '?'}`, fmtRunner(b.runner), b.environment, b.is20hz ? '20 Hz' : ''].filter(Boolean).map(escHtml).join(' &middot; ') : 'built in';
+    const large = slot === 'chestnut';
+    const name = b ? splitModelName(b) : { title: large ? 'None selected' : 'Built-in', date: '' };
+    const badge = slot === driver.slot ? `<span class="slot-badge slot-badge-on">${modelsStatus.is_offroad ? 'Will drive' : 'Driving'}</span>`
+      : large && !a.chestnutPresent ? '<span class="slot-badge slot-badge-warn">GPU not connected</span>'
+      : !b ? '' : large ? '<span class="slot-badge slot-badge-warn">GPU not ready</span>'
+      : `<span class="slot-badge">${driver.slot ? 'Backup' : 'Not used'}</span>`;
     const shown = slot === modelsData.slot;
-    return `<button class="model-slot${shown ? ' shown' : ''}" onclick="switchModelSlot('${slot}')">
+    return `<button class="model-slot${shown ? ' shown' : ''}" role="tab" aria-selected="${shown}" onclick="switchModelSlot('${slot}')">
       <div class="model-slot-head"><span class="model-slot-label">${MODEL_SLOTS[slot].label}</span>${badge}</div>
-      <div class="model-slot-sub">${MODEL_SLOTS[slot].sub}</div>
       <div class="model-slot-name">${escHtml(name.title)}</div>
-      <div class="model-slot-meta">${name.date ? escHtml(name.date) + ' &middot; ' : ''}${meta}</div>
+      <div class="model-slot-meta">${name.date ? escHtml(name.date) + ' &middot; ' : ''}${MODEL_SLOTS[slot].runs}</div>
     </button>`;
   }).join('');
 }
 
 function switchModelSlot(slot) {
-  if (modelsData && modelsData.slot === slot) return;
+  if (!modelsData || modelsData.slot === slot) return;
   modelsSlot = slot;
-  document.getElementById('model-list').innerHTML = '<p style="color:var(--text-dim)">Loading…</p>';
+  document.getElementById('model-search').value = '';
+  toggleSearchClear('model');
+  modelsData = { ...modelsData, slot, bundles: modelsCatalog[slot] || [] };
+  renderModelSlots();
+  updateModelsToolbar();
+  if (modelsCatalog[slot]) renderModelList();
+  else document.getElementById('model-list').innerHTML = '<p style="color:var(--text-dim)">Loading…</p>';
   loadModels({ quiet: true });
 }
 
-function renderModelsChestnutBanner() {
-  const el = document.getElementById('models-chestnut-banner');
-  if (!el) return;
-  el.innerHTML = '';  // the post-update self-heal that filled this is gone on this branch
+/* ---- Filter, sort and group ---- */
+function modelMatches(b, skip) {
+  const f = modelsFilters[modelsData.slot];
+  if (f.fav && !modelsData.favorites.includes(b.ref)) return false;
+  if (f.cached && !b.isCached) return false;
+  if (MODEL_FACETS.some(x => x.key !== skip && f[x.key].size && !f[x.key].has(x.of(b)))) return false;
+  const q = (document.getElementById('model-search').value || '').trim().toLowerCase();
+  return !q || [b.displayName, b.internalName, bundleFolder(b)].some(t => (t || '').toLowerCase().includes(q));
+}
+
+function sortModels(bundles) {
+  const newest = (a, b) => modelTime(b) - modelTime(a) || b.index - a.index;
+  const by = {
+    newest,
+    oldest: (a, b) => newest(b, a),
+    name: (a, b) => splitModelName(a).title.localeCompare(splitModelName(b).title, undefined, { numeric: true }) || newest(a, b),
+    cached: (a, b) => !!b.isCached - !!a.isCached || newest(a, b),
+  };
+  return [...bundles].sort(by[modelsView.sort]);
+}
+
+/* [label, models] in the order of their first model; by name, the groups go by name too */
+function groupModels(sorted) {
+  const facet = MODEL_FACETS.find(x => x.key === modelsView.group);
+  if (!facet) return [['', sorted]];
+  const groups = new Map();
+  sorted.forEach(b => { const g = facet.of(b); groups.set(g, [...(groups.get(g) || []), b]); });
+  const out = [...groups];
+  return modelsView.sort === 'name' ? out.sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true })) : out;
+}
+
+function modelFacets() {
+  return MODEL_FACETS.map(x => {
+    const values = [...new Set(modelsData.bundles.map(x.of))]
+      .sort((a, b) => ['year', 'gen'].includes(x.key) ? b.localeCompare(a, undefined, { numeric: true }) : a.localeCompare(b));
+    const matching = modelsData.bundles.filter(b => modelMatches(b, x.key));
+    return { ...x, values: values.map(v => ({ v, n: matching.filter(b => x.of(b) === v).length })) };
+  }).filter(x => x.values.length > 1);
+}
+
+function modelFacetPicks() {
+  const f = modelsFilters[modelsData.slot];
+  return MODEL_FACETS.flatMap(x => [...f[x.key]].map(v => ({ key: x.key, v })));
+}
+
+function modelChip(label, on, action, attrs = '') {
+  return `<button class="mdl-chip${on ? ' on' : ''}" aria-pressed="${on}" onclick="${action}" ${attrs}>${label}</button>`;
 }
 
 function updateModelsToolbar() {
   const locked = modelsLocked();
-  ['model-clear-cache-btn', 'model-use-default-btn'].forEach(id => {
-    const btn = document.getElementById(id);
-    if (!btn) return;
-    btn.disabled = locked;
-    btn.title = locked ? 'Requires offroad' : '';
-  });
-  const count = document.getElementById('model-cache-size');
-  if (count && modelsData) {
-    const n = modelsData.bundles.length, cached = modelsData.bundles.filter(b => b.isCached).length;
-    const usual = [...usualTags(modelsData.bundles)].join(', ');
-    count.textContent = `${n} model${n !== 1 ? 's' : ''} · ${cached} downloaded${usual ? ` · ${usual} unless noted` : ''}`;
-  }
+  const clear = document.getElementById('model-clear-cache-btn');
+  clear.disabled = locked;
+  clear.title = locked ? 'Requires offroad' : '';
+  const f = modelsFilters[modelsData.slot];
+  const picks = modelFacetPicks();
+  const favs = modelsData.bundles.filter(b => modelsData.favorites.includes(b.ref)).length;
+  const cached = modelsData.bundles.filter(b => b.isCached).length;
+  document.getElementById('model-search').placeholder = `Search ${MODEL_SLOTS[modelsData.slot].plural}…`;
+  document.getElementById('model-bar').innerHTML =
+    modelChip(`&#9733; Favorites <i>${favs}</i>`, f.fav, "toggleModelFlag('fav')") +
+    modelChip(`&#10003; Downloaded <i>${cached}</i>`, f.cached, "toggleModelFlag('cached')") +
+    modelChip(`Filters${picks.length ? ` <i>${picks.length}</i>` : ''}`, picks.length > 0, 'openModelFilters()', 'aria-haspopup="dialog"') +
+    modelChip(`Sort: ${MODEL_SORTS[modelsView.sort]}`, false, 'openModelSort()', 'aria-haspopup="dialog"');
+  document.getElementById('model-active-filters').innerHTML = picks.map(p =>
+    `<button class="mdl-chip on" data-v="${escHtml(p.v)}" onclick="toggleModelFacet('${p.key}', this.dataset.v)" aria-label="Remove filter ${escHtml(p.v)}">${escHtml(p.v)} &#10005;</button>`).join('');
+}
+
+function modelsFilterChanged() {
+  updateModelsToolbar();
+  renderModelList();
+  if (document.getElementById('model-filter-sheet')) renderModelFilterSheet();
+}
+function toggleModelFlag(key) {
+  const f = modelsFilters[modelsData.slot];
+  f[key] = !f[key];
+  modelsFilterChanged();
+}
+function toggleModelFacet(key, value) {
+  const set = modelsFilters[modelsData.slot][key];
+  if (!set.delete(value)) set.add(value);
+  modelsFilterChanged();
+}
+function clearModelFilters() {
+  modelsFilters[modelsData.slot] = newModelFilter();
+  document.getElementById('model-search').value = '';
+  toggleSearchClear('model');
+  modelsFilterChanged();
+}
+
+function openModelFilters() {
+  showModal(`Filter ${MODEL_SLOTS[modelsData.slot].plural}`, '<div class="mdl-sheet" id="model-filter-sheet"></div>', []);
+  renderModelFilterSheet();
+}
+function renderModelFilterSheet() {
+  const f = modelsFilters[modelsData.slot];
+  const sheet = document.getElementById('model-filter-sheet');
+  const scroll = sheet.querySelector('.mdl-sheet-body')?.scrollTop || 0;
+  const n = modelsData.bundles.filter(b => modelMatches(b)).length;
+  sheet.innerHTML = `<div class="mdl-sheet-body">
+      <h4>Show only</h4>
+      <div class="mdl-chips">${modelChip('&#9733; Favorites', f.fav, "toggleModelFlag('fav')")}${modelChip('&#10003; Downloaded', f.cached, "toggleModelFlag('cached')")}</div>
+      ${modelFacets().map(x => `<h4>${x.label}</h4><div class="mdl-chips">${x.values.map(({ v, n: count }) =>
+        modelChip(`${escHtml(v)} <i>${count}</i>`, f[x.key].has(v), `toggleModelFacet('${x.key}', this.dataset.v)`,
+          `data-v="${escHtml(v)}"${count || f[x.key].has(v) ? '' : ' disabled'}`)).join('')}</div>`).join('')}
+    </div>
+    <div class="mdl-sheet-foot">
+      <button class="btn" onclick="clearModelFilters()">Clear all</button>
+      <button class="btn btn-primary" onclick="closeModal()">Show ${n} model${n === 1 ? '' : 's'}</button>
+    </div>`;
+  sheet.querySelector('.mdl-sheet-body').scrollTop = scroll;
+}
+
+function openModelSort() {
+  const row = (kind, choices) => Object.entries(choices).map(([k, label]) =>
+    modelChip(label, modelsView[kind] === k, `setModelView('${kind}', '${k}')`)).join('');
+  showModal('Sort and group', `<div class="mdl-sheet"><div class="mdl-sheet-body">
+      <h4>Sort by</h4><div class="mdl-chips">${row('sort', MODEL_SORTS)}</div>
+      <h4>Group by</h4><div class="mdl-chips">${row('group', MODEL_GROUPS)}</div>
+    </div>
+    <div class="mdl-sheet-foot"><button class="btn btn-primary" onclick="closeModal()">Done</button></div></div>`, []);
+}
+function setModelView(kind, value) {
+  modelsView[kind] = value;
+  localStorage.setItem(`pitstop_model_${kind}`, value);
+  updateModelsToolbar();
+  renderModelList();
+  openModelSort();
+}
+
+function toggleModelGroup(btn) {
+  const open = btn.getAttribute('aria-expanded') !== 'true';
+  modelsOpen[`${modelsData.slot}|${modelsView.group}|${btn.dataset.v}`] = open;
+  btn.setAttribute('aria-expanded', open);
+  btn.nextElementSibling.classList.toggle('hidden', !open);
 }
 
 async function loadModels(opts = {}) {
+  const id = ++modelsLoadId;
   // the first list can take seconds while the device checks the downloaded files
   if (!modelsData) document.getElementById('model-list').innerHTML = '<p style="color:var(--text-dim)">Loading models…</p>';
   try {
@@ -158,17 +326,20 @@ async function loadModels(opts = {}) {
       api('/api/models/favorites'),
       api('/api/status', { silent: true }),
     ]);
-    modelsStatus = status;
     const slot = modelsSlot || active.activeSource || 'qcom';
-    const bundles = await api(`/api/models?source=${slot}`);
-    modelsData = { active, bundles: bundles || [], favorites: favorites || [], slot };
+    const bundles = await api(`/api/models?source=${slot}`) || [];
+    modelsCatalog[slot] = bundles;
+    if (id !== modelsLoadId) return;
+    modelsStatus = status;
+    modelsData = { active, bundles, favorites: favorites || [], slot };
 
     renderModelsOffroadBanner();
     renderModelSlots();
-    renderModelsChestnutBanner();
     updateModelsToolbar();
     renderModelList();
     startModelsStatusPoll();
+    const other = slot === 'qcom' ? 'chestnut' : 'qcom';
+    if (!modelsCatalog[other]) api(`/api/models?source=${other}`, { silent: true }).then(l => { modelsCatalog[other] ||= l; }).catch(() => {});
 
     if (!opts.quiet) {
       checkDownloadProgress();
@@ -176,82 +347,92 @@ async function loadModels(opts = {}) {
       modelsProgressInterval = setInterval(checkDownloadProgress, 2000);
     }
   } catch (e) {
-    document.getElementById('model-list').innerHTML = '<p style="color:var(--text-dim)">Failed to load models.</p>';
+    if (id === modelsLoadId) document.getElementById('model-list').innerHTML = '<p style="color:var(--text-dim)">Failed to load models.</p>';
   }
 }
 
 function renderModelList() {
   if (!modelsData) return;
-  const q = (document.getElementById('model-search').value || '').toLowerCase();
-  const bundles = modelsData.bundles.filter(b => !q ||
-    (b.displayName || '').toLowerCase().includes(q) ||
-    (b.internalName || '').toLowerCase().includes(q) ||
-    bundleFolder(b).toLowerCase().includes(q));
-  renderBundleList(bundles);
-}
-
-function renderBundleList(bundles) {
   const container = document.getElementById('model-list');
-  if (!bundles.length) {
-    container.innerHTML = `<p style="color:var(--text-dim)">${modelsData.bundles.length ? 'No model matches the search.' : 'No models available. Try refreshing.'}</p>`;
+  const slot = modelsData.slot;
+  const f = modelsFilters[slot];
+  const narrowed = f.fav || f.cached || modelFacetPicks().length > 0 || !!document.getElementById('model-search').value.trim();
+  if (!modelsData.bundles.length) {
+    container.innerHTML = '<p style="color:var(--text-dim)">No models available. Try refreshing the list.</p>';
     return;
   }
-  const slot = modelsData.slot;
+  const found = sortModels(modelsData.bundles.filter(b => modelMatches(b)));
+  const count = `<div class="mdl-count"><span>${narrowed ? `${found.length} of ${modelsData.bundles.length}` : found.length} ${MODEL_SLOTS[slot].plural}</span>${
+    narrowed ? '<button class="btn" onclick="clearModelFilters()">Clear filters</button>' : ''}</div>`;
+  if (!found.length) {
+    container.innerHTML = `${count}<p style="color:var(--text-dim)">No model matches these filters.</p>`;
+    return;
+  }
   const selected = (modelsData.active.slots || {})[slot];
   const usual = usualTags(modelsData.bundles);
-  const favSet = new Set(modelsData.favorites);
+  const groups = groupModels(found);
+  const html = groups.map(([label, items], i) => {
+    const cards = `<div class="model-folder">${items.map(b => modelCard(b, selected, usual)).join('')}</div>`;
+    if (!label) return cards;
+    // long lists start folded, except the first group and the one with the selected model
+    const open = modelsOpen[`${slot}|${modelsView.group}|${label}`] ?? (narrowed || i === 0 || items.some(b => sameModel(b, selected)));
+    return `<section class="mdl-group">
+      <button class="mdl-group-head" data-v="${escHtml(label)}" aria-expanded="${open}" onclick="toggleModelGroup(this)"><span>${escHtml(label)}</span><i>${items.length}</i></button>
+      <div class="${open ? '' : 'hidden'}">${cards}</div>
+    </section>`;
+  }).join('');
+  container.innerHTML = count + (narrowed ? '' : defaultModelCard(slot, selected)) + html;
+}
+
+/* The way back to no selection, as the first entry of the list */
+function defaultModelCard(slot, selected) {
+  const large = slot === 'chestnut';
+  const action = selected
+    ? `<button class="btn" ${modelsLocked() ? 'disabled title="Requires offroad"' : ''} onclick="selectDefaultModel()">${large ? 'Use none' : 'Use built-in'}</button>`
+    : '<span class="model-badge active-model">Selected</span>';
+  return `<div class="model-item mdl-default${selected ? '' : ' model-item-active'}">
+    <div class="model-item-info">
+      <div class="model-item-name">${large ? 'No large model' : 'Built-in small model'}</div>
+      <div class="model-item-date">${large ? 'The built-in small model drives, even with the GPU connected' : 'Comes with this version, nothing to download'}</div>
+    </div>${action}</div>`;
+}
+
+function modelCard(b, selected, usual) {
+  const isActive = sameModel(b, selected);
+  const isFav = modelsData.favorites.includes(b.ref);
+  const isCached = !!b.isCached;
   const locked = modelsLocked();
   const lockedAttr = locked ? 'disabled title="Requires offroad"' : '';
-
-  const folders = {};
-  bundles.forEach(b => { (folders[bundleFolder(b)] ||= []).push(b); });
-  // newest folders first, unnamed last
-  const folderOrder = Object.keys(folders).sort((a, b) => !a ? 1 : !b ? -1 : b.localeCompare(a));
-
-  let html = '';
-  folderOrder.forEach(folder => {
-    // favorites first, then newest first
-    const items = folders[folder].sort((a, b) => (favSet.has(b.ref) - favSet.has(a.ref)) || (b.index - a.index));
-    html += '<div class="model-folder">';
-    if (folder) html += `<div class="folder-title">${escHtml(folder)}</div>`;
-    items.forEach(b => {
-      const isActive = !!selected && b.internalName === selected.internalName;
-      const isFav = favSet.has(b.ref);
-      const isCached = !!b.isCached;
-      const { title, date } = splitModelName(b);
-      // only what sets this model apart from the rest of the list
-      const tags = modelTags(b).filter(t => !usual.has(t)).map(t => `<span class="model-tag">${escHtml(t)}</span>`).join('');
-      const cachedTag = isCached ? '<span class="model-tag model-tag-ok">Downloaded</span>' : '';
-      const tuning = (b.overrides || []).filter(o => o.key !== 'folder').map(o => `${escHtml(o.key)} ${escHtml(o.value)}`).join(', ');
-      const files = (b.models || []).map(m => m.artifact && m.artifact.fileName).filter(Boolean)
-        .map(f => `<div class="model-file">${(b.cachedFiles || []).includes(f) ? '&#10003;' : '&middot;'} ${escHtml(f)}</div>`).join('');
-      const primary = isActive
-        ? '<span class="model-badge active-model">Selected</span>'
-        : `<button class="btn btn-sm ${isCached ? 'btn-primary' : 'btn-download'}" ${lockedAttr} onclick="selectModel(${b.index})">${isCached ? 'Select' : 'Download'}</button>`;
-      const del = isCached && !isActive
-        ? `<button class="btn btn-sm btn-danger model-delete-btn" ${locked ? lockedAttr : 'title="Delete from disk"'} onclick="deleteModel(${b.index})">&#128465;</button>`
-        : '';
-      html += `<div class="model-item${isActive ? ' model-item-active' : ''}">
-        <div class="model-item-head">
-          <div class="model-item-info">
-            <div class="model-item-name">${escHtml(title)}</div>
-            ${date ? `<div class="model-item-date">${escHtml(date)}</div>` : ''}
-          </div>
-          <button class="fav-btn ${isFav ? 'active' : ''}" onclick="toggleFav(${b.index}, this)" title="Favorite">${isFav ? '★' : '☆'}</button>
-        </div>
-        <div class="model-tags">${tags}${cachedTag}</div>
-        <details class="model-details"><summary>Details</summary>
-          <div class="model-detail-row"><span>Name</span><span>${escHtml(b.internalName || '')}</span></div>
-          ${tuning ? `<div class="model-detail-row"><span>Tuning</span><span>${tuning}</span></div>` : ''}
-          <div class="model-detail-row"><span>Ref</span><span title="${escHtml(b.ref || '')}">${escHtml((b.ref || '').slice(0, 10))}</span></div>
-          ${files ? `<div class="model-files">${files}</div>` : ''}
-        </details>
-        <div class="model-item-actions">${primary}${del}</div>
-      </div>`;
-    });
-    html += '</div>';
-  });
-  container.innerHTML = html;
+  const { title, date } = splitModelName(b);
+  // only what sets this model apart from the rest of the list
+  const tags = modelTags(b).filter(t => !usual.has(t));
+  if (modelsView.group !== 'folder' && bundleFolder(b)) tags.unshift(bundleFolder(b));
+  const tuning = (b.overrides || []).filter(o => o.key !== 'folder').map(o => `${escHtml(o.key)} ${escHtml(o.value)}`).join(', ');
+  const files = (b.models || []).map(m => m.artifact && m.artifact.fileName).filter(Boolean)
+    .map(f => `<div class="model-file">${(b.cachedFiles || []).includes(f) ? '&#10003;' : '&middot;'} ${escHtml(f)}</div>`).join('');
+  const primary = isActive
+    ? '<span class="model-badge active-model">Selected</span>'
+    : `<button class="btn ${isCached ? 'btn-primary' : 'btn-download'}" ${lockedAttr} onclick="selectModel(${b.index})">${isCached ? 'Use' : 'Download'}</button>`;
+  const del = isCached && !isActive
+    ? `<button class="btn btn-danger" ${lockedAttr} onclick="deleteModel(${b.index})">Delete</button>` : '';
+  return `<div class="model-item${isActive ? ' model-item-active' : ''}">
+    <div class="model-item-head">
+      <div class="model-item-info">
+        <div class="model-item-name">${escHtml(title)}</div>
+        ${date ? `<div class="model-item-date">${escHtml(date)}</div>` : ''}
+      </div>
+      <button class="fav-btn ${isFav ? 'active' : ''}" onclick="toggleFav(${b.index}, this)" aria-pressed="${isFav}" aria-label="Favorite">${isFav ? '★' : '☆'}</button>
+    </div>
+    <div class="model-tags">${tags.map(t => `<span class="model-tag">${escHtml(t)}</span>`).join('')}${isCached ? '<span class="model-tag model-tag-ok">Downloaded</span>' : ''}</div>
+    <details class="model-details"><summary>Details</summary>
+      <div class="model-detail-row"><span>Short name</span><span>${escHtml(b.internalName || '')}</span></div>
+      <div class="model-detail-row"><span>Type</span><span>${modelTags(b).map(escHtml).join(', ')}</span></div>
+      ${tuning ? `<div class="model-detail-row"><span>Tuning</span><span>${tuning}</span></div>` : ''}
+      <div class="model-detail-row"><span>Ref</span><span>${escHtml((b.ref || '').slice(0, 10))}</span></div>
+      ${files ? `<div class="model-files">${files}</div>` : ''}
+    </details>
+    <div class="model-item-actions">${primary}${del}</div>
+  </div>`;
 }
 
 const filterModels = debounce(() => {
@@ -298,11 +479,9 @@ async function refreshModelList() {
 function selectModel(index) {
   const b = modelByIndex(index);
   if (!b) return;
-  const verb = b.isCached ? 'Select' : 'Download';
-  const slot = MODEL_SLOTS[modelsData.slot].label;
-  const detail = b.isCached
-    ? `Already downloaded: becomes the ${slot} model now.`
-    : `Downloads it, then it becomes the ${slot} model.`;
+  const verb = b.isCached ? 'Use' : 'Download';
+  const slot = MODEL_SLOTS[modelsData.slot].label.toLowerCase();
+  const detail = b.isCached ? `It becomes your ${slot} now.` : `It becomes your ${slot} when the download is done.`;
   showModal(`${verb} model`, `<p><b>${escHtml(b.displayName || b.internalName)}</b></p><p>${detail}</p>`, [
     { label: 'Cancel', cls: '' },
     { label: verb, action: `doSelectModel(${index})`, cls: 'btn-primary' },
@@ -346,7 +525,7 @@ async function doDeleteModel(index) {
   const b = modelByIndex(index);
   if (!b) return;
   try {
-    const res = await api(`/api/models/${encodeURIComponent(b.internalName)}?source=${modelsData.slot}`, { method: 'DELETE' });
+    const res = await api(`/api/models/${encodeURIComponent(b.internalName)}?source=${modelsData.slot}&ref=${encodeURIComponent(b.ref || '')}`, { method: 'DELETE' });
     toast(`Deleted ${b.displayName || b.internalName} (${res.deleted?.length || 0} files)`, 'success');
     loadModels({ quiet: true });
   } catch (e) {
@@ -355,17 +534,20 @@ async function doDeleteModel(index) {
 }
 
 function selectDefaultModel() {
-  const slot = MODEL_SLOTS[modelsData ? modelsData.slot : 'qcom'].label;
-  showModal('Use default model', `<p>Go back to the built-in model for the ${slot} slot?</p>`, [
+  const large = modelsData.slot === 'chestnut';
+  const text = large ? 'The car then drives on the built-in small model while the external GPU is connected.'
+    : modelsData.active.slots?.chestnut ? 'You have a large model selected, so the comma downloads and selects its standard small model as the backup.'
+    : 'The car goes back to the small model that comes with this version.';
+  showModal(large ? 'Use no large model' : 'Use the built-in small model', `<p>${text}</p>`, [
     { label: 'Cancel', cls: '' },
-    { label: 'Use default', action: 'doSelectDefaultModel()', cls: 'btn-primary' },
+    { label: large ? 'Use none' : 'Use built-in', action: 'doSelectDefaultModel()', cls: 'btn-primary' },
   ]);
 }
 
 async function doSelectDefaultModel() {
   try {
     await api(`/api/models/select/default?source=${modelsData.slot}`, { method: 'POST' });
-    toast('Switched to the default model', 'success');
+    toast(modelsData.slot === 'chestnut' ? 'No large model selected' : 'Switched to the built-in small model', 'success');
     loadModels({ quiet: true });
   } catch (e) {
     toast(`Failed: ${e.message || e}`, 'error');
@@ -373,6 +555,7 @@ async function doSelectDefaultModel() {
 }
 
 async function cancelDownload() {
+  modelsDoneBundle = modelsShownDownload;  // a failed one stays reported until the next request
   try {
     await api('/api/models/cancel', { method: 'POST' });
     toast('Download cancelled', 'info');
@@ -381,16 +564,16 @@ async function cancelDownload() {
 }
 
 function clearModelCache() {
-  showModal('Clear model cache', '<p>Remove every downloaded model except the ones selected in each slot?</p>', [
+  showModal('Delete unused downloads', '<p>Delete every downloaded model except your selected small and large ones?</p>', [
     { label: 'Cancel', cls: '' },
-    { label: 'Clear', action: 'doClearModelCache()', cls: 'btn-danger' },
+    { label: 'Delete', action: 'doClearModelCache()', cls: 'btn-danger' },
   ]);
 }
 
 async function doClearModelCache() {
   try {
     await api('/api/models/cache', { method: 'DELETE' });
-    toast('Clearing the model cache…', 'success');
+    toast('Deleting unused downloads…', 'success');
     setTimeout(() => loadModels({ quiet: true }), 2000);
   } catch (e) {
     toast(`Failed: ${e.message || e}`, 'error');
@@ -406,6 +589,7 @@ async function toggleFav(index, btn) {
     await api('/api/models/favorites', { method: 'POST', body: JSON.stringify({ refs }) });
   } catch { return; }
   modelsData.favorites = refs;
+  updateModelsToolbar();
   renderModelList();
 }
 
@@ -419,71 +603,49 @@ async function toggleSettingsFav(key, btn) {
   renderSettingsUI();
 }
 
+/* The status comes as the enum's name */
+const MODEL_DL_STATUS = { notDownloading: 'Waiting', downloading: 'Downloading', downloaded: 'Downloaded', cached: 'Already downloaded', failed: 'Failed', verifying: 'Checking' };
+let modelsShownDownload = null;  // ref of the download in the panel
+
 async function checkDownloadProgress() {
   try {
-    const progress = await api('/api/models/progress');
-    if (!progress || progress.error) {
-      document.getElementById('model-dl-progress').classList.add('hidden');
-      return;
-    }
-    const sel = progress.selectedBundle;
-    // selectedBundle is a plain capnp struct field, never actually null/absent in the
-    // JSON - once main_thread clears it server-side (manager.py's selected_bundle = None),
-    // it serializes as a present-but-default ModelBundle (internalName: ""), which is
-    // truthy in JS. Check internalName instead of sel itself, or this panel never hides
-    // again after the first download of the process's lifetime.
+    const progress = await api('/api/models/progress', { silent: true });
+    const panel = document.getElementById('model-dl-progress');
+    const sel = progress && progress.selectedBundle;
     if (!sel || !sel.internalName) {
-      modelsDoneBundle = null;
-      document.getElementById('model-dl-progress').classList.add('hidden');
+      const ended = modelsShownDownload;
+      modelsShownDownload = modelsDoneBundle = null;
+      panel.classList.add('hidden');
+      if (ended) loadModels({ quiet: true });  // finished or cancelled: show the new state
       return;
     }
-    if (sel.internalName === modelsDoneBundle) {
-      // the manager can keep reporting a finished download; it was already handled
-      document.getElementById('model-dl-progress').classList.add('hidden');
+    const ref = sel.ref || sel.internalName;
+    if (ref === modelsDoneBundle) {
+      // the manager keeps reporting a failed download until the next request; it was already dismissed
+      panel.classList.add('hidden');
       return;
     }
-    document.getElementById('model-dl-progress').classList.remove('hidden');
-    document.getElementById('dl-bundle-name').textContent = sel.displayName || sel.internalName || '';
-
-    const allModels = sel.models || [];
-    const MODEL_TYPES = ['Supercombo','Navigation','Vision','Policy','Off-Policy','On-Policy'];
-    let html = '';
-    let allDone = true;
-    allModels.forEach(m => {
-      const dp = m.artifact && m.artifact.downloadProgress;
-      const mp = m.metadata && m.metadata.downloadProgress;
-      if (!dp) return;
-      /* Combine artifact + metadata into one bar; metadata is a small JSON so weight 90/10 */
-      const artifactPct = dp.progress || 0;
-      const metaPct     = (mp && mp.progress) || 0;
-      const pct         = mp ? artifactPct * 0.9 + metaPct * 0.1 : artifactPct;
-      const status      = dp.status; // drive status from artifact (the large file)
-      const metaStatus  = mp ? mp.status : status;
-      const combinedStatus = (status >= 2 && metaStatus >= 2) ? Math.max(status, metaStatus) : Math.min(status, metaStatus);
-      const eta = dp.eta || 0;
-      const statusText = fmtDownloadStatus(combinedStatus);
-      const isFailed = combinedStatus === 4;
-      const isDone = combinedStatus >= 2;
-      const isCached = combinedStatus === 3;
-      if (!isDone) allDone = false;
-      let fillCls = '';
-      if (isDone) fillCls = isCached ? ' cached' : (isFailed ? ' failed' : ' done');
-      const typeLabel = m.type !== undefined ? (MODEL_TYPES[m.type] || 'Model') : 'Model';
-      html += `<div class="progress-item">
-        <div class="progress-header">
-          <span class="progress-type">${typeLabel}</span>
-          <span class="progress-status">${statusText}${!isDone && !isFailed ? ' ' + pct.toFixed(0) + '%' + (eta ? ' ETA ' + eta + 's' : '') : ''}</span>
-        </div>
-        <div class="progress-bar"><div class="progress-fill${fillCls}" style="width:${Math.max(pct,2)}%"></div></div>
+    modelsShownDownload = ref;
+    const files = (sel.models || []).map(m => m.artifact && m.artifact.downloadProgress).filter(Boolean);
+    const failed = files.some(p => p.status === 'failed');
+    document.getElementById('dl-title').textContent = failed ? 'Download failed' : 'Downloading';
+    document.getElementById('dl-cancel-btn').textContent = failed ? 'Dismiss' : 'Cancel';
+    document.getElementById('dl-bundle-name').textContent = sel.displayName || sel.internalName;
+    document.getElementById('dl-progress-items').innerHTML = files.map(p => {
+      const status = p.status || 'notDownloading';
+      const pct = p.progress || 0;
+      const text = [MODEL_DL_STATUS[status] || status];
+      if (status === 'downloading') {
+        text.push(`${pct.toFixed(0)}%`);
+        if (p.speed) text.push(`${fmtSize(p.speed)}/s`);
+        if (p.eta) text.push(p.eta >= 60 ? `${Math.ceil(p.eta / 60)} min left` : `${p.eta} s left`);
+      }
+      const cls = { downloaded: ' done', cached: ' cached', failed: ' failed' }[status] || '';
+      return `<div class="progress-item">
+        <div class="progress-header"><span class="progress-type">Model file</span><span class="progress-status">${text.join(' &middot; ')}</span></div>
+        <div class="progress-bar"><div class="progress-fill${cls}" style="width:${Math.max(pct, 2)}%"></div></div>
       </div>`;
-    });
-    document.getElementById('dl-progress-items').innerHTML = html;
-
-    if (allDone && html) {
-      /* Download complete: stop polling and reload the list once */
-      modelsDoneBundle = sel.internalName;
-      if (modelsProgressInterval) { clearInterval(modelsProgressInterval); modelsProgressInterval = null; }
-      setTimeout(() => { loadModels(); }, 1000);  // not quiet: restarts the poll so the next download shows
-    }
+    }).join('');
+    panel.classList.remove('hidden');
   } catch {}
 }

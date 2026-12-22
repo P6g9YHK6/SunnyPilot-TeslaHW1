@@ -275,7 +275,7 @@ function renderDashboard(d) {
     const dm = (activeModel.slots && activeModel.slots[slot]) || { displayName: 'Default model' };
     document.getElementById('card-model').querySelector('.card-body').innerHTML = `
       <div class="row"><span class="label">Model</span><span class="value">${escHtml(dm.displayName || dm.internalName || '—')}</span></div>
-      <div class="row"><span class="label">Runs on</span><span class="value">${MODEL_SLOTS[slot].label}</span></div>
+      <div class="row"><span class="label">Runs on</span><span class="value">${MODEL_SLOTS[slot].runs}</span></div>
       <div class="row"><span class="label">Runner</span><span class="value">${dm.runner !== undefined ? fmtRunner(dm.runner) : 'Stock'}</span></div>
       <div class="row"><span class="label">Generation</span><span class="value">${dm.generation ?? '—'}</span></div>
       <div class="row"><span class="label">Environment</span><span class="value">${escHtml(dm.environment || '—')}</span></div>

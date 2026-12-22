@@ -342,33 +342,33 @@
     </div>
 
     <div id="page-models" class="page">
-      <h1>Model Manager</h1>
+      <h1>Driving models</h1>
 
       <div id="models-offroad-banner"></div>
-      <div class="model-slots" id="model-slots"></div>
-      <div id="models-chestnut-banner"></div>
+      <p class="mdl-driver" id="model-driver"></p>
+      <div class="model-slots" id="model-slots" role="tablist" aria-label="Model size"></div>
 
       <div class="model-download-progress hidden" id="model-dl-progress">
-        <h3>Downloading: <span id="dl-bundle-name">...</span></h3>
+        <h3><span id="dl-title">Downloading</span>: <span id="dl-bundle-name">...</span></h3>
         <div id="dl-progress-items"></div>
         <div class="dl-actions">
-          <button class="btn btn-danger btn-sm" onclick="cancelDownload()">Cancel</button>
+          <button class="btn btn-danger" id="dl-cancel-btn" onclick="cancelDownload()">Cancel</button>
         </div>
       </div>
 
-      <div class="model-toolbar">
-        <button class="btn btn-sm" onclick="refreshModelList()">Refresh</button>
-        <button class="btn btn-sm" id="model-use-default-btn" onclick="selectDefaultModel()">Use Default</button>
-        <button class="btn btn-sm btn-danger" id="model-clear-cache-btn" onclick="clearModelCache()">Clear Cache</button>
-        <span id="model-cache-size"></span>
-      </div>
-
+      <div class="mdl-bar" id="model-bar"></div>
       <div class="search-wrap search-wrap--full">
         <input type="text" id="model-search" placeholder="Search models…" oninput="filterModels()">
         <button class="search-clear" id="model-search-clear" onclick="clearModelSearch()" title="Clear search">&#10005;</button>
       </div>
+      <div class="mdl-active" id="model-active-filters"></div>
 
       <div id="model-list"></div>
+
+      <div class="model-toolbar">
+        <button class="btn" onclick="refreshModelList()">Refresh list</button>
+        <button class="btn btn-danger" id="model-clear-cache-btn" onclick="clearModelCache()">Delete unused downloads</button>
+      </div>
     </div>
 
     <div id="page-params" class="page">

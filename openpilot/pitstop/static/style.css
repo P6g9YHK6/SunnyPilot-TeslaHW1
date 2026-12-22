@@ -1085,12 +1085,6 @@ html[data-theme="hc"] .btn-download { border-width: 2px; }
   flex-wrap: wrap;
 }
 
-#model-cache-size {
-  font-size: 0.77rem;
-  color: var(--text-muted);
-  margin-left: auto;
-}
-
 .models-offroad-banner {
   display: flex;
   align-items: center;
@@ -1134,6 +1128,57 @@ html[data-theme="hc"] .btn-download { border-width: 2px; }
 }
 .slot-badge-on   { color: var(--green);  background: var(--green-dim);  border-color: rgba(62,207,142,0.3); }
 .slot-badge-warn { color: var(--orange); background: var(--orange-dim); border-color: rgba(251,146,60,0.3); }
+
+/* Sized for a finger on the car's screen: every control on this page is at least 48px high */
+#page-models .btn { min-height: 48px; font-size: 0.92rem; padding-left: 1.1rem; padding-right: 1.1rem; }
+#page-models .search-wrap input { min-height: 48px; font-size: 1rem; padding-right: 3.2rem; }
+#page-models .search-clear { right: 0; width: 48px; height: 48px; }
+#page-models .fav-btn { flex-shrink: 0; width: 48px; height: 48px; margin: -0.5rem -0.6rem -0.5rem 0; font-size: 1.5rem; }
+#page-models .model-slot { padding: 1rem 1.2rem; }
+#page-models .model-slot-label { font-size: 0.85rem; text-transform: none; letter-spacing: 0; }
+#page-models .model-slot-name { font-size: 1.25rem; overflow-wrap: anywhere; }
+#page-models .model-slot-meta, #page-models .model-item-date { font-size: 0.85rem; }
+#page-models .slot-badge { font-size: 0.75rem; text-transform: none; letter-spacing: 0; padding: 0.2rem 0.6rem; }
+#page-models .model-item-name { font-size: 1.02rem; overflow-wrap: anywhere; }
+#page-models .model-tag, #page-models .model-badge { font-size: 0.78rem; padding: 0.2rem 0.6rem; }
+#page-models .model-details { font-size: 0.82rem; }
+#page-models .model-details summary { min-height: 40px; line-height: 40px; color: var(--text-dim); }
+#page-models .model-file { font-size: 0.75rem; }
+#page-models .model-item-actions { min-height: 60px; margin-top: auto; }
+#page-models .model-toolbar { margin-top: 1.5rem; }
+
+.mdl-driver { font-size: 0.95rem; line-height: 1.5; color: var(--text-dim); margin-bottom: 0.9rem; }
+.mdl-driver b { color: var(--text); }
+.mdl-bar, .mdl-active, .mdl-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.mdl-bar, .mdl-active:not(:empty) { margin-bottom: 0.75rem; }
+.mdl-chip {
+  min-height: 48px; padding: 0.4rem 1rem;
+  font: inherit; font-size: 0.92rem; font-weight: 500; color: var(--text);
+  background: var(--surface2); border: 1px solid var(--border-mid); border-radius: 99px; cursor: pointer;
+}
+.mdl-chip i, .mdl-group-head i { font-style: normal; color: var(--text-dim); margin-left: 0.25rem; }
+.mdl-chip.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.mdl-chip.on i { color: inherit; }
+.mdl-chip:active { background: var(--surface3); }
+.mdl-chip:disabled { opacity: 0.35; cursor: default; }
+.mdl-chip:focus-visible, .mdl-group-head:focus-visible, .model-slot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mdl-count { display: flex; align-items: center; justify-content: space-between; min-height: 48px; margin-bottom: 0.5rem; font-size: 0.92rem; color: var(--text-dim); }
+.mdl-default { flex-direction: row; align-items: center; justify-content: space-between; margin-bottom: 1rem; }
+.mdl-group { margin-bottom: 0.75rem; }
+.mdl-group-head {
+  display: flex; align-items: center; width: 100%; min-height: 52px; padding: 0 0.25rem; margin-bottom: 0.6rem;
+  font: inherit; font-size: 1rem; font-weight: 600; text-align: left; color: var(--text);
+  background: none; border: 0; border-bottom: 1px solid var(--border-mid); cursor: pointer;
+}
+.mdl-group-head::after { content: ''; width: 9px; height: 9px; margin: 0 0.5rem 0 auto; border: solid var(--text-dim); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.mdl-group-head[aria-expanded="true"]::after { transform: rotate(-135deg); }
+.modal-content:has(.mdl-sheet) { max-width: 720px; }
+.mdl-sheet { display: flex; flex-direction: column; max-height: calc(100vh - 8rem); }
+.mdl-sheet-body { overflow-y: auto; min-height: 0; }
+.mdl-sheet h4 { font-size: 0.88rem; font-weight: 600; color: var(--text-dim); margin: 1rem 0 0.5rem; }
+.mdl-sheet h4:first-child { margin-top: 0; }
+.mdl-sheet-foot { display: flex; justify-content: flex-end; gap: 0.6rem; padding-top: 1rem; margin-top: 1rem; border-top: 1px solid var(--border); }
+.mdl-sheet-foot .btn { min-height: 52px; font-size: 0.95rem; }
 
 .model-download-progress {
   background: linear-gradient(135deg, var(--orange-dim) 0%, rgba(251,146,60,0.05) 100%);
