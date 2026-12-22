@@ -18,6 +18,11 @@ MANEUVER_TRANSITION_THRESHOLD = 10
 REROUTE_COUNTER_MIN = 3
 ROUTE_RESEND_PERIOD = 10  # updates (seconds); a restarted mapsd gets the route within this
 RECOMPUTE_HOLD = 10  # updates (seconds) between route requests
+# a route made on the device (NavRouteOverride: PitStop's turns for the Tesla's own route) is used while it ends at
+# the destination and the car is on it; off it, navd routes online as usual
+OVERRIDE_END_DISTANCE = 200
+OVERRIDE_NEAR_DISTANCE = 50
+OVERRIDE_CHECK_PERIOD = 5  # updates (seconds) between looks for a new one
 
 
 def set_banner(instruction, banners, distance_to_maneuver):
@@ -50,6 +55,7 @@ class RouteEngine:
 
     self.recompute_hold = 0
     self.reroute_counter = 0
+    self.override_version = None
 
     self.mapbox_token = os.environ.get("MAPBOX_TOKEN") or self.params.get("NavMapboxToken") or None
     self.api = Api(self.params.get("DongleId")) if self.mapbox_token is None else None
@@ -89,6 +95,9 @@ class RouteEngine:
       return
 
     self.recompute_hold -= 1
+    if self.sm.frame % OVERRIDE_CHECK_PERIOD == 0 and self.override_changed():
+      self.recompute_hold = 0
+      self.step_idx = None
     if (self.should_recompute() or new_destination != self.nav_destination) and self.recompute_hold <= 0:
       self.recompute_hold = RECOMPUTE_HOLD
       self.calculate_route(new_destination)
@@ -98,6 +107,8 @@ class RouteEngine:
     assert self.last_position is not None
     cloudlog.warning(f"Calculating route {self.last_position} -> {destination}")
     self.nav_destination = destination
+    if self.use_override(destination):
+      return
 
     lang = self.params.get('LanguageSetting')
     if lang is not None:
@@ -147,6 +158,34 @@ class RouteEngine:
     except requests.exceptions.RequestException:
       cloudlog.exception("failed to get route")
       self.clear_route()
+
+  def override_changed(self) -> bool:
+    override = self.params.get("NavRouteOverride")
+    return (override.get("version") if isinstance(override, dict) else None) != self.override_version
+
+  def use_override(self, destination) -> bool:
+    override = self.params.get("NavRouteOverride")
+    self.override_version = override.get("version") if isinstance(override, dict) else None
+    if not override:
+      return False
+    try:
+      end = override["destination"]
+      if np.linalg.norm(local_meters((end["longitude"], end["latitude"]), destination)) > OVERRIDE_END_DISTANCE:
+        return False
+      r = osrm_to_mapbox(override)
+      steps = r["routes"][0]["legs"][0]["steps"]
+      geometry = [np.array(step["geometry"]["coordinates"], dtype=np.float64).reshape((-1, 2)) for step in steps]
+    except (KeyError, IndexError, TypeError, ValueError):
+      cloudlog.exception("navd.bad_route_override")
+      return False
+    # start at the step the car is on, it may be part way along
+    off = [along_path(g, self.last_position)[1] if len(g) > 1 else np.inf for g in geometry]
+    nearest = int(np.argmin(off))
+    if off[nearest] > OVERRIDE_NEAR_DISTANCE:
+      return False
+    cloudlog.warning(f"Using the route made on the device ({override.get('source', 'unknown')}), {len(steps)} steps")
+    self.route, self.route_geometry, self.step_idx = steps, geometry, nearest
+    return True
 
   def send_instruction(self):
     msg = messaging.new_message('navInstruction', valid=True)

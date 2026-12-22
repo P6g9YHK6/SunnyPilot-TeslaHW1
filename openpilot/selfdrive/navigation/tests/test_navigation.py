@@ -376,6 +376,51 @@ class TestRouteEngine(unittest.TestCase):
     self.engine.send_instruction()
     self.assertFalse(self.last_message('navInstruction').valid)
 
+  def override(self, version=1, end=(0.002, 0)):
+    return {'version': version, 'source': 'tesla', 'destination': {'longitude': end[0], 'latitude': end[1]}, 'code': 'Ok',
+            'routes': [{'legs': [{'steps': [
+              {'geometry': {'coordinates': [[0, 0], [0.001, 0]]}, 'distance': 111, 'duration': 10, 'name': 'A St', 'maneuver': {'type': 'depart'}},
+              {'geometry': {'coordinates': [[0.001, 0], [0.002, 0]]}, 'distance': 111, 'duration': 10, 'name': 'B St',
+               'maneuver': {'type': 'turn', 'modifier': 'left'}},
+              {'geometry': {'coordinates': [[0.002, 0], [0.002, 0]]}, 'distance': 0, 'duration': 0, 'name': '', 'maneuver': {'type': 'arrive'}},
+            ]}]}]}
+
+  def test_route_made_on_the_device(self):
+    self.values['NavRouteOverride'] = self.override()
+    with patch('requests.get') as get:
+      self.engine.calculate_route((0.002, 0))
+      get.assert_not_called()
+    self.engine.send_instruction()
+    instruction = self.last_message('navInstruction').navInstruction
+    self.assertEqual((instruction.maneuverPrimaryText, instruction.maneuverModifier), ('B St', 'left'))
+    # part way along, it starts at the step the car is on
+    self.engine.last_position = (0.0015, 0)
+    self.engine.calculate_route((0.002, 0))
+    self.assertEqual(self.engine.step_idx, 1)
+
+  def test_route_made_on_the_device_falls_back(self):
+    self.values['NavRouteOverride'] = self.override(end=(0.01, 0))  # for another destination
+    with patch('requests.get', return_value=self.response) as get:
+      self.engine.calculate_route((0.002, 0))
+      self.assertEqual(get.call_count, 1)
+    self.values['NavRouteOverride'] = self.override(version=2)
+    self.engine.last_position = (0, 0.002)  # 220 m away from it: off that route
+    with patch('requests.get', return_value=self.response) as get:
+      self.engine.calculate_route((0.002, 0))
+      self.assertEqual(get.call_count, 1)
+
+  def test_new_device_route_is_picked_up(self):
+    self.load_route()
+    self.engine.step_idx = 0
+    self.engine.recompute_hold = 5
+    self.values['NavRouteOverride'] = self.override(version=7)
+    self.sm.frame = 10
+    with patch('requests.get') as get:
+      self.engine.recompute_route(gps_ok=True)
+      get.assert_not_called()
+    self.assertEqual(self.engine.override_version, 7)
+    self.assertEqual(self.engine.route[1]['name'], 'B St')
+
   def test_gps_source(self):
     fixes = {'gpsLocation': SimpleNamespace(hasFix=True, latitude=1, longitude=1, bearingDeg=180),
              'gpsLocationExternal': SimpleNamespace(hasFix=True, latitude=2, longitude=2, bearingDeg=0)}
