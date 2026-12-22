@@ -351,7 +351,9 @@
       <div class="model-download-progress hidden" id="model-dl-progress">
         <h3><span id="dl-title">Downloading</span>: <span id="dl-bundle-name">...</span></h3>
         <div id="dl-progress-items"></div>
+        <p class="dl-note" id="dl-note"></p>
         <div class="dl-actions">
+          <button class="btn btn-primary hidden" id="dl-retry-btn" onclick="retryDownload()">Try again</button>
           <button class="btn btn-danger" id="dl-cancel-btn" onclick="cancelDownload()">Cancel</button>
         </div>
       </div>

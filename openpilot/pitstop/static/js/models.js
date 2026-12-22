@@ -481,31 +481,35 @@ function selectModel(index) {
   if (!b) return;
   const verb = b.isCached ? 'Use' : 'Download';
   const slot = MODEL_SLOTS[modelsData.slot].label.toLowerCase();
-  const detail = b.isCached ? `It becomes your ${slot} now.` : `It becomes your ${slot} when the download is done.`;
+  const detail = b.isCached ? `It becomes your ${slot} now.` : `It becomes your ${slot} when the download is done. Keep the car switched off until then: switching it on stops the download.`;
   showModal(`${verb} model`, `<p><b>${escHtml(b.displayName || b.internalName)}</b></p><p>${detail}</p>`, [
     { label: 'Cancel', cls: '' },
     { label: verb, action: `doSelectModel(${index})`, cls: 'btn-primary' },
   ]);
 }
 
-async function doSelectModel(index) {
+function doSelectModel(index) {
   const b = modelByIndex(index);
-  if (!b) return;
+  if (b) return requestModel(b, modelsData.slot);
+}
+
+async function requestModel(b, slot) {
   const name = b.displayName || b.internalName;
   try {
-    await api('/api/models/select', { method: 'POST', body: JSON.stringify({ index, source: modelsData.slot }) });
+    await api('/api/models/select', { method: 'POST', body: JSON.stringify({ index: b.index, source: slot }) });
   } catch (e) {
     toast(`Failed to ${b.isCached ? 'select' : 'start the download of'} ${name}`, 'error');
     return;
   }
+  modelsDoneBundle = null;
+  setStoppedDownload(null);
   if (b.isCached) {
     toast(`Switched to ${name}`, 'success');
     // the model manager applies it within a second or two
     setTimeout(() => loadModels({ quiet: true }), 1500);
   } else {
-    toast(`Download started: ${name}`, 'info');
+    modelsStarting = { ref: b.ref, name, since: Date.now() };
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    modelsDoneBundle = null;
     if (modelsProgressInterval) clearInterval(modelsProgressInterval);
     modelsProgressInterval = setInterval(checkDownloadProgress, 2000);
     checkDownloadProgress();
@@ -555,12 +559,30 @@ async function doSelectDefaultModel() {
 }
 
 async function cancelDownload() {
-  modelsDoneBundle = modelsShownDownload;  // a failed one stays reported until the next request
+  const dismiss = !!modelsStopped;
+  modelsDoneBundle = (modelsStopped || modelsStarting)?.ref || modelsShownDownload;  // the manager can keep reporting it until the next request
+  modelsStarting = null;
+  setStoppedDownload(null);
+  document.getElementById('model-dl-progress').classList.add('hidden');
+  if (dismiss) return;
   try {
     await api('/api/models/cancel', { method: 'POST' });
     toast('Download cancelled', 'info');
-    document.getElementById('model-dl-progress').classList.add('hidden');
   } catch {}
+}
+
+/* The request is gone once the car has been on, so it has to be made again */
+async function retryDownload() {
+  if (!modelsStopped || modelsLocked()) return;
+  const ref = modelsStopped.ref;
+  for (const slot of Object.keys(MODEL_SLOTS)) {
+    try {
+      modelsCatalog[slot] ||= await api(`/api/models?source=${slot}`, { silent: true });
+    } catch { continue; }
+    const b = modelsCatalog[slot].find(m => m.ref === ref);
+    if (b) return requestModel(b, slot);
+  }
+  toast('This model is no longer in the list', 'error');
 }
 
 function clearModelCache() {
@@ -606,46 +628,101 @@ async function toggleSettingsFav(key, btn) {
 /* The status comes as the enum's name */
 const MODEL_DL_STATUS = { notDownloading: 'Waiting', downloading: 'Downloading', downloaded: 'Downloaded', cached: 'Already downloaded', failed: 'Failed', verifying: 'Checking' };
 let modelsShownDownload = null;  // ref of the download in the panel
+let modelsStarting = null;       // requested here, not reported by the manager yet: { ref, name, since }
+let modelsStopped = readStoppedDownload();  // cut short by the car being switched on: { ref, name, pct }
 
+function readStoppedDownload() {
+  try {
+    const d = JSON.parse(localStorage.getItem('pitstop_model_stopped'));
+    return d && d.ref ? d : null;
+  } catch { return null; }
+}
+function setStoppedDownload(d) {
+  modelsStopped = d;
+  if (d) localStorage.setItem('pitstop_model_stopped', JSON.stringify(d));
+  else localStorage.removeItem('pitstop_model_stopped');
+}
+
+function showDownloadPanel({ title, name, items = '', note = '', cancel = 'Cancel', retry = false }) {
+  document.getElementById('dl-title').textContent = title;
+  document.getElementById('dl-bundle-name').textContent = name;
+  document.getElementById('dl-progress-items').innerHTML = items;
+  document.getElementById('dl-note').textContent = note;
+  document.getElementById('dl-cancel-btn').textContent = cancel;
+  const btn = document.getElementById('dl-retry-btn');
+  btn.classList.toggle('hidden', !retry);
+  btn.disabled = modelsLocked();
+  document.getElementById('model-dl-progress').classList.remove('hidden');
+}
+
+/* The model manager only runs while the car is off, and switching the car on drops the request. Its last message
+   stays around after that, so an unfinished download seen with the car on is a stopped one, not a running one. */
 async function checkDownloadProgress() {
   try {
     const progress = await api('/api/models/progress', { silent: true });
-    const panel = document.getElementById('model-dl-progress');
-    const sel = progress && progress.selectedBundle;
-    if (!sel || !sel.internalName) {
-      const ended = modelsShownDownload;
-      modelsShownDownload = modelsDoneBundle = null;
-      panel.classList.add('hidden');
+    const sel = progress && progress.selectedBundle && progress.selectedBundle.internalName ? progress.selectedBundle : null;
+    const ref = sel && (sel.ref || sel.internalName);
+    const files = ((sel && sel.models) || []).map(m => m.artifact && m.artifact.downloadProgress).filter(Boolean);
+    const pct = files.length ? files[0].progress || 0 : 0;
+    const failed = files.some(p => p.status === 'failed');
+    const unfinished = !!sel && !failed && ref !== modelsDoneBundle && files.some(p => !['downloaded', 'cached'].includes(p.status));
+    const leaving = files.some(p => p.canceling);
+
+    if (modelsLocked()) {
+      if (modelsStarting) setStoppedDownload({ ref: modelsStarting.ref, name: modelsStarting.name, pct: 0 });
+      else if (unfinished && modelsStopped?.ref !== ref) setStoppedDownload({ ref, name: sel.displayName || sel.internalName, pct });
+      modelsStarting = null;
+    } else if (modelsStopped && unfinished && !leaving && (ref !== modelsStopped.ref || pct !== modelsStopped.pct)) {
+      setStoppedDownload(null);  // this or another one was started from the comma's own screen
+    }
+    if (modelsStopped && modelsData && Object.values(modelsData.active.slots || {}).some(b => b && b.ref === modelsStopped.ref)) setStoppedDownload(null);
+
+    if (modelsStopped) {
+      modelsShownDownload = ref;
+      showDownloadPanel({
+        title: 'Download stopped', name: modelsStopped.name, cancel: 'Dismiss', retry: true,
+        note: modelsLocked() ? 'The car was switched on, which stops downloads. Switch it off to try again.'
+          : 'The car was switched on before it finished. Keep it off until the download is done.',
+      });
+      return;
+    }
+    if (modelsStarting) {
+      if (ref === modelsStarting.ref && !leaving) modelsStarting = null;
+      else if (Date.now() - modelsStarting.since < 120000) {
+        showDownloadPanel({ title: 'Starting download', name: modelsStarting.name, note: 'This can take up to a minute. Keep the car switched off.' });
+        return;
+      } else {
+        modelsStarting = null;
+        toast('The comma did not start the download, try again', 'error');
+      }
+    }
+    if (!sel || ref === modelsDoneBundle) {
+      const ended = !sel && modelsShownDownload;
+      if (!sel) modelsShownDownload = modelsDoneBundle = null;
+      document.getElementById('model-dl-progress').classList.add('hidden');
       if (ended) loadModels({ quiet: true });  // finished or cancelled: show the new state
       return;
     }
-    const ref = sel.ref || sel.internalName;
-    if (ref === modelsDoneBundle) {
-      // the manager keeps reporting a failed download until the next request; it was already dismissed
-      panel.classList.add('hidden');
-      return;
-    }
     modelsShownDownload = ref;
-    const files = (sel.models || []).map(m => m.artifact && m.artifact.downloadProgress).filter(Boolean);
-    const failed = files.some(p => p.status === 'failed');
-    document.getElementById('dl-title').textContent = failed ? 'Download failed' : 'Downloading';
-    document.getElementById('dl-cancel-btn').textContent = failed ? 'Dismiss' : 'Cancel';
-    document.getElementById('dl-bundle-name').textContent = sel.displayName || sel.internalName;
-    document.getElementById('dl-progress-items').innerHTML = files.map(p => {
+    const items = files.map(p => {
       const status = p.status || 'notDownloading';
-      const pct = p.progress || 0;
-      const text = [MODEL_DL_STATUS[status] || status];
-      if (status === 'downloading') {
-        text.push(`${pct.toFixed(0)}%`);
+      const done = p.progress || 0;
+      const text = [p.canceling ? 'Stopping' : MODEL_DL_STATUS[status] || status];
+      if (status === 'downloading' && !p.canceling) {
+        text.push(`${done.toFixed(0)}%`);
         if (p.speed) text.push(`${fmtSize(p.speed)}/s`);
         if (p.eta) text.push(p.eta >= 60 ? `${Math.ceil(p.eta / 60)} min left` : `${p.eta} s left`);
       }
       const cls = { downloaded: ' done', cached: ' cached', failed: ' failed' }[status] || '';
       return `<div class="progress-item">
         <div class="progress-header"><span class="progress-type">Model file</span><span class="progress-status">${text.join(' &middot; ')}</span></div>
-        <div class="progress-bar"><div class="progress-fill${cls}" style="width:${Math.max(pct, 2)}%"></div></div>
+        <div class="progress-bar"><div class="progress-fill${cls}" style="width:${Math.max(done, 2)}%"></div></div>
       </div>`;
     }).join('');
-    panel.classList.remove('hidden');
+    showDownloadPanel({
+      title: failed ? 'Download failed' : 'Downloading', name: sel.displayName || sel.internalName, items,
+      note: failed ? 'Check the connection, then download it again from the list.' : 'Keep the car switched off until this is done.',
+      cancel: failed ? 'Dismiss' : 'Cancel',
+    });
   } catch {}
 }

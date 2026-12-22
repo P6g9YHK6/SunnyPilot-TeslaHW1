@@ -1215,6 +1215,8 @@ html[data-theme="hc"] .btn-download { border-width: 2px; }
 .progress-fill.failed { background: var(--red); }
 .progress-fill.cached { background: var(--text-muted); }
 
+.dl-note { font-size: 0.88rem; line-height: 1.5; color: var(--text-dim); }
+.dl-note:empty { display: none; }
 .dl-actions { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
 
 .model-folder {
