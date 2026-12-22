@@ -310,6 +310,31 @@ class TestEndpoints(TempDirCase):
     self.assertEqual("47.50000, 6.80000", body["trip"]["name"])  # no offline maps in this test
     self.assertEqual({"latitude": 47.5, "longitude": 6.8}, self.params.get("NavDestination"))
 
+  def test_last_route_can_be_used_again(self):
+    route = [[46.51, 6.65], [46.8, 6.7], [47.5, 6.8]]
+    self.assertEqual(200, self.import_parked((46.51, 6.65), route)[0])
+    # later the car keeps no route: the error offers the one it gave before
+    status, body = self.import_parked((46.51, 6.65), [])
+    self.assertEqual(422, status)
+    self.assertEqual("47.50000, 6.80000", body["last"]["name"])
+    self.assertGreater(body["last"]["km"], 100)
+    # using it needs no car, even asleep
+    self.client.reset_mock()
+    self.client.car_state.return_value = "asleep"
+    status, body = self.call(self.server.handle_tesla_import, "POST", "/api/tesla/import", {"use_last": True})
+    self.assertEqual(200, status)
+    self.assertTrue(body["saved"])
+    self.client.active_route.assert_not_called()
+    self.assertEqual({"latitude": 47.5, "longitude": 6.8}, self.params.get("NavDestination"))
+    override = self.params.get("NavRouteOverride")
+    self.assertEqual("tesla_saved", override["source"])  # navd routes on its own off this line, it does not wait for the car
+
+  def test_no_last_route(self):
+    status, body = self.import_parked((46.51, 6.65), [])
+    self.assertEqual((422, None), (status, body["last"]))
+    status, body = self.call(self.server.handle_tesla_import, "POST", "/api/tesla/import", {"use_last": True})
+    self.assertEqual(422, status)
+
   def test_import_ignores_a_finished_route(self):
     status, body = self.import_parked((47.5, 6.8), [[46.51, 6.65], [47.5, 6.8]])
     self.assertEqual(422, status)

@@ -5,7 +5,9 @@ Following reads the car's trip every 30 s while driving (60 s on a metered conne
 already online, so it never wakes the car. Parked or offroad, nothing is polled.
 """
 import asyncio
+import json
 import logging
+import os
 import secrets
 import threading
 import time
@@ -32,6 +34,7 @@ ROUTE_END_M = 200.             # the car's route must end this close to its dest
 MIN_MATCHED = 0.7              # turns are only given when this much of the route is on the offline maps
 ARRIVED_M = 300.               # a stored route ending this close to the car is a finished trip
 NAME_M = 300.                  # the street named for a destination taken from the route's end
+LAST_ROUTE_FILE = "tesla_last_route.json"  # the last route the car gave, next to tesla.json
 NO_ROUTE = ("The car has no route right now. With the car off, Tesla keeps only a route the car already planned: " +
             "set the destination on the car, or switch the car on")
 
@@ -292,10 +295,15 @@ class TeslaMixin(PitStopBase):
     if len(points) < 2:
       self._tesla_route = {"state": "none", "message": "The car gave no route", "at": time.time()}
       return
+    self._tesla_keep_route(points)
     if meters(points[-1], (trip["latitude"], trip["longitude"])) > ROUTE_END_M:
       self._tesla_route = {"state": "stale", "message": "The car gave an old route, using the online one", "at": time.time()}
       logger.info("[TESLA] the car's route ends elsewhere, an old one: not used")
       return
+    self._tesla_use_route(points, trip)
+
+  def _tesla_use_route(self, points: list, trip: dict, source: str = "tesla") -> None:
+    """Write the car's route for navd: turns from the offline maps, or its line alone off them."""
     tiles = getattr(self, "_tiles", None)
     minutes = trip.get("minutes_to_arrival")
     result = build_route(points, tiles, minutes) if tiles is not None else single_step(points, minutes)
@@ -305,7 +313,7 @@ class TeslaMixin(PitStopBase):
       result = single_step(points, minutes)
     steps = len(result["routes"][0]["legs"][0]["steps"]) if result.get("routes") else 0
     self.params.put("NavRouteOverride", {
-      "version": int(time.time() * 1000), "source": "tesla",
+      "version": int(time.time() * 1000), "source": source,
       "destination": {"latitude": trip["latitude"], "longitude": trip["longitude"]}, **result})
     km = round(result["routes"][0]["distance"] / 1000, 1)
     if line_only:
@@ -323,12 +331,62 @@ class TeslaMixin(PitStopBase):
     points = (route or {}).get("points") or []
     if len(points) < 2:
       return NO_ROUTE
+    self._tesla_keep_route(points)
     end = points[-1]
     car = (drive_state.get("latitude"), drive_state.get("longitude"))
     if None not in car and meters(car, end) < ARRIVED_M:
       return "The car's last route ended where it is now: set a destination on the car first"
     return {"name": self._tesla_place_name(end), "latitude": end[0], "longitude": end[1], "km_to_arrival": None,
             "minutes_to_arrival": None, "energy_at_arrival": None, "traffic_minutes_delay": None, "from_route": True}
+
+  # ---- the last route the car gave, to use again when it keeps none ----
+
+  def _tesla_last_route_path(self) -> str:
+    return os.path.join(os.path.dirname(self._tesla_store.path), LAST_ROUTE_FILE)
+
+  def _tesla_keep_route(self, points: list) -> None:
+    path = self._tesla_last_route_path()
+    try:
+      with open(path + ".tmp", "w") as f:
+        json.dump({"points": points, "at": time.time()}, f)
+      os.replace(path + ".tmp", path)
+    except OSError as e:
+      logger.warning(f"[TESLA] could not keep the car's route: {e}")
+
+  def _tesla_last_route(self) -> dict | None:
+    try:
+      with open(self._tesla_last_route_path()) as f:
+        data = json.load(f)
+    except (OSError, ValueError):
+      return None
+    points = data.get("points") if isinstance(data, dict) else None
+    if not points or len(points) < 2:
+      return None
+    return data
+
+  def _tesla_last_route_info(self) -> dict | None:
+    """What the page shows about the saved route: where it ends, how long, when the car gave it."""
+    data = self._tesla_last_route()
+    if data is None:
+      return None
+    points = data["points"]
+    km = sum(meters(points[i - 1], points[i]) for i in range(1, len(points))) / 1000
+    return {"name": self._tesla_place_name(points[-1]), "km": round(km, 1), "at": data.get("at")}
+
+  def _tesla_use_last_route(self) -> dict:
+    """Navigate to the end of the saved route, along it. No car needed: it works with the car asleep."""
+    data = self._tesla_last_route()
+    if data is None:
+      return {"success": 0, "error": "No route from the car was kept yet"}
+    points = data["points"]
+    end = points[-1]
+    trip = {"name": self._tesla_place_name(end), "latitude": end[0], "longitude": end[1], "km_to_arrival": None,
+            "minutes_to_arrival": None, "energy_at_arrival": None, "traffic_minutes_delay": None, "from_route": True}
+    # not the car's current trip: following must not clear it, and navd must not wait for the car's new route
+    self._tesla_adopt(trip)
+    self._tesla_use_route(points, trip, source="tesla_saved")
+    logger.info(f"[TESLA] using the last route the car gave, to {trip['name']}")
+    return {"success": 1, "trip": trip, "route": self._tesla_route, "saved": True}
 
   def _tesla_place_name(self, point) -> str:
     """The closest named street on the offline maps, else the coordinates."""
@@ -352,6 +410,9 @@ class TeslaMixin(PitStopBase):
       body = {}
     wake = bool(body.get("wake"))
     loop = asyncio.get_running_loop()
+    if body.get("use_last"):
+      result = await loop.run_in_executor(None, self._tesla_use_last_route)
+      return web.json_response(result, status=200 if result.get("success") else 422)
 
     def work():
       vid = self._tesla_vehicle()["id"]
@@ -368,7 +429,7 @@ class TeslaMixin(PitStopBase):
         # the trip fields only show while the car is switched on, but the car keeps its route: take its end
         trip = self._tesla_trip_from_route(vid, drive_state)
         if isinstance(trip, str):
-          return {"success": 0, "error": trip}
+          return {"success": 0, "error": trip, "last": self._tesla_last_route_info()}
       self._tesla_set_trip(trip)
       self._tesla_adopt(trip)
       self._tesla_follow["last_car"] = {"latitude": trip["latitude"], "longitude": trip["longitude"]}
@@ -394,7 +455,7 @@ class TeslaMixin(PitStopBase):
   def _tesla_answer_route_request(self, vehicle_id) -> bool:
     """navd left the car's line and asks for its new route: the car reroutes by itself, fetch that now."""
     request = self.params.get("NavRouteRequest")
-    if not isinstance(request, dict) or request.get("time") == self._tesla_follow.get("request_time"):
+    if not isinstance(request, dict) or request.get("kind", "car") != "car" or request.get("time") == self._tesla_follow.get("request_time"):
       return False
     self._tesla_follow["request_time"] = request.get("time")
     current = self._nav_current_destination()

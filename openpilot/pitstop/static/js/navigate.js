@@ -569,10 +569,20 @@ function nvWatchSend() {
   NV.sendPoll = setTimeout(tick, 800);
 }
 
-async function nvImport(wake) {
-  const r = await nvCall('/api/tesla/import', 'POST', { wake: !!wake });
+function nvWhen(seconds) {
+  if (!seconds) return '';
+  const mins = Math.round((Date.now() / 1000 - seconds) / 60);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  if (mins < 48 * 60) return `${Math.round(mins / 60)} h ago`;
+  return new Date(seconds * 1000).toLocaleDateString();
+}
+
+async function nvImport(wake, useLast) {
+  const r = await nvCall('/api/tesla/import', 'POST', { wake: !!wake, use_last: !!useLast });
   if (r.ok) {
-    toast(`Navigating to ${r.data.trip?.name || "the car's destination"}`, 'success');
+    const where = r.data.trip?.name || "the car's destination";
+    toast(r.data.saved ? `Navigating to ${where}, on the car's last route` : `Navigating to ${where}`, 'success');
     NVM.fitKey = null;
     await Promise.all([refreshNav(), nvRefreshTesla()]);
     renderNav();
@@ -582,6 +592,17 @@ async function nvImport(wake) {
     showModal('The car is asleep', '<p>Wake it to read its destination? It can take up to a minute.</p>', [
       { label: 'Cancel', action: '', cls: '' },
       { label: 'Wake it', action: 'nvImport(true)', cls: 'btn-primary' },
+    ]);
+    return;
+  }
+  const last = r.data.last;
+  if (last) {
+    // the car keeps no route now: offer the last one it gave
+    const km = NV.state?.metric === false ? `${(last.km / 1.609).toFixed(1)} mi` : `${last.km} km`;
+    showModal("No route on the car", `<p>${escHtml(r.data.error || '')}</p>
+      <p>The last route the car gave goes to <b>${escHtml(last.name)}</b> (${escHtml(km)}, ${escHtml(nvWhen(last.at))}).</p>`, [
+      { label: 'Cancel', action: '', cls: '' },
+      { label: 'Use the last route', action: 'nvImport(false, true)', cls: 'btn-primary' },
     ]);
     return;
   }
