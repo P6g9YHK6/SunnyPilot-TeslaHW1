@@ -194,53 +194,35 @@
       </div>
     </div>
 
-    <div id="page-navigate" class="page">
-      <h1>Navigate</h1>
-      <p class="page-desc">Choose a destination and openpilot routes to it, the same as comma connect's navigation</p>
-      <div id="nav-notice"></div>
-      <div class="nav-layout">
-        <div class="nav-side">
-          <div class="card nav-current" id="nav-current"><div class="card-body">Loading...</div></div>
-          <div class="nav-search-row">
-            <div class="search-wrap search-wrap--full">
-              <input type="text" id="nav-search" placeholder="Search a place, or paste coordinates or a map link" enterkeyhint="search"
-                     onkeydown="if(event.key==='Enter')navSearch()">
-              <button class="search-clear" onclick="navClearSearch()" title="Clear search">&#10005;</button>
-            </div>
-            <button class="btn btn-primary" onclick="navSearch()">Search</button>
-          </div>
-          <div id="nav-results"></div>
-          <div class="nav-quick" id="nav-quick"></div>
-          <div class="nav-list-section">
-            <h3>Favorites</h3>
-            <div id="nav-favorites"></div>
-          </div>
-          <div class="nav-list-section">
-            <h3>Recent <button class="btn btn-sm nav-h3-btn" id="nav-recents-clear" onclick="navClearRecents()">Clear</button></h3>
-            <div id="nav-recents"></div>
-          </div>
-          <div class="card nav-routing">
-            <h3>Routing: <span id="nav-routing-name">…</span></h3>
-            <p id="nav-routing-desc"></p>
-            <div class="nav-token-saved" id="nav-token-saved"></div>
-            <div class="nav-search-row">
-              <div class="search-wrap search-wrap--full">
-                <input type="password" id="nav-token" placeholder="Mapbox access token (pk.…)" autocomplete="off" spellcheck="false">
+    <div id="page-navigate" class="page nv-page">
+      <div class="nv" id="nv">
+        <div class="nv-map" id="nav-map"></div>
+        <div class="nv-map-msg" id="nv-map-msg" hidden></div>
+        <div class="nv-top">
+          <button class="nv-pill" id="nv-tesla-pill" onclick="nvOpen('settings')">Tesla</button>
+          <div class="nv-top-gap"></div>
+          <button class="nv-fab" id="nv-recenter" onclick="nvRecenter()" aria-label="Show the car" title="Show the car">&#10148;</button>
+        </div>
+        <section class="nv-panel" id="nv-panel" data-snap="mid" aria-label="Navigation">
+          <div class="nv-grip" id="nv-grip" role="button" tabindex="0" aria-label="Resize the panel"><span></span></div>
+          <div class="nv-scroll" id="nv-scroll">
+            <div id="nv-notice"></div>
+            <div class="nv-view" id="nv-view-home">
+              <div id="nv-trip"></div>
+              <div id="nv-car"></div>
+              <div class="nv-search">
+                <span class="nv-search-icon" aria-hidden="true">&#9906;</span>
+                <input type="search" id="nav-search" placeholder="Street, coordinates or a map link" enterkeyhint="search" autocomplete="off"
+                       oninput="nvSearchSoon()" onkeydown="if(event.key==='Enter')nvSearch(false)">
+                <button class="nv-search-clear" id="nv-search-clear" onclick="nvClearSearch()" aria-label="Clear the search" hidden>&#10005;</button>
               </div>
+              <div id="nv-results"></div>
+              <div id="nv-places"></div>
             </div>
-            <div class="nav-token-actions">
-              <button class="btn btn-sm" onclick="navTestToken()">Test</button>
-              <button class="btn btn-sm btn-primary" onclick="navSaveToken()">Save</button>
-              <button class="btn btn-sm btn-danger" id="nav-token-remove" onclick="navRemoveToken()">Remove</button>
-              <a class="nav-token-help" href="https://account.mapbox.com/access-tokens/" target="_blank" rel="noopener">Get a token</a>
-            </div>
-            <div class="nav-token-result" id="nav-token-result"></div>
+            <div class="nv-view" id="nv-view-place" hidden></div>
+            <div class="nv-view" id="nv-view-settings" hidden></div>
           </div>
-        </div>
-        <div class="nav-map-wrap">
-          <div id="nav-map"></div>
-          <div id="nav-map-fallback" class="nav-map-fallback">Loading map…</div>
-        </div>
+        </section>
       </div>
     </div>
 
@@ -444,6 +426,7 @@
   <script src="js/backup.js"></script>
   <script src="js/logs.js"></script>
   <script src="js/theme.js"></script>
+  <script src="js/nav_map.js"></script>
   <script src="js/navigate.js"></script>
   <script src="js/egg.js"></script>
   <script src="js/main.js"></script>
