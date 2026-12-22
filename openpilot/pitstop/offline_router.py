@@ -13,11 +13,10 @@ import time
 
 import numpy as np
 
-from .mapd_tiles import SECONDARY_LINK, TERTIARY_LINK, TileStore, meters, simplify, tile_id, tile_key
-from .tile_route import road_speed
+from .mapd_tiles import SECONDARY_LINK, TERTIARY_LINK, Road, TileStore, meters, tile_id, tile_key
+from .tile_route import NEAR_M, line_cells, near_line, road_speed
 
-GRAPH_FORMAT = 1
-GEOMETRY_TOLERANCE = 3.   # meters; road pieces are thinned this much when kept
+GRAPH_FORMAT = 4
 LOCAL_M = 6000.           # small roads (below tertiary) count this close to the start or the end
 TERTIARY_M = 30000.       # tertiary roads this close
 SNAP_M = 250.             # the start and the end must be this close to a road
@@ -37,7 +36,8 @@ def _ll(key) -> tuple[float, float]:
 
 class TileGraph:
   """The road pieces of one square, as arrays: kept on disk as .npz, read in a few milliseconds."""
-  __slots__ = ("cls", "geo_lat", "geo_lon", "geo_off", "length", "name", "names", "t_back", "t_fwd", "u", "v")
+  __slots__ = ("cls", "geo_lat", "geo_lon", "geo_off", "length", "name", "names", "ref", "road_of", "speed", "t_back", "t_fwd",
+               "u", "v")
 
   def __init__(self, arrays: dict):
     self.u = arrays["u"]            # (n, 2) int32: lat, lon * 1e6 of the start of each piece
@@ -47,7 +47,10 @@ class TileGraph:
     self.t_back = arrays["t_back"]
     self.cls = arrays["cls"]
     self.name = arrays["name"]      # index into names, -1 without one
+    self.ref = arrays["ref"]        # the road number, also into names
     self.names = [str(n) for n in arrays["names"]]
+    self.speed = arrays["speed"]    # (n, 3) m/s speed limits: both ways, forward, back; 0 unknown
+    self.road_of = arrays["road"]   # the map road each piece was cut from: its pieces follow each other, in order
     self.geo_off = arrays["geo_off"]  # piece i's line is geo_lat/lon[geo_off[i]:geo_off[i + 1]]
     self.geo_lat = arrays["geo_lat"]
     self.geo_lon = arrays["geo_lon"]
@@ -58,6 +61,18 @@ class TileGraph:
   def line(self, i: int) -> list[tuple[float, float]]:
     a, b = self.geo_off[i], self.geo_off[i + 1]
     return list(zip((self.geo_lat[a:b] / 1e6).tolist(), (self.geo_lon[a:b] / 1e6).tolist(), strict=True))
+
+  def road(self, i: int) -> Road:
+    """The whole map road piece i was cut from, for the turn builder (which wants roads as the map has them)."""
+    first, last = np.searchsorted(self.road_of, self.road_of[i], side="left"), np.searchsorted(self.road_of, self.road_of[i], side="right")
+    points: list = []
+    for k in range(int(first), int(last)):
+      line = self.line(k)
+      points += line[1:] if points and points[-1] == line[0] else line
+    name = self.names[self.name[i]] if self.name[i] >= 0 else ""
+    ref = self.names[self.ref[i]] if self.ref[i] >= 0 else ""
+    speed, fwd, back = self.speed[i].tolist()
+    return Road(name, ref, int(self.cls[i]), bool(np.isinf(self.t_back[i])), speed, fwd, back, points)
 
 
 def build_graph(roads) -> dict:
@@ -75,10 +90,11 @@ def build_graph(roads) -> dict:
     for k in set(keys):
       seen[k] = seen.get(k, 0) + 1
   names: dict[str, int] = {}
-  u, v, length, t_fwd, t_back, cls, name, geo_off, geo_lat, geo_lon = [], [], [], [], [], [], [], [0], [], []
-  for road, keys in keyed:
-    label = road.label
-    name_i = names.setdefault(label, len(names)) if label else -1
+  u, v, length, t_fwd, t_back, cls, name, ref, speed, road_of, geo_off, geo_lat, geo_lon = [], [], [], [], [], [], [], [], [], [], [0], [], []
+  for road_i, (road, keys) in enumerate(keyed):
+    name_i = names.setdefault(road.name, len(names)) if road.name else -1
+    ref_i = names.setdefault(road.ref, len(names)) if road.ref else -1
+    limits = (road.speed or 0., road.speed_fwd or 0., road.speed_back or 0.)
     fwd_speed, back_speed = road_speed(road, True), road_speed(road, False)
     start = 0
     for i in range(1, len(keys)):
@@ -87,7 +103,7 @@ def build_graph(roads) -> dict:
       pts = road.points[start:i + 1]
       dist = sum(meters(pts[j - 1], pts[j]) for j in range(1, len(pts)))
       if dist > 0:
-        line = simplify(pts, GEOMETRY_TOLERANCE)
+        line = pts  # kept whole: the turn builder reads these lines, and thinning them changes its turns
         u.append(keys[start])
         v.append(keys[i])
         length.append(dist)
@@ -95,6 +111,9 @@ def build_graph(roads) -> dict:
         t_back.append(math.inf if road.oneway else dist / back_speed)
         cls.append(road.cls)
         name.append(name_i)
+        ref.append(ref_i)
+        speed.append(limits)
+        road_of.append(road_i)
         geo_lat.extend(round(p[0] * 1e6) for p in line)
         geo_lon.extend(round(p[1] * 1e6) for p in line)
         geo_off.append(len(geo_lat))
@@ -104,7 +123,8 @@ def build_graph(roads) -> dict:
     "u": np.array(u, dtype=np.int32).reshape(-1, 2), "v": np.array(v, dtype=np.int32).reshape(-1, 2),
     "length": np.array(length, dtype=np.float32), "t_fwd": np.array(t_fwd, dtype=np.float32),
     "t_back": np.array(t_back, dtype=np.float32), "cls": np.array(cls, dtype=np.uint8),
-    "name": np.array(name, dtype=np.int32), "names": np.array(list(names) or [""]),
+    "name": np.array(name, dtype=np.int32), "ref": np.array(ref, dtype=np.int32),
+    "speed": np.array(speed, dtype=np.float32).reshape(-1, 3), "road": np.array(road_of, dtype=np.int32), "names": np.array(list(names) or [""]),
     "geo_off": np.array(geo_off, dtype=np.int32), "geo_lat": np.array(geo_lat, dtype=np.int32),
     "geo_lon": np.array(geo_lon, dtype=np.int32),
   }
@@ -153,6 +173,46 @@ class GraphStore:
     if len(self._graphs) > 160:  # a long trip's squares, and a few more
       self._graphs.pop(next(iter(self._graphs)))
     return graph
+
+
+def graph_roads_along(graphs: "GraphStore", points: list, near_m: float = NEAR_M) -> list[Road]:
+  """The pieces near a line, as roads: what the turn builder needs, without decoding the map squares again."""
+  lat0 = points[0][0]
+  lat_m, lon_m = 111195., 111195. * math.cos(math.radians(lat0))
+  margin = 0.002
+  keys = {tile_key(lat + dlat, lon + dlon) for lat, lon in points for dlat in (-margin, 0, margin) for dlon in (-margin, 0, margin)}
+  # the line's cells, near_m wide, and their neighbors
+  dense = []
+  for k in range(1, len(points)):
+    a, b = points[k - 1], points[k]
+    n = max(1, int(meters(a, b) // (near_m / 2)))
+    dense += [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n)]
+  dense.append(points[-1])
+  cells = set()
+  for lat, lon in dense:
+    cx, cy = int(lon * lon_m // near_m), int(lat * lat_m // near_m)
+    cells.update((cx + dx, cy + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+  cell_ids = np.array(sorted(cx * 1_000_003 + cy for cx, cy in cells), dtype=np.int64)
+  rad0, exact_cells = line_cells(points, near_m)
+  out: list[Road] = []
+  for key in sorted(keys):
+    graph = graphs.get(key)
+    if graph is None or not len(graph):
+      continue
+    cx = np.floor(graph.geo_lon / 1e6 * lon_m / near_m).astype(np.int64)
+    cy = np.floor(graph.geo_lat / 1e6 * lat_m / near_m).astype(np.int64)
+    hit = np.isin(cx * 1_000_003 + cy, cell_ids)
+    starts = graph.geo_off[:-1]
+    near = np.maximum.reduceat(hit, starts) if len(hit) else np.zeros(0, bool)
+    # long straight pieces can pass the line with every point far away: the exact check for those
+    long_ones = np.nonzero(~near & (graph.length > near_m))[0]
+    for i in long_ones.tolist():
+      if near_line(graph.line(i), rad0, exact_cells, near_m):
+        near[i] = True
+    # one road for all the pieces near the line it was cut from
+    for road_i in sorted(set(graph.road_of[near].tolist())):
+      out.append(graph.road(int(np.searchsorted(graph.road_of, road_i))))
+  return out
 
 
 def _heading(a, b) -> float:
@@ -229,25 +289,31 @@ class OfflineRouter:
     loaded: set = set()
     total_m = meters(start, end)
 
-    def allowed(cls, node) -> bool:
-      if cls <= SECONDARY_LINK:
-        return True
-      ll = _ll(node)
-      near = min(meters(ll, start), meters(ll, end))
-      return near < (TERTIARY_M if cls <= TERTIARY_LINK else LOCAL_M) or total_m < LOCAL_M
+    lat_m, lon_m = 111195., 111195. * math.cos(math.radians(start[0]))
 
     def load(key):
+      """The square's pieces the search may use: main roads everywhere, small ones only near the start or the end."""
       loaded.add(key)
       graph = self.graphs.get(key)
-      if graph is None:
+      if graph is None or not len(graph):
         return
-      u, v = [tuple(x) for x in graph.u.tolist()], [tuple(x) for x in graph.v.tolist()]
-      tf, tb, cls = graph.t_fwd.tolist(), graph.t_back.tolist(), graph.cls.tolist()
-      for i in range(len(u)):
-        if tf[i] != math.inf:
-          adj.setdefault(u[i], []).append((v[i], tf[i], cls[i], key, i, True))
-        if tb[i] != math.inf:
-          adj.setdefault(v[i], []).append((u[i], tb[i], cls[i], key, i, False))
+      near = np.full(len(graph), np.inf)
+      for lat, lon in (start, end):
+        d = np.hypot((graph.u[:, 0] / 1e6 - lat) * lat_m, (graph.u[:, 1] / 1e6 - lon) * lon_m)
+        near = np.minimum(near, d)
+      cls = graph.cls
+      keep = (cls <= SECONDARY_LINK) | ((cls <= TERTIARY_LINK) & (near < TERTIARY_M)) | (near < LOCAL_M)
+      if total_m < LOCAL_M:
+        keep[:] = True
+      idx = np.nonzero(keep)[0]
+      u, v = graph.u[idx].tolist(), graph.v[idx].tolist()
+      tf, tb = graph.t_fwd[idx].tolist(), graph.t_back[idx].tolist()
+      for k, i in enumerate(idx.tolist()):
+        a, b = (u[k][0], u[k][1]), (v[k][0], v[k][1])
+        if tf[k] != math.inf:
+          adj.setdefault(a, []).append((b, tf[k], key, i, True))
+        if tb[k] != math.inf:
+          adj.setdefault(b, []).append((a, tb[k], key, i, False))
 
     # the ends of the pieces the start and the end are on
     su, sv = tuple(gs.u[s.i].tolist()), tuple(gs.v[s.i].tolist())
@@ -301,9 +367,7 @@ class OfflineRouter:
         if c < best_cost.get(END, math.inf):
           best_cost[END], came[END] = c, (node, last[node][1])
           heapq.heappush(heap, (c, c, END))
-      for nxt, t, cls, key, i, fwd in adj.get(node, ()):
-        if not allowed(cls, nxt):
-          continue
+      for nxt, t, key, i, fwd in adj.get(node, ()):
         c = cost + t
         if c < best_cost.get(nxt, math.inf):
           best_cost[nxt] = c

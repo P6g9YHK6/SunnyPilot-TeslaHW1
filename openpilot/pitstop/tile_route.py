@@ -28,6 +28,7 @@ ROUNDABOUT_WORDS = ("rond-point", "rond point", "giratoire", "kreisel", "kreisve
 CLASS_SPEED = {MOTORWAY: 30., MOTORWAY_LINK: 14., TRUNK: 25., TRUNK_LINK: 14., PRIMARY: 17., SECONDARY: 14., TERTIARY: 12.}
 DEFAULT_SPEED = 9.
 GRID_M = 50.
+NEAR_M = 300.  # roads further than this from a route never touch its turns
 GEOMETRY_TOLERANCE = 2.  # meters; the steps' lines are thinned this much before they go to navd
 FAST = {MOTORWAY, TRUNK}
 
@@ -70,6 +71,38 @@ def resample(points: list, step: float = SAMPLE_M) -> list[tuple]:
       pos += step
     carry = seg - (pos - step)
   return out
+
+
+def line_cells(points: list, cell: float = NEAR_M) -> tuple[float, set]:
+  """The grid cells (cell meters wide) a line passes through, for near_line."""
+  lat0 = math.radians(points[0][0])
+  cells = set()
+  for lat, lon, _, _ in resample(points, cell / 2):
+    x, y = _xy((lat, lon), lat0)
+    cells.add((int(x // cell), int(y // cell)))
+  return lat0, cells
+
+
+def near_line(road_points: list, lat0: float, cells: set, cell: float = NEAR_M) -> bool:
+  """Whether a road comes within about a cell of the line those cells came from."""
+  for k in range(len(road_points)):
+    x, y = _xy(road_points[k], lat0)
+    if any((int(x // cell) + dx, int(y // cell) + dy) in cells for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+      return True
+    if k + 1 < len(road_points):
+      # a long straight piece can pass the line with both ends far away: check along it too
+      x2, y2 = _xy(road_points[k + 1], lat0)
+      n = int(math.hypot(x2 - x, y2 - y) // cell)
+      if any((int((x + (x2 - x) * i / (n + 1)) // cell), int((y + (y2 - y) * i / (n + 1)) // cell)) in cells for i in range(1, n + 1)):
+        return True
+  return False
+
+
+def roads_along(points: list, roads: list[Road], near_m: float = NEAR_M) -> list[Road]:
+  """The roads that come within about near_m of the line: a long route crosses squares of many thousand roads, and
+  only the ones along it matter for matching and for the turns."""
+  lat0, cells = line_cells(points, near_m)
+  return [road for road in roads if near_line(road.points, lat0, cells, near_m)]
 
 
 class Matcher:
@@ -185,11 +218,13 @@ def road_speed(road: Road | None, forward: bool = True) -> float:
   return CLASS_SPEED.get(road.cls, DEFAULT_SPEED)
 
 
-def build_route(points: list, store: TileStore, minutes_to_arrival: float | None = None) -> dict:
-  """OSRM shaped route for a [[lat, lon], ...] line, with maneuvers from the offline tiles."""
+def build_route(points: list, store: TileStore, minutes_to_arrival: float | None = None, roads: list[Road] | None = None) -> dict:
+  """OSRM shaped route for a [[lat, lon], ...] line, with maneuvers from the offline tiles (or the roads given, when
+  the caller has them already)."""
   if len(points) < 2:
     return {"code": "NoRoute", "routes": []}
-  roads = store.roads_near(points)
+  if roads is None:
+    roads = roads_along(points, store.roads_near(points))
   samples = resample(points)
   if not roads or len(samples) < 2:
     return single_step(points, minutes_to_arrival)

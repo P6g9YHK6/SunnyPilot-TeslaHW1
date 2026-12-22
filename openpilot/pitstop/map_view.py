@@ -19,7 +19,7 @@ from aiohttp import web
 from .base import PitStopBase
 from .constants import PITSTOP_DATA_DIR
 from .mapd_tiles import TileStore, parse_tile_id, tile_id, tile_key
-from .offline_router import GraphStore, OfflineRouter
+from .offline_router import GRAPH_FORMAT, GraphStore, OfflineRouter, graph_roads_along
 from .tile_route import build_route
 
 logger = logging.getLogger("pitstop")
@@ -136,6 +136,12 @@ class MapMixin(PitStopBase):
       have = set()
     for name in have:
       # a square downloaded again has a new version: its old files go (the detailed level too)
+      if name.endswith(".npz") and f"_g{GRAPH_FORMAT}_" not in name:
+        try:
+          os.remove(os.path.join(self._map_cache_dir, name))
+        except OSError:
+          pass
+        continue
       if name.endswith((".json.gz", ".npz")) and name not in wanted:
         parts = name.removesuffix(".json.gz").removesuffix(".npz").split("_")
         if len(parts) == 4 and self._tiles.version(parse_tile_id(f"{parts[0]}_{parts[1]}")) != parts[3]:
@@ -170,7 +176,10 @@ class MapMixin(PitStopBase):
     t0 = time.monotonic()
     with self._map_build_lock:
       found = self._router.route(start, end, bearing, deadline=t0 + ROUTE_SECONDS)
-      result = build_route(found["points"], self._tiles, found["seconds"] / 60) if found else None
+      result = None
+      if found:
+        roads = graph_roads_along(self._graphs, found["points"])
+        result = build_route(found["points"], self._tiles, found["seconds"] / 60, roads=roads)
     took = time.monotonic() - t0
     if not found or not result or not result.get("routes"):
       on_maps = self._tiles.covered(*start) and self._tiles.covered(*end)
