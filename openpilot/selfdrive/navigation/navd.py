@@ -24,12 +24,14 @@ RECOMPUTE_HOLD = 10  # updates (seconds) between route requests
 OVERRIDE_END_DISTANCE = 200
 OVERRIDE_NEAR_DISTANCE = 50
 OVERRIDE_CHECK_PERIOD = 5  # updates (seconds) between looks for a new one
-# off the car's own route (a detour, a car park), ask PitStop for the car's new one (NavRouteRequest) and wait for
-# it, as the car reroutes by itself; route online only after this many tries
-CAR_ROUTE_TRIES = 3
-CAR_ROUTE_WAIT = 15  # updates (seconds) to wait for each new route from the car
-# NavRouting picks who routes: auto (a saved Mapbox token, else comma, else OpenStreetMap), mapbox, comma or osm
-ROUTING_CHOICES = ("auto", "mapbox", "comma", "osm")
+# routes made on the device come from PitStop: navd asks with NavRouteRequest and waits for NavRouteOverride.
+# For the Tesla's own route (off it: a detour, a car park) the car reroutes by itself and PitStop fetches its new one;
+# with the "offline" routing choice PitStop routes on the offline maps. Online routing only after this many tries.
+DEVICE_ROUTE_TRIES = 3
+DEVICE_ROUTE_WAIT = 15  # updates (seconds) to wait for each answer
+# NavRouting picks who routes: auto (a saved Mapbox token, else comma, else OpenStreetMap), mapbox, comma, osm, or
+# offline (PitStop, from the offline maps, with OpenStreetMap online when it finds nothing)
+ROUTING_CHOICES = ("auto", "mapbox", "comma", "osm", "offline")
 
 
 def set_banner(instruction, banners, distance_to_maneuver):
@@ -63,7 +65,7 @@ class RouteEngine:
     self.recompute_hold = 0
     self.reroute_counter = 0
     self.override_version = None
-    self.car_route_tries = 0
+    self.device_route_tries = 0
 
     self.mapbox_token = os.environ.get("MAPBOX_TOKEN") or self.params.get("NavMapboxToken") or None
     self.api = Api(self.params.get("DongleId"))
@@ -106,7 +108,7 @@ class RouteEngine:
       self.recompute_hold = 0
       self.step_idx = None
     if new_destination != self.nav_destination:
-      self.car_route_tries = 0
+      self.device_route_tries = 0
     if (self.should_recompute() or new_destination != self.nav_destination) and self.recompute_hold <= 0:
       self.recompute_hold = RECOMPUTE_HOLD
       self.calculate_route(new_destination)
@@ -117,8 +119,8 @@ class RouteEngine:
     choice = self.params.get("NavRouting") or "auto"
     if choice not in ROUTING_CHOICES:
       choice = "auto"
-    if choice == "osm":
-      return "osm"
+    if choice in ("osm", "offline"):
+      return choice
     if choice in ("auto", "mapbox") and self.mapbox_token:
       return "mapbox"
     return "osm" if self.comma_refused else "comma"
@@ -128,9 +130,9 @@ class RouteEngine:
     cloudlog.warning(f"Calculating route {self.last_position} -> {destination}")
     self.nav_destination = destination
     if self.use_override(destination):
-      self.car_route_tries = 0
+      self.device_route_tries = 0
       return
-    if self.wait_for_car_route(destination):
+    if self.wait_for_device_route(destination):
       return
 
     lang = self.params.get('LanguageSetting')
@@ -139,6 +141,8 @@ class RouteEngine:
 
     coords_str = ';'.join(f'{lon},{lat}' for lon, lat in (self.last_position, destination))
     routing = self.routing()
+    if routing == "offline":  # nothing from the device: online after all
+      routing = "osm"
     try:
       if routing == "osm":
         resp = requests.get(f"{OSRM_HOST}/route/v1/driving/{coords_str}", params=osrm_params(self.last_bearing), timeout=10)
@@ -210,26 +214,33 @@ class RouteEngine:
     self.route, self.route_geometry, self.step_idx = steps, geometry, nearest
     return True
 
-  def wait_for_car_route(self, destination) -> bool:
-    """The destination came with the car's own route but the car is off it: ask for the car's new route."""
+  def wait_for_device_route(self, destination) -> bool:
+    """Ask PitStop for a route made on the device and wait for it: the car's new route when the destination came
+    with one and the car is off it, or a route on the offline maps with that routing choice."""
+    if self.device_route_tries >= DEVICE_ROUTE_TRIES:
+      return False
     override = self.params.get("NavRouteOverride")
-    if not isinstance(override, dict) or override.get("source") != "tesla" or self.car_route_tries >= CAR_ROUTE_TRIES:
+    kind = None
+    if isinstance(override, dict) and override.get("source") == "tesla":
+      try:
+        end = override["destination"]
+        if np.linalg.norm(local_meters((end["longitude"], end["latitude"]), destination)) <= OVERRIDE_END_DISTANCE:
+          kind = "car"
+      except (KeyError, TypeError):
+        pass
+    if kind is None and self.routing() == "offline":
+      kind = "offline"
+    if kind is None:
       return False
-    try:
-      end = override["destination"]
-      if np.linalg.norm(local_meters((end["longitude"], end["latitude"]), destination)) > OVERRIDE_END_DISTANCE:
-        return False
-    except (KeyError, TypeError):
-      return False
-    self.car_route_tries += 1
+    self.device_route_tries += 1
     assert self.last_position is not None
     self.params.put("NavRouteRequest", {
-      "time": time.monotonic(), "reason": "off_route", "try": self.car_route_tries,
+      "time": time.monotonic(), "kind": kind, "try": self.device_route_tries,
       "from": {"latitude": self.last_position[1], "longitude": self.last_position[0], "bearing": self.last_bearing},
       "to": {"latitude": destination[1], "longitude": destination[0]},
     })
-    self.recompute_hold = CAR_ROUTE_WAIT
-    cloudlog.warning(f"Off the car's route, asking for its new one ({self.car_route_tries}/{CAR_ROUTE_TRIES})")
+    self.recompute_hold = DEVICE_ROUTE_WAIT
+    cloudlog.warning(f"Asking PitStop for a {kind} route ({self.device_route_tries}/{DEVICE_ROUTE_TRIES})")
     return True
 
   def send_instruction(self):
