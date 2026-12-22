@@ -2154,7 +2154,12 @@ body:has(.pending-bar:not(.hidden)) main { padding-bottom: 5.5rem; }
 .nv-page.active { position: fixed; top: 48px; left: 0; right: 0; bottom: 0; z-index: 5; }
 .nv { position: absolute; inset: 0; overflow: hidden; background: var(--bg); }
 .nv-map { position: absolute; inset: 0; z-index: 0; }
-.nv-map-msg[hidden] { display: none; }
+.nv-map-msg[hidden], .nv-map-loading[hidden] { display: none; }
+.nv-map-loading {
+  position: absolute; top: 70px; left: 50%; transform: translateX(-50%); z-index: 500; display: flex; align-items: center; gap: 8px; padding: 8px 14px;
+  border-radius: 18px; background: var(--surface); border: 1px solid var(--border-mid); color: var(--text-dim); font-size: 0.85rem;
+  box-shadow: var(--shadow-sm); pointer-events: none;
+}
 .nv-map-msg {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 2rem;
   text-align: center; color: var(--text-dim); z-index: 1;

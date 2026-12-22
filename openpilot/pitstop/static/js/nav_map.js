@@ -11,10 +11,13 @@ const NVM = {
   leaflet: null,
   follow: false,        // keep the car in view, from the show-the-car button until the map is moved by hand
   movedAt: 0,
+  pending: 0,           // road requests on the way, for the loading badge
 };
 const NVM_TILE_DEG = 0.25;
 const NVM_LEAFLET = '/vendor/leaflet/';
 const NVM_ONLINE_KEY = 'pitstop_nav_online_map';  // outside | always | never
+const NVM_VIEW_KEY = 'pitstop_nav_view';
+const NVM_MIN_ZOOM = 9;  // further out a view holds too many squares to draw from the offline tiles
 
 // road classes (mapd's HighwayClass numbers)
 const NVM_CLASS = { motorway: 1, motorwayLink: 2, trunk: 3, trunkLink: 4, primary: 5, primaryLink: 6, secondary: 7, secondaryLink: 8,
@@ -87,6 +90,7 @@ function nvmGetRoads(id, level) {
   if (have) return have instanceof Promise ? have : Promise.resolve(have);
   const version = NVM.coverage?.[id];
   if (!version) return Promise.resolve(null);
+  nvmPending(1);
   const p = fetch(`/api/map/roads?tile=${id}&level=${level}&v=${encodeURIComponent(version)}`)
     .then(r => r.ok ? r.json() : null)
     .then(body => {
@@ -102,9 +106,27 @@ function nvmGetRoads(id, level) {
       if (NVM.data.size > 60) NVM.data.delete(NVM.data.keys().next().value);  // forget the oldest
       return entry;
     })
-    .catch(() => { NVM.data.delete(key); return null; });
+    .catch(() => { NVM.data.delete(key); return null; })
+    .finally(() => nvmPending(-1));
   NVM.data.set(key, p);
   return p;
+}
+
+function nvmPending(delta) {
+  NVM.pending = Math.max(0, NVM.pending + delta);
+  const badge = document.getElementById('nv-map-loading');
+  if (badge) badge.hidden = NVM.pending === 0;
+}
+
+// where to look when there is no trip, no car position and no view kept: home, else the downloaded maps
+function nvmStartView(places) {
+  if (!NVM.map || NVM.fitKey !== undefined || localStorage.getItem(NVM_VIEW_KEY)) return;
+  if (places?.home) { NVM.map.setView([places.home.latitude, places.home.longitude], 13); return; }
+  const ids = Object.keys(NVM.coverage || {});
+  if (!ids.length) return;
+  let lat = 0, lon = 0;
+  for (const id of ids) { const [a, b] = id.split('_').map(Number); lat += a; lon += b; }
+  NVM.map.setView([lat / ids.length + NVM_TILE_DEG / 2, lon / ids.length + NVM_TILE_DEG / 2], 11);
 }
 
 function nvmStyle(cls, zoom, pal) {
@@ -128,7 +150,7 @@ function nvmMakeRoadLayer() {
       const map = this._map;
       const nw = map.unproject([coords.x * size.x, coords.y * size.y], coords.z);
       const se = map.unproject([(coords.x + 1) * size.x, (coords.y + 1) * size.y], coords.z);
-      const ids = nvmSquares(se.lat, nw.lng, nw.lat, se.lng).filter(id => NVM.coverage?.[id]);
+      const ids = coords.z < NVM_MIN_ZOOM ? [] : nvmSquares(se.lat, nw.lng, nw.lat, se.lng).filter(id => NVM.coverage?.[id]);
       if (!ids.length) { setTimeout(() => done(null, canvas)); return canvas; }
       const level = nvmLevel(coords.z);
       Promise.all(ids.map(id => nvmGetRoads(id, level))).then(entries => {
@@ -213,7 +235,7 @@ function nvmMakeOnlineLayer() {
   const Layer = L.TileLayer.extend({
     createTile(coords, done) {
       const mode = localStorage.getItem(NVM_ONLINE_KEY) || 'outside';
-      if (mode === 'outside' && NVM.coverage) {
+      if (mode === 'outside' && NVM.coverage && coords.z >= NVM_MIN_ZOOM) {
         const size = this.getTileSize();
         const nw = this._map.unproject([coords.x * size.x, coords.y * size.y], coords.z);
         const se = this._map.unproject([(coords.x + 1) * size.x, (coords.y + 1) * size.y], coords.z);
@@ -260,7 +282,14 @@ async function nvmInit(onPick) {
     return null;
   }
   await nvmLoadCoverage();
-  const map = L.map('nav-map', { zoomControl: false, attributionControl: true, worldCopyJump: true }).setView([46.8, 8.2], 8);
+  let view = null;
+  try { view = JSON.parse(localStorage.getItem(NVM_VIEW_KEY)); } catch { /* none kept */ }
+  const map = L.map('nav-map', { zoomControl: false, attributionControl: true, worldCopyJump: true })
+    .setView(view ? [view.lat, view.lon] : [46.8, 8.2], view ? view.zoom : 8);
+  map.on('moveend', debounce(() => {
+    const c = map.getCenter();
+    localStorage.setItem(NVM_VIEW_KEY, JSON.stringify({ lat: c.lat, lon: c.lng, zoom: map.getZoom() }));
+  }, 500));
   NVM.map = map;
   L.control.zoom({ position: 'topright' }).addTo(map);
   map.attributionControl.setPrefix('');

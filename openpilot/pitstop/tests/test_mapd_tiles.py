@@ -116,10 +116,10 @@ class Server(NavigationMixin, MapMixin):
   def _osm_load_cached(self, name):
     return self.countries
 
-  def __init__(self, store):
+  def __init__(self, store, cache_dir=None):
     self.params = mock.MagicMock()
     self._nav_position = {"latitude": 46.5111, "longitude": 6.6525}
-    self.map_setup(store)
+    self.map_setup(store, cache_dir)
 
 
 class TestEndpoints(unittest.TestCase):
@@ -127,7 +127,8 @@ class TestEndpoints(unittest.TestCase):
     self.tmp = tempfile.TemporaryDirectory()
     self.addCleanup(self.tmp.cleanup)
     write_tile(self.tmp.name, (46.5, 6.5), LAUSANNE)
-    self.server = Server(TileStore(self.tmp.name))
+    self.cache = os.path.join(self.tmp.name, "cache")
+    self.server = Server(TileStore(os.path.join(self.tmp.name)), self.cache)
 
   def get(self, handler, path):
     return asyncio.run(handler(make_mocked_request("GET", path)))
@@ -149,6 +150,26 @@ class TestEndpoints(unittest.TestCase):
     self.assertIn("max-age", resp.headers["Cache-Control"])
     body = json.loads(gzip.decompress(resp.body))
     self.assertEqual(3, len(body["roads"]))
+
+  def test_built_squares_are_kept(self):
+    key = (46.5, 6.5)
+    version = self.server._tiles.version(key)
+    body = self.server._map_roads_body(key, 0, version)
+    self.assertEqual([f"46.50_6.50_0_{version}.json.gz"], os.listdir(self.cache))
+    self.server._map_cache.clear()
+    with mock.patch.object(self.server._tiles, "map_roads", side_effect=AssertionError("built again")):
+      self.assertEqual(body, self.server._map_roads_body(key, 0, version))
+
+  def test_prebuild(self):
+    self.assertTrue(self.server.map_prebuild_step())
+    self.assertTrue(self.server.map_prebuild_step())
+    self.assertFalse(self.server.map_prebuild_step())
+    self.assertEqual(2, len(os.listdir(self.cache)))
+    # a square downloaded again: its old files go and the new ones get built
+    old = os.listdir(self.cache)
+    with mock.patch.object(self.server._tiles, "version", return_value="new-1"):
+      self.assertTrue(self.server.map_prebuild_step())
+      self.assertTrue(all(name not in os.listdir(self.cache) for name in old))
 
   def test_search_is_offline_first(self):
     resp = self.get(self.server.handle_nav_search, "/api/nav/search?q=rhodanie")

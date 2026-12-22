@@ -106,6 +106,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
       self._gps_location_loop,
       self._nav_loop,
       self._tesla_loop,
+      self._map_prebuild_loop,
     ):
       threading.Thread(target=target, daemon=True).start()
 

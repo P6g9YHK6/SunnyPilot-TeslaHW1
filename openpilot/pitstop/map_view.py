@@ -9,17 +9,26 @@ import asyncio
 import gzip
 import json
 import logging
+import os
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from aiohttp import web
 
 from .base import PitStopBase
+from .constants import PITSTOP_DATA_DIR
 from .mapd_tiles import TileStore, parse_tile_id, tile_id, tile_key
 
 logger = logging.getLogger("pitstop")
 
 SEARCH_SECONDS = 4.   # offline search stops decoding new tiles after this, the closest are done first
 MAX_ZOOM_LEVEL = 2
+# a square takes about 1.5 s to build on the comma: built ones are kept on disk, and the two coarse levels are built
+# ahead while parked, so a zoomed out map does not wait for dozens of them
+MAP_CACHE_DIR = os.path.join(PITSTOP_DATA_DIR, "map_cache")
+PREBUILD_LEVELS = (0, 1)
+PREBUILD_PAUSE = 0.2  # seconds between squares, the build runs at low priority on top of that
 
 
 def level_for_zoom(zoom: int) -> int:
@@ -30,9 +39,13 @@ class MapMixin(PitStopBase):
   _tiles: TileStore
   _map_cache: dict
 
-  def map_setup(self, store: TileStore | None = None) -> None:
+  def map_setup(self, store: TileStore | None = None, cache_dir: str | None = MAP_CACHE_DIR) -> None:
     self._tiles = store or TileStore()
     self._map_cache = {}
+    self._map_cache_dir = cache_dir
+    # one square at a time: in parallel they only slow each other down, and the first asked come first
+    self._map_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="map")
+    self._map_build_lock = threading.Lock()
 
   def _osm_country_at(self, lat: float, lon: float) -> dict | None:
     """The smallest country box around a position, from the list the Maps page caches."""
@@ -65,17 +78,84 @@ class MapMixin(PitStopBase):
       answer["country"] = self._osm_country_at(lat, lon)
     return web.json_response(answer)
 
+  def _map_cache_path(self, key, level: int, version: str) -> str | None:
+    if not self._map_cache_dir:
+      return None
+    return os.path.join(self._map_cache_dir, f"{tile_id(key)}_{level}_{version}.json.gz")
+
   def _map_roads_body(self, key, level: int, version: str) -> bytes:
     cache_key = (key, level, version)
     body = self._map_cache.get(cache_key)
+    if body is not None:
+      return body
+    path = self._map_cache_path(key, level, version)
+    try:
+      if path:
+        with open(path, "rb") as f:
+          body = f.read()
+    except OSError:
+      body = None
     if body is None:
-      roads = self._tiles.map_roads(key, level)
+      with self._map_build_lock:
+        roads = self._tiles.map_roads(key, level)
       body = gzip.compress(json.dumps({"tile": tile_id(key), "level": level, "roads": roads},
                                       separators=(",", ":")).encode(), compresslevel=5)
-      self._map_cache[cache_key] = body
-      while len(self._map_cache) > 48:
-        self._map_cache.pop(next(iter(self._map_cache)))
+      if path:
+        try:
+          os.makedirs(os.path.dirname(path), exist_ok=True)
+          with open(path + ".tmp", "wb") as f:
+            f.write(body)
+          os.replace(path + ".tmp", path)
+        except OSError as e:
+          logger.warning(f"[MAP] could not keep {path}: {e}")
+    self._map_cache[cache_key] = body
+    while len(self._map_cache) > 48:
+      self._map_cache.pop(next(iter(self._map_cache)))
     return body
+
+  def map_prebuild_step(self) -> bool:
+    """Build one missing coarse square and drop files of squares that changed. False when there is nothing left."""
+    if not self._map_cache_dir:
+      return False
+    wanted = {}
+    for key in self._tiles.coverage():
+      version = self._tiles.version(key)
+      if version:
+        for level in PREBUILD_LEVELS:
+          wanted[os.path.basename(self._map_cache_path(key, level, version) or "")] = (key, level, version)
+    try:
+      have = set(os.listdir(self._map_cache_dir))
+    except OSError:
+      have = set()
+    for name in have:
+      # a square downloaded again has a new version: its old files go (the detailed level too)
+      if name.endswith(".json.gz") and name not in wanted:
+        parts = name[:-len(".json.gz")].split("_")
+        if len(parts) == 4 and self._tiles.version(parse_tile_id(f"{parts[0]}_{parts[1]}")) != parts[3]:
+          try:
+            os.remove(os.path.join(self._map_cache_dir, name))
+          except OSError:
+            pass
+    for name, (key, level, version) in sorted(wanted.items(), key=lambda kv: (kv[1][1], kv[0])):
+      if name not in have:
+        self._map_roads_body(key, level, version)
+        return True
+    return False
+
+  def _map_prebuild_loop(self):
+    """While parked, build the coarse map squares ahead, at low priority."""
+    try:
+      os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 15)
+    except (OSError, AttributeError):
+      pass
+    while True:
+      try:
+        if self.params.get_bool("IsOffroad") and self.map_prebuild_step():
+          time.sleep(PREBUILD_PAUSE)
+          continue
+      except Exception:
+        logger.exception("[MAP] prebuild failed")
+      time.sleep(60)
 
   async def handle_map_roads(self, request):
     try:
@@ -86,7 +166,7 @@ class MapMixin(PitStopBase):
     version = self._tiles.version(key)
     if not version:
       raise web.HTTPNotFound(text="That map square is not downloaded")
-    body = await asyncio.get_running_loop().run_in_executor(None, self._map_roads_body, key, level, version)
+    body = await asyncio.get_running_loop().run_in_executor(self._map_pool, self._map_roads_body, key, level, version)
     return web.Response(body=body, content_type="application/json", headers={
       "Content-Encoding": "gzip",
       "Cache-Control": "public, max-age=604800" if request.query.get("v") == version else "no-cache",
