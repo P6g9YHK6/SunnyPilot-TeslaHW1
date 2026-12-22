@@ -2,6 +2,7 @@ from typing import Any
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.controls.lib.can_api.handler import CanApiHandler
+from .car_body import CarBodyCache
 from .drive_recorder import DriveRecorder
 
 
@@ -28,6 +29,7 @@ class PitStopBase:
   _cockpit_live: dict | None
   _drive_snapshot: dict | None
   _drive_recorder: DriveRecorder
+  _car_body: CarBodyCache
   _is_engaged: bool
   _panda_states: list
   _mads_state: Any

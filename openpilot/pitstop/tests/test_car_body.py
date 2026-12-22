@@ -35,6 +35,7 @@ class Clock:
 class TestSample(unittest.TestCase):
   def test_sample(self):
     s = sample_from_messages(make_cssp(), CS)
+    assert s is not None
     self.assertEqual({"cabin": 23., "outside": 5.5}, s["climate"])
     self.assertEqual("drive", s["drive"]["gear"])
     self.assertEqual(0.128, s["drive"]["accelPedal"])
@@ -47,6 +48,7 @@ class TestSample(unittest.TestCase):
 
   def test_nan_and_missing(self):
     s = sample_from_messages(make_cssp(make_body(cabinTemp=math.nan, motorRpm=math.nan), bearing=-1.), None)
+    assert s is not None
     self.assertIsNone(s["climate"]["cabin"])
     self.assertIsNone(s["drive"]["motorRpm"])
     self.assertIsNone(s["drive"]["gear"])
