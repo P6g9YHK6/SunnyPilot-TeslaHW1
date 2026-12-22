@@ -2566,6 +2566,109 @@
               "type": "offroad_only"
             }
           ]
+        },
+        {
+          "key": "TeslaAutoHeight",
+          "widget": "toggle",
+          "needs_onroad_cycle": true,
+          "title": "Auto Height (Alpha)",
+          "description": "For cars with air suspension. When you shift into Park, sunnypilot asks the suspension for the Park height below, and when you shift from Park into Drive, for the Drive height, the same way a tap on the touchscreen does. Only at a standstill and while sunnypilot is not engaged (Drive also needs the accelerator released). A height you tap on the screen always wins, and the car's own rules still apply (it may refuse or lower again at speed). Warning: this sends the touchscreen's height request on the car's CAN bus.",
+          "visibility": [
+            {
+              "type": "capability",
+              "field": "tesla_mads_stalk",
+              "equals": true
+            }
+          ],
+          "enablement": [
+            {
+              "type": "offroad_only"
+            }
+          ]
+        },
+        {
+          "key": "TeslaAutoHeightPark",
+          "widget": "multiple_button",
+          "title": "Auto Height in Park",
+          "description": "The height to ask for when you shift into Park. Off leaves it alone.",
+          "options": [
+            {
+              "value": 0,
+              "label": "Off"
+            },
+            {
+              "value": 1,
+              "label": "Low"
+            },
+            {
+              "value": 2,
+              "label": "Medium"
+            },
+            {
+              "value": 3,
+              "label": "High"
+            },
+            {
+              "value": 4,
+              "label": "Very High"
+            }
+          ],
+          "visibility": [
+            {
+              "type": "capability",
+              "field": "tesla_mads_stalk",
+              "equals": true
+            }
+          ],
+          "enablement": [
+            {
+              "type": "param",
+              "key": "TeslaAutoHeight",
+              "equals": true
+            }
+          ]
+        },
+        {
+          "key": "TeslaAutoHeightDrive",
+          "widget": "multiple_button",
+          "title": "Auto Height in Drive",
+          "description": "The height to ask for when you shift from Park into Drive. Off leaves it alone.",
+          "options": [
+            {
+              "value": 0,
+              "label": "Off"
+            },
+            {
+              "value": 1,
+              "label": "Low"
+            },
+            {
+              "value": 2,
+              "label": "Medium"
+            },
+            {
+              "value": 3,
+              "label": "High"
+            },
+            {
+              "value": 4,
+              "label": "Very High"
+            }
+          ],
+          "visibility": [
+            {
+              "type": "capability",
+              "field": "tesla_mads_stalk",
+              "equals": true
+            }
+          ],
+          "enablement": [
+            {
+              "type": "param",
+              "key": "TeslaAutoHeight",
+              "equals": true
+            }
+          ]
         }
       ]
     },

@@ -5,6 +5,7 @@ from typing import Any
 
 from openpilot.cereal import messaging
 from .base import PitStopBase
+from .car_body import sample_from_messages
 from .drive_recorder import flag_bits
 
 NAN = math.nan
@@ -97,6 +98,12 @@ class SubscriberMixin(PitStopBase):
         if onroad and not onroad_prev:
           self._drive_recorder.new_drive()
           drive_t0 = now
+        try:
+          if sm.updated['carStateSP']:
+            self._car_body.update(sample_from_messages(sm['carStateSP'], sm['carState'] if sm.seen['carState'] else None))
+          self._car_body.save(force=onroad_prev and not onroad)
+        except Exception as e:
+          warn_once("car body error", e)
         onroad_prev = onroad
         try:
           self._record_drive(sm, now - drive_t0, onroad, int(speed_limit_mode), is_metric)

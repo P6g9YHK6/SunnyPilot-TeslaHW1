@@ -463,6 +463,30 @@ struct CarStateSP @0xb86e6369214c01c8 {
 
   # the car's own follow distance setting, 1 (closest) to 7 (farthest), 0 if unknown
   accFollowDistance @6 :UInt8;
+
+  body @7 :Body;
+
+  # body, drivetrain and climate readouts, for display only (Tesla HW1 so far). NaN or empty when the car doesn't send them.
+  struct Body {
+    valid @0 :Bool;
+    cabinTemp @1 :Float32;  # C
+    outsideTemp @2 :Float32;  # C
+    accelPedal @3 :Float32;  # 0 to 1
+    motorTorque @4 :Float32;  # Nm, negative is regen
+    motorRpm @5 :Float32;
+    brakeStroke @6 :Float32;  # mm of brake pedal rod travel
+    configValid @7 :Bool;  # the car's configuration (below) was received
+    airSuspension @8 :Bool;
+    dualMotor @9 :Bool;
+    rightHandDrive @10 :Bool;
+    country @11 :Text;
+    parkSensorsFront @12 :List(UInt16);  # cm, left to right, 500 nothing in range, 511 off
+    parkSensorsRear @13 :List(UInt16);  # cm, left to right
+    screenHeight @14 :UInt8;  # height last picked on the screen this drive, 0 none, 1 Low to 4 Very High
+    autoHeightEnabled @15 :Bool;
+    autoHeightAsked @16 :UInt8;  # height Auto Height asked for last, 0 none yet
+    autoHeightResult @17 :Text;  # what Auto Height did at the last shift
+  }
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {

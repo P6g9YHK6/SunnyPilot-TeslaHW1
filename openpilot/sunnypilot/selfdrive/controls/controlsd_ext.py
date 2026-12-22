@@ -10,6 +10,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log, custom
 
 from opendbc.car import structs
+from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
@@ -29,10 +30,15 @@ class ControlsExt(ModelStateBase):
     self.lat_active = False
     self._lead_frame = -1
     self._leads: tuple[dict, dict] = ({}, {})
+    self._car_params: list[dict] = []  # settings the car code reads while driving (CarControlSP.params)
 
     cloudlog.info("controlsd_ext is waiting for CarParamsSP")
     self.CP_SP = messaging.log_from_bytes(params.get("CarParamsSP", block=True), custom.CarParamsSP)
     cloudlog.info("controlsd_ext got CarParamsSP")
+
+    self.car_param_keys: list[str] = []
+    if self.CP.brand == 'tesla' and self.CP_SP.flags & TeslaFlagsSP.AUTO_HEIGHT:
+      self.car_param_keys += ["TeslaAutoHeightPark", "TeslaAutoHeightDrive"]
 
     self.sm_services_ext = ['radarState', 'selfdriveStateSP']
     self.pm_services_ext = ['carControlSP']
@@ -45,6 +51,7 @@ class ControlsExt(ModelStateBase):
   def get_params_sp(self, sm: messaging.SubMaster) -> None:
     if time.monotonic() - self._param_update_time > PARAMS_UPDATE_PERIOD:
       self.blinker_pause_lateral.get_params()
+      self._car_params = [{'key': k, 'value': str(self.params.get(k)).encode(), 'type': 'int'} for k in self.car_param_keys]
 
       if self.CP.lateralTuning.which() == 'torque':
         self.lat_delay = get_lat_delay(self.params, sm["lateralDelay"].lateralDelay)
@@ -109,7 +116,7 @@ class ControlsExt(ModelStateBase):
     }
 
     return custom.CarControlSP.new_message(leadOne=self._leads[0], leadTwo=self._leads[1], mads=mads,
-                                           intelligentCruiseButtonManagement=icbm)
+                                           intelligentCruiseButtonManagement=icbm, params=self._car_params)
 
   @staticmethod
   def publish_ext(CC_SP: custom.CarControlSP, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:

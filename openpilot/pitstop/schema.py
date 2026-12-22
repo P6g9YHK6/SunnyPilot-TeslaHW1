@@ -584,6 +584,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
     ("get", "/api/settings/values", "settings", "Settings values (stored or default), keys=a,b,c"),
     ("get", "/api/settings/defaults", "settings", "Settings defaults (off for a toggle without one), keys=a,b,c"),
     ("get", "/api/vehicle/overview", "vehicle", "The car, its capabilities and live drive-side checks"),
+    ("get", "/api/vehicle/body", "vehicle", "Readouts from the car (climate, pedals, brake, sensors, ride height, GPS) and Auto Height"),
   ]
   for method, path, tag, summary in brief:
     schema["paths"].setdefault(path, {})[method] = {"tags": [tag], "summary": summary, "responses": {"200": {"description": "OK"}}}

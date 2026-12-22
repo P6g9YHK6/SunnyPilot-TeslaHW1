@@ -7,6 +7,7 @@ from aiohttp import web
 
 from openpilot.cereal import custom, messaging, log
 from .logs import LogMixin
+from .car_body import auto_height_settings, body_supported
 from .vehicle_info import car_profile, drive_checks, fw_text
 
 logger = logging.getLogger("pitstop")
@@ -152,6 +153,21 @@ class DiagnosticMixin(LogMixin):
       "fingerprintLog": self._parse_fingerprint_logs(),
       "isOffroad": not snap["onroad"],
       "isMetric": snap["isMetric"],
+    })
+
+  async def handle_vehicle_body(self, request):
+    """What the car reports about itself (live while it's on, the last values otherwise) and the Auto Height settings."""
+    try:
+      cp, sp = self._read_car_params()
+    except Exception:
+      cp, sp = None, None
+    onroad = not self.params.get_bool("IsOffroad")
+    return web.json_response({
+      "onroad": onroad,
+      "isMetric": self.params.get_bool("IsMetric"),
+      "supported": body_supported(cp, sp),
+      "body": self._car_body.snapshot(onroad),
+      "autoHeight": auto_height_settings(self.params),
     })
 
   async def handle_vehicle_platforms(self, request):

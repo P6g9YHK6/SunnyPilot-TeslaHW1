@@ -12,6 +12,7 @@ from openpilot.selfdrive.controls.lib.can_api.handler import CanApiHandler
 from .handlers import HandlerMixin
 from .subscribers import SubscriberMixin
 from .drive_recorder import DriveRecorder
+from .car_body import CarBodyCache
 from .models import ModelMixin
 from .osm import OsmMixin
 from .navigation import NavigationMixin
@@ -77,6 +78,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     self._cockpit_live = None
     self._drive_snapshot = None
     self._drive_recorder = DriveRecorder()
+    self._car_body = CarBodyCache(os.path.join(PITSTOP_DATA_DIR, "car_body.json"))
     self._cameras = {}
     self._is_engaged = False
     self._setting_gates = None
@@ -217,6 +219,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/api/vehicle/fingerprint_diagnostics", self.handle_fingerprint_diagnostics)
     app.router.add_get("/api/vehicle/ignition_diagnostics", self.handle_ignition_diagnostics)
     app.router.add_get("/api/vehicle/overview", self.handle_vehicle_overview)
+    app.router.add_get("/api/vehicle/body", self.handle_vehicle_body)
 
     # OpenAPI / Swagger
     app.router.add_get("/openapi.json", self.handle_openapi)

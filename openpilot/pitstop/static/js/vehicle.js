@@ -49,6 +49,7 @@ async function loadVehicle() {
   await refreshVehicleOverview();
   loadFingerprintDiagnostics();
   loadIgnitionDiagnostics();
+  loadVehicleBody();
   liveWatch('vh:overview', '/api/vehicle/overview', 1500, (v, st) => {
     if (st !== 200 || !v) return;
     vehicleOverview = v;
