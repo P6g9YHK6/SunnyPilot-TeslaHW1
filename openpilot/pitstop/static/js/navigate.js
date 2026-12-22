@@ -814,8 +814,14 @@ function nvRenderTeslaBox() {
       <span><b>Also send places to the car</b><span class="nv-muted nv-small">A place picked here goes to the car's screen too.</span></span></label>
     <div class="nv-action-row">
       <button class="nv-btn" onclick="nvImport(false)">Import the car's destination</button>
-      <button class="nv-btn nv-btn-danger" onclick="nvTeslaSignOut()">Unlink</button>
-    </div>`;
+    </div>
+    <details class="nv-advanced">
+      <summary>Advanced: unlink</summary>
+      <p class="nv-muted nv-small">PitStop forgets the Tesla sign in. Linking again needs a new token.</p>
+      <div class="nv-action-row">
+        <button class="nv-btn nv-btn-danger" onclick="nvTeslaSignOut()">Unlink</button>
+      </div>
+    </details>`;
   if (!v) nvTeslaCars();
 }
 
