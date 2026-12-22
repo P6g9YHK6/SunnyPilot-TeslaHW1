@@ -150,9 +150,9 @@ class NavigationMixin(PitStopBase):
     token = self.params.get("NavMapboxToken") or ""
     return f"{token[:7]}…{token[-4:]}" if len(token) > 12 else ""
 
-  def _nav_routing(self) -> str:
+  def _nav_routing(self, choice: str | None = None) -> str:
     """Who navd routes with, the way it decides (navd.RouteEngine.routing)."""
-    choice = self._nav_routing_choice()
+    choice = choice or self._nav_routing_choice()
     if choice in ("osm", "offline"):
       return choice
     if choice in ("auto", "mapbox") and self.params.get("NavMapboxToken"):
@@ -173,7 +173,7 @@ class NavigationMixin(PitStopBase):
       raise web.HTTPBadRequest(text=f"routing must be one of {', '.join(ROUTING_CHOICES)}")
     self.params.put("NavRouting", choice)
     logger.info(f"[NAV] routing set to {choice}")
-    return web.json_response({"success": 1, "routing_choice": choice, "routing": self._nav_routing()})
+    return web.json_response({"success": 1, "routing_choice": choice, "routing": self._nav_routing(choice)})
 
   async def handle_nav_status(self, request):
     destination = self._nav_current_destination()
