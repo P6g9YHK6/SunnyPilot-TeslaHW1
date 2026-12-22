@@ -121,6 +121,12 @@ class NavigationMixin(PitStopBase):
     except Exception:
       logger.exception("navigation monitor failed")
 
+  def _nav_speed_limit(self) -> float | None:
+    """The speed limit openpilot uses now (m/s), for the trip card."""
+    limit = (getattr(self, "_speed_data", None) or {}).get("limit") or {}
+    value = limit.get("speedLimit")
+    return value if limit.get("valid") and value else None
+
   def _nav_places_path(self) -> str:
     return os.path.join(PITSTOP_DATA_DIR, PLACES_FILE)
 
@@ -149,11 +155,8 @@ class NavigationMixin(PitStopBase):
     return "comma" if (self.params.get("PrimeType") or 0) > 0 else "osm"
 
   async def handle_nav_status(self, request):
-    destination = self.params.get("NavDestination")
+    destination = self._nav_current_destination()
     places = self._nav_load_places()
-    if destination:
-      named = places.get("destination")
-      destination = named if same_place(named, destination) else clean_place(destination)
     return web.json_response({
       "enabled": self.params.get_bool("NavigationEnabled"),
       "onroad": not self.params.get_bool("IsOffroad"),
@@ -165,28 +168,54 @@ class NavigationMixin(PitStopBase):
       "position": self._nav_position,
       "instruction": self._nav_instruction,
       "route": self._nav_route,
+      "route_from_car": (getattr(self, "_tesla_route", None) or {}).get("state") == "used" and bool(destination)
+                        and (destination or {}).get("source") == "tesla",
+      "speed_limit": self._nav_speed_limit(),
       "places": {k: places[k] for k in ("home", "work", "favorites", "recents")},
     })
 
   # ---- destination, as athena sets it ----
 
-  async def handle_nav_set_destination(self, request):
-    try:
-      place = clean_place(await request.json())
-    except json.JSONDecodeError:
-      raise web.HTTPBadRequest(text="Invalid JSON") from None
+  def _nav_apply_destination(self, place: dict, source: str = "pitstop") -> dict:
+    """Navigate to place, the way athena does, and remember its name and who set it (pitstop or tesla)."""
+    place = {**place, "source": source}
+    if source != "tesla":
+      self.params.remove("NavRouteOverride")  # the car's route is for the car's destination only
     self.params.put("NavDestination", {"latitude": place["latitude"], "longitude": place["longitude"]})
     with self._nav_lock:
       places = self._nav_load_places()
       places["destination"] = place
-      places["recents"] = [place] + [p for p in places["recents"] if not same_place(p, place)][:MAX_RECENTS - 1]
+      saved = {k: v for k, v in place.items() if k != "source"}
+      places["recents"] = [saved] + [p for p in places["recents"] if not same_place(p, saved)][:MAX_RECENTS - 1]
       self._nav_save_places(places)
-    logger.info(f"[NAV] destination set: {place['name']} ({place['latitude']:.5f}, {place['longitude']:.5f})")
+    logger.info(f"[NAV] destination set by {source}: {place['name']} ({place['latitude']:.5f}, {place['longitude']:.5f})")
+    return place
+
+  def _nav_current_destination(self) -> dict | None:
+    """The destination navd follows, with its name and source when we know them."""
+    destination = self.params.get("NavDestination")
+    if not destination:
+      return None
+    named = self._nav_load_places().get("destination")
+    return named if same_place(named, destination) else {**clean_place(destination), "source": "other"}
+
+  def _nav_clear_destination(self, reason: str = "") -> None:
+    self.params.remove("NavDestination")
+    self.params.remove("NavRouteOverride")
+    logger.info("[NAV] destination cleared" + (f" ({reason})" if reason else ""))
+
+  async def handle_nav_set_destination(self, request):
+    try:
+      body = await request.json()
+    except json.JSONDecodeError:
+      raise web.HTTPBadRequest(text="Invalid JSON") from None
+    place = self._nav_apply_destination(clean_place(body), source="pitstop")
+    if body.get("send_to_car") is not False and hasattr(self, "tesla_send_after_destination"):
+      self.tesla_send_after_destination(place, "pitstop")
     return web.json_response({"success": 1, "destination": place})
 
   async def handle_nav_clear_destination(self, request):
-    self.params.remove("NavDestination")
-    logger.info("[NAV] destination cleared")
+    self._nav_clear_destination()
     return web.json_response({"success": 1})
 
   # ---- places ----
@@ -299,16 +328,19 @@ class NavigationMixin(PitStopBase):
     return out
 
   async def handle_nav_search(self, request):
+    """Offline first: street names from the downloaded maps. online=1 asks OpenStreetMap's Nominatim."""
     query = (request.query.get("q") or "").strip()
     if not query:
       raise web.HTTPBadRequest(text="Missing q")
     if coords := parse_coordinates(query):
       lat, lon = coords
-      return web.json_response({"results": [{"name": f"{lat:.5f}, {lon:.5f}", "address": "Coordinates",
-                                             "latitude": lat, "longitude": lon, "type": "coordinates"}]})
+      return web.json_response({"source": "coordinates", "results": [{
+        "name": f"{lat:.5f}, {lon:.5f}", "address": "Coordinates", "latitude": lat, "longitude": lon, "type": "coordinates"}]})
+    if request.query.get("online") != "1" and getattr(self, "_tiles", None) is not None:
+      return web.json_response(await self.map_search_offline(query[:200]))
     try:
       results = await asyncio.get_running_loop().run_in_executor(None, self._nav_search_remote, query[:200], self._nav_position)
     except Exception as e:
       logger.warning(f"[NAV] search failed: {e}")
-      return web.json_response({"error": "Search is unavailable, the device may be offline"}, status=503)
-    return web.json_response({"results": results})
+      return web.json_response({"error": "Online search is unavailable, the device may be offline"}, status=503)
+    return web.json_response({"source": "online", "results": results})

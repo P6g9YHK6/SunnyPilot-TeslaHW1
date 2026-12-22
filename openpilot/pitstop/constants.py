@@ -15,6 +15,8 @@ HOTSPOT_SUBNET = "100.100.0.0/24"
 DEFAULT_GATEWAY = HOTSPOT_IP
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+# the map library, kept with the other outside code and served at /vendor/leaflet/ so the map works offline
+LEAFLET_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "third_party", "leaflet")
 PITSTOP_DATA_DIR = "/data/pitstop"
 BACKUP_DIR_NAME = "backups"
 

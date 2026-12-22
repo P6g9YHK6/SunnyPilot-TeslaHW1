@@ -16,13 +16,15 @@ from .car_body import CarBodyCache
 from .models import ModelMixin
 from .osm import OsmMixin
 from .navigation import NavigationMixin
+from .tesla import TeslaMixin
+from .map_view import MapMixin
 from .diagnostics import DiagnosticMixin
 from .logs import LogMixin
 from .utils import UtilMixin
 from .cameras import CameraMixin
 from .live import LiveMixin
 from .connman import HotspotMixin, apply_hotspot_rules, hotspot_enabled, start_dns, stop_dns
-from .constants import HOST, PORT, EXTERNAL_PORT, PITSTOP_DATA_DIR
+from .constants import HOST, PORT, EXTERNAL_PORT, PITSTOP_DATA_DIR, LEAFLET_DIR
 
 logger = logging.getLogger("pitstop")
 
@@ -59,8 +61,8 @@ async def access_log_middleware(request, handler):
     return web.json_response({"error": f"{type(e).__name__}: {e}"[:300], "path": request.path}, status=500)
 
 
-class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, DiagnosticMixin, LogMixin, UtilMixin, HotspotMixin,
-                    CameraMixin, LiveMixin):
+class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, TeslaMixin, MapMixin, DiagnosticMixin, LogMixin, UtilMixin,
+                    HotspotMixin, CameraMixin, LiveMixin):
 
   def __init__(self):
     self.params = Params()
@@ -94,6 +96,8 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
       os.remove(test_file)
     except Exception as e:
       raise SystemExit(f"ERROR: {PITSTOP_DATA_DIR} can't be created or written: {e}") from e
+    self.tesla_setup()
+    self.map_setup()
     for target in (
       self._model_manager_loop,
       self._device_state_loop,
@@ -101,6 +105,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
       self._diag_loop,
       self._gps_location_loop,
       self._nav_loop,
+      self._tesla_loop,
     ):
       threading.Thread(target=target, daemon=True).start()
 
@@ -211,6 +216,18 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_post("/api/nav/token", self.handle_nav_token)
     app.router.add_post("/api/nav/token/test", self.handle_nav_token_test)
 
+    # Tesla link (send to the car, follow the car's destination)
+    app.router.add_get("/api/tesla/status", self.handle_tesla_status)
+    app.router.add_post("/api/tesla/link", self.handle_tesla_link)
+    app.router.add_delete("/api/tesla/link", self.handle_tesla_link)
+    app.router.add_get("/api/tesla/cars", self.handle_tesla_cars)
+    app.router.add_post("/api/tesla/destination", self.handle_tesla_destination)
+    app.router.add_post("/api/tesla/import", self.handle_tesla_import)
+
+    # Map drawn from the offline road tiles
+    app.router.add_get("/api/map/coverage", self.handle_map_coverage)
+    app.router.add_get("/api/map/roads", self.handle_map_roads)
+
     # Vehicle
     app.router.add_get("/api/vehicle", self.handle_vehicle)
     app.router.add_get("/api/vehicle/platforms", self.handle_vehicle_platforms)
@@ -229,6 +246,8 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/online/status.html", self.handle_online_status)
     app.on_startup.append(start_dns)
     app.on_cleanup.append(stop_dns)
+
+    app.router.add_static("/vendor/leaflet/", LEAFLET_DIR)
 
     # SPA catch-all (must be last)
     app.router.add_get("/{filename:.*}", self.handle_static)

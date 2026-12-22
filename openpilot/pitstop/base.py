@@ -33,3 +33,12 @@ class PitStopBase:
   _is_engaged: bool
   _panda_states: list
   _mads_state: Any
+
+  # navigation.py and tesla.py call each other through these
+  def _nav_apply_destination(self, place: dict, source: str = "pitstop") -> dict:
+    raise NotImplementedError
+  def _nav_current_destination(self) -> dict | None: ...
+  def _nav_clear_destination(self, reason: str = "") -> None: ...
+  def tesla_send_after_destination(self, place: dict, source: str) -> None: ...
+  async def map_search_offline(self, query: str) -> dict:
+    raise NotImplementedError
