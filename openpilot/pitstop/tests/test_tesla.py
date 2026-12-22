@@ -294,6 +294,29 @@ class TestEndpoints(TempDirCase):
     self.assertEqual("asleep", (self.server._tesla_send or {}).get("stage"))
 
 
+  def import_parked(self, car_at, route):
+    """Import with the car switched off: no trip in drive_state, only the route it keeps."""
+    self.client.linked.return_value = True
+    self.store.update(refresh_token="R", vehicle=car_info({"id": 1, "vin": "5YJSA7S19FF099268"}))
+    self.client.car_state.return_value = "online"
+    self.client.drive_state.return_value = {"latitude": car_at[0], "longitude": car_at[1]}
+    self.client.active_route.return_value = {"points": route, "marks": []}
+    return self.call(self.server.handle_tesla_import, "POST", "/api/tesla/import", {})
+
+  def test_import_takes_the_end_of_the_cars_route(self):
+    status, body = self.import_parked((46.51, 6.65), [[46.51, 6.65], [46.8, 6.7], [47.5, 6.8]])
+    self.assertEqual(200, status)
+    self.assertEqual((47.5, 6.8), (body["trip"]["latitude"], body["trip"]["longitude"]))
+    self.assertEqual("47.50000, 6.80000", body["trip"]["name"])  # no offline maps in this test
+    self.assertEqual({"latitude": 47.5, "longitude": 6.8}, self.params.get("NavDestination"))
+
+  def test_import_ignores_a_finished_route(self):
+    status, body = self.import_parked((47.5, 6.8), [[46.51, 6.65], [47.5, 6.8]])
+    self.assertEqual(422, status)
+    self.assertIn("ended where it is now", body["error"])
+    self.assertIsNone(self.params.get("NavDestination"))
+
+
 class TestDescribe(unittest.TestCase):
   def test_messages(self):
     self.assertIn("Fleet API", tesla_api.describe_status(412, "Endpoint is only available on fleetapi"))

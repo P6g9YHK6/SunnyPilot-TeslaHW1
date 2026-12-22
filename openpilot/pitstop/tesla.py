@@ -13,7 +13,7 @@ import time
 from aiohttp import web
 
 from .base import PitStopBase
-from .mapd_tiles import meters
+from .mapd_tiles import meters, tile_key
 from .tile_route import build_route
 from .tesla_api import (REGIONS, TeslaClient, TeslaError, TeslaStore, authorize_url, destination_text, parse_callback, pkce_pair,
                         trip_from_drive_state)
@@ -30,6 +30,8 @@ NEAR_DEG = 0.0005               # about 50 m: the car's destination is "the same
 ROUTE_REFRESH = 300.           # read the car's route again this often while following it, it may have rerouted
 ROUTE_END_M = 200.             # the car's route must end this close to its destination (else it is an old one)
 MIN_MATCHED = 0.7              # turns are only given when this much of the route is on the offline maps
+ARRIVED_M = 300.               # a stored route ending this close to the car is a finished trip
+NAME_M = 300.                  # the street named for a destination taken from the route's end
 
 
 def near(a: dict | None, b: dict | None) -> bool:
@@ -310,6 +312,33 @@ class TeslaMixin(PitStopBase):
                          "km": round(result["routes"][0]["distance"] / 1000, 1), "message": "Following the car's route"}
     logger.info(f"[TESLA] the car's route: {steps} steps, {result['matched']:.0%} on the offline maps")
 
+  def _tesla_trip_from_route(self, vehicle_id, drive_state: dict) -> dict | str:
+    """The destination at the end of the route the car keeps, or why there is none."""
+    route = self._tesla.active_route(vehicle_id)
+    points = (route or {}).get("points") or []
+    if len(points) < 2:
+      return "The car has no destination set"
+    end = points[-1]
+    car = (drive_state.get("latitude"), drive_state.get("longitude"))
+    if None not in car and meters(car, end) < ARRIVED_M:
+      return "The car's last route ended where it is now: set a destination on the car first"
+    return {"name": self._tesla_place_name(end), "latitude": end[0], "longitude": end[1], "km_to_arrival": None,
+            "minutes_to_arrival": None, "energy_at_arrival": None, "traffic_minutes_delay": None, "from_route": True}
+
+  def _tesla_place_name(self, point) -> str:
+    """The closest named street on the offline maps, else the coordinates."""
+    tiles = getattr(self, "_tiles", None)
+    best = None
+    for road in (tiles.roads(tile_key(*point)) or []) if tiles is not None else []:
+      if not road.label:
+        continue
+      for p in road.points:
+        if abs(p[0] - point[0]) < 0.005 and abs(p[1] - point[1]) < 0.007:
+          d = meters(point, p)
+          if d < NAME_M and (best is None or d < best[0]):
+            best = (d, road.label)
+    return best[1] if best else f"{point[0]:.5f}, {point[1]:.5f}"
+
   async def handle_tesla_import(self, request):
     """Read the car's destination once and navigate there (the button when following is off)."""
     try:
@@ -328,10 +357,14 @@ class TeslaMixin(PitStopBase):
           return {"success": 0, "asleep": True, "error": "The car is asleep"}
         self._tesla.wake(vid)
         self._tesla_car_state = "online"
-      trip = trip_from_drive_state(self._tesla.drive_state(vid))
-      self._tesla_set_trip(trip)
+      drive_state = self._tesla.drive_state(vid)
+      trip = trip_from_drive_state(drive_state)
       if not trip:
-        return {"success": 0, "error": "The car has no destination set (it shows one only while switched on)"}
+        # the trip fields only show while the car is switched on, but the car keeps its route: take its end
+        trip = self._tesla_trip_from_route(vid, drive_state)
+        if isinstance(trip, str):
+          return {"success": 0, "error": trip}
+      self._tesla_set_trip(trip)
       self._tesla_adopt(trip)
       self._tesla_follow["last_car"] = {"latitude": trip["latitude"], "longitude": trip["longitude"]}
       try:
