@@ -8,6 +8,7 @@ from openpilot.common.params import Params
 from openpilot.common.hardware import PC, COMMA_HARDWARE
 from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess
 from openpilot.common.hardware.hw import Paths
+from openpilot.system.ci_runner import runner_configured
 
 from openpilot.sunnypilot.mapd.mapd_manager import MAPD_PATH
 
@@ -76,6 +77,9 @@ def use_bridge(started, params, CP: car.CarParams) -> bool:
 
 def use_pitstop(started, params, CP: car.CarParams) -> bool:
   return bool(params.get_bool("PitStopEnabled"))
+
+def ci_runner(started, params, CP: car.CarParams) -> bool:
+  return COMMA_HARDWARE and not started and runner_configured()
 
 def use_copyparty(started, params, CP: car.CarParams) -> bool:
   return bool(params.get_bool("EnableCopyparty"))
@@ -192,6 +196,9 @@ procs += [
 
   # pitstop
   PythonProcess("pitstop", "openpilot.pitstop.server", use_pitstop),
+
+  # GitHub Actions runner for on-device CI, offroad only; does nothing unless one is set up (see openpilot/system/ci_runner.py)
+  PythonProcess("ci_runner", "openpilot.system.ci_runner", ci_runner),
 ]
 
 if os.path.exists("../../sunnypilot/sunnylink/uploader.py"):
