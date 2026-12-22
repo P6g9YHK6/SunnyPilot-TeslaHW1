@@ -143,6 +143,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"NavDestination", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, JSON}},
     {"NavMapboxToken", {PERSISTENT, STRING}},  // a user's own Mapbox token for routing, used over comma's
     {"NavRouteOverride", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, JSON}},  // a route made on the device (PitStop), see navd
+    {"NavRouteRequest", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, JSON}},  // navd asking PitStop for a new route made on the device
+    {"NavRouting", {PERSISTENT, STRING, "auto"}},  // who routes: auto, mapbox, comma or osm
     {"NavigationEnabled", {PERSISTENT, BOOL, "0"}},
     {"Offroad_ChestnutModelError", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_Pairing", {CLEAR_ON_MANAGER_START, JSON}},
