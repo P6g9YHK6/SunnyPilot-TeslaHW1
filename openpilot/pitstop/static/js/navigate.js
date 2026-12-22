@@ -44,6 +44,7 @@ async function loadNavigate() {
   });
   await nvmInit(place => nvOpenPlace(place));
   renderNav();
+  nvmStartView(NV.state?.places);
   nvKeepAwake();
 }
 
@@ -731,22 +732,31 @@ function nvRenderTeslaBox() {
     const regions = (t.regions || ['global']).map(r => `<option value="${escHtml(r)}"${r === t.region ? ' selected' : ''}>${r === 'china' ? 'China' : 'Everywhere else'}</option>`).join('');
     box.innerHTML = `<p class="nv-muted nv-small">Link your Tesla account to send places to the car and to follow the destination set on its screen.
         The sign in stays on the comma.</p>
+      <ol class="nv-steps nv-small">
+        <li>Make a Tesla refresh token with a token app: <a class="nv-link" href="https://apps.apple.com/us/app/auth-app-for-tesla/id1552058613" target="_blank" rel="noopener">Auth App for Tesla</a> (iPhone),
+          <a class="nv-link" href="https://play.google.com/store/apps/details?id=net.leveugle.teslatokens" target="_blank" rel="noopener">Tesla Tokens</a> (Android)
+          or the <a class="nv-link" href="https://github.com/DoctorMcKay/chromium-tesla-token-generator" target="_blank" rel="noopener">Chrome token generator</a>.
+          Sign in to Tesla there.</li>
+        <li>Copy the <b>refresh token</b> it shows (a long text) and paste it here.</li>
+      </ol>
       <label class="nv-field">Tesla account region <select id="nv-tesla-region">${regions}</select></label>
-      <button class="nv-btn nv-btn-big nv-btn-primary" onclick="nvTeslaStart()">Sign in with Tesla</button>
-      <div id="nv-login-step" ${NV.loginOpen ? '' : 'hidden'}>
-        <ol class="nv-steps nv-small">
-          <li>Sign in on the Tesla page that just opened.</li>
-          <li>Tesla then shows <b>Page Not Found</b>: that is expected.</li>
-          <li>Copy that page's whole address from the address bar and paste it here.</li>
-        </ol>
-        <input type="url" id="nv-login-url" class="nv-input" placeholder="https://auth.tesla.com/void/callback?code=…" autocomplete="off" spellcheck="false">
-        <button class="nv-btn nv-btn-big nv-btn-primary" onclick="nvTeslaFinish()">Finish linking</button>
-      </div>
-      <details class="nv-advanced">
-        <summary>Use a refresh token instead</summary>
-        <p class="nv-muted nv-small">From another Tesla app. That app can get signed out, since Tesla replaces the token when PitStop uses it.</p>
-        <input type="password" id="nv-refresh-token" class="nv-input" placeholder="Refresh token" autocomplete="off" spellcheck="false">
-        <button class="nv-btn" onclick="nvTeslaToken()">Link with this token</button>
+      <input type="password" id="nv-refresh-token" class="nv-input" placeholder="Refresh token" autocomplete="off" spellcheck="false">
+      <button class="nv-btn nv-btn-big nv-btn-primary" onclick="nvTeslaToken()">Link with this token</button>
+      <p class="nv-muted nv-small">Make a new token for PitStop rather than reusing one from Home Assistant or another app: Tesla replaces the token
+        when PitStop uses it, which signs the other app out.</p>
+      <details class="nv-advanced" ${NV.loginOpen ? 'open' : ''}>
+        <summary>Sign in on Tesla's page instead</summary>
+        <p class="nv-muted nv-small">Tesla currently refuses this sign in for apps like PitStop ("redirect_uri is not registered"). Try it if the token apps stop working.</p>
+        <button class="nv-btn" onclick="nvTeslaStart()">Sign in with Tesla</button>
+        <div id="nv-login-step" ${NV.loginOpen ? '' : 'hidden'}>
+          <ol class="nv-steps nv-small">
+            <li>Sign in on the Tesla page that just opened.</li>
+            <li>Tesla then shows <b>Page Not Found</b>: that is expected.</li>
+            <li>Copy that page's whole address from the address bar and paste it here.</li>
+          </ol>
+          <input type="url" id="nv-login-url" class="nv-input" placeholder="https://auth.tesla.com/void/callback?code=…" autocomplete="off" spellcheck="false">
+          <button class="nv-btn nv-btn-primary" onclick="nvTeslaFinish()">Finish linking</button>
+        </div>
       </details>`;
     return;
   }
