@@ -239,21 +239,15 @@ class BackupManagerSP:
   async def main_thread(self) -> None:
     """Main thread for backup management."""
     rk = Ratekeeper(1, print_delay_threshold=None)
-    reset_progress = False
 
+    # a finished run keeps its completed or failed status until the next one starts: the UI reads it after the
+    # request is cleared, and an idle reset in between used to read as a success
     while True:
       try:
-        if reset_progress:
-          self.progress = 100.0
-          self.operation = None
-          self.restore_status = custom.BackupManagerSP.Status.idle
-          self.backup_status = custom.BackupManagerSP.Status.idle
-
         # Check for backup command
         if self.params.get_bool("BackupManager_CreateBackup"):
           try:
-            if await self.create_backup():
-              reset_progress = True
+            await self.create_backup()
           finally:
             self.params.remove("BackupManager_CreateBackup")
 
@@ -263,7 +257,6 @@ class BackupManagerSP:
           try:
             version = int(restore_version) if restore_version.isdigit() else None
             await self.restore_backup(version)
-            reset_progress = True
           finally:
             self.params.remove("BackupManager_RestoreVersion")
 

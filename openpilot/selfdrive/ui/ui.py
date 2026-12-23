@@ -65,6 +65,20 @@ def main():
       msg.uiDebug.frameTimeMillis = frame_time * 1000
       pm.send('uiDebug', msg)
 
+  if gui_app.restart_requested:
+    restart_in_place()
+
+
+# how the manager starts the UI (system/manager/process.py launcher)
+RESTART_ARGS = [sys.executable, "-c", "from openpilot.system.manager.process import launcher; launcher('openpilot.selfdrive.ui.ui', 'ui')"]
+
+
+def restart_in_place():
+  # the manager starts each process once, so an exit would leave the screen off until a reboot. Same PID, so it
+  # still counts as running
+  gui_app.close()
+  os.execv(sys.executable, RESTART_ARGS)
+
 
 if __name__ == "__main__":
   main()

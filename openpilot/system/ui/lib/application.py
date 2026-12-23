@@ -220,6 +220,7 @@ class GuiApplication(GuiApplicationExt):
     self._target_fps: int = _DEFAULT_FPS
     self._frame = 0
     self._window_close_requested = False
+    self._restart_requested = False
     self._nav_stack: list[Widget] = []
     self._nav_stack_ticks: list[Callable[[], None]] = []
     self._nav_stack_widgets_to_render = 1 if self.big_ui() else 2
@@ -266,6 +267,15 @@ class GuiApplication(GuiApplicationExt):
 
   def request_close(self):
     self._window_close_requested = True
+
+  def request_restart(self):
+    """Close, and have the UI start over (selfdrive/ui/ui.py): the manager never starts a process twice."""
+    self._restart_requested = True
+    self.request_close()
+
+  @property
+  def restart_requested(self) -> bool:
+    return self._restart_requested
 
   def init_window(self, title: str, fps: int = _DEFAULT_FPS):
     with self._startup_profile_context():
