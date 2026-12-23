@@ -244,3 +244,19 @@ class TestDeviceUiAddress(unittest.TestCase):
     for saved, want in (("10.0.5.1", "10.0.5.1"), (None, "100.100.0.1"), ("garbage", "100.100.0.1")):
       with mock.patch.object(wifi_manager, "Params", return_value=mock.Mock(get=mock.Mock(return_value=saved))):
         self.assertEqual(want, wifi_manager.tethering_ip_address())
+
+
+class TestRestartInPlace(unittest.TestCase):
+  def test_execs_the_manager_launcher(self):
+    with mock.patch.object(handlers.os, "execv") as execv, mock.patch.object(handlers.time, "sleep"):
+      handlers.restart_in_place()
+    exe, args = execv.call_args[0]
+    self.assertEqual(handlers.sys.executable, exe)
+    self.assertIn("launcher('openpilot.pitstop.server', 'pitstop')", args[-1])
+
+  def test_endpoint_replies_before_restarting(self):
+    with mock.patch.object(handlers.threading, "Thread") as thread:
+      res = asyncio.run(Server().handle_pitstop_restart(None))
+    self.assertEqual("restarting", json.loads(res.text)["status"])
+    thread.assert_called_once_with(target=handlers.restart_in_place, daemon=True)
+    thread.return_value.start.assert_called_once()

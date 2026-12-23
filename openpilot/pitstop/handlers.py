@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -64,6 +65,18 @@ SwaggerUIBundle({
 def mask_secret(value: str) -> str:
   """First and last character only, so the full password never leaves the device."""
   return "*" * len(value) if len(value) <= 2 else value[0] + "*" * (len(value) - 2) + value[-1]
+
+# how the manager starts PitStop (system/manager/process.py launcher)
+RESTART_ARGS = [sys.executable, "-c", "from openpilot.system.manager.process import launcher; launcher('openpilot.pitstop.server', 'pitstop')"]
+
+
+def restart_in_place() -> None:
+  """Start PitStop over in the same process: the manager starts each process once and never again after it exits,
+  so an exit would leave PitStop down until a reboot. Same PID, so the manager still sees it running."""
+  time.sleep(0.5)  # let the reply leave first
+  logging.shutdown()
+  os.execv(sys.executable, RESTART_ARGS)
+
 
 class HandlerMixin(LogMixin, UtilMixin):
 
@@ -1070,7 +1083,7 @@ class HandlerMixin(LogMixin, UtilMixin):
 
   async def handle_pitstop_restart(self, request):
     logger.info("[SYSTEM] PitStop restart requested")
-    threading.Thread(target=lambda: (time.sleep(0.5), os._exit(0))).start()
+    threading.Thread(target=restart_in_place, daemon=True).start()
     return web.json_response({"status": "restarting"})
 
   def _check_can_send_allowed(self) -> None:
