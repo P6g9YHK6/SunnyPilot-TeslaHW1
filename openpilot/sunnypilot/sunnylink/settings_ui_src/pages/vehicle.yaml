@@ -93,7 +93,7 @@ sections:
     needs_onroad_cycle: true
     title: Set Speed Follows the Speed Limit (Alpha)
     description: 'With Speed Limit Mode set to Assist and cruise on, sunnypilot presses the cruise stalk up or down so
-      the car''s own set speed matches the current speed limit plus your offset (Speed Limit settings), shown on the
+      the car''s own set speed matches the current speed limit plus the offset from the Speed Limit settings, shown on the
       dash as usual. Works with the car''s own cruise or with openpilot longitudinal, and on this car it replaces
       sunnypilot''s Speed Limit Assist, so there is no need to set 130 km/h. Information and Warning never change the
       set speed. Moving the stalk
