@@ -45,6 +45,10 @@ class FakeResponse:
     self.request = FakeRequest()
 
 
+REFUSED_CODES = (401, 403)
+MAX_REFUSALS = 3
+
+
 def get_directory_sort(d: str) -> list[str]:
   return [s.rjust(10, '0') for s in d.rsplit('--', 1)]
 
@@ -81,6 +85,9 @@ class Uploader:
 
     # stats for last successfully uploaded file
     self.last_filename = ""
+
+    # files the server refused (401/403), by name: retried a few times, then given up on
+    self.refusals: dict[str, int] = {}
 
     self.immediate_folders = ["crash/", "boot/"]
     self.immediate_priority = {"qlog": 0, "qlog.zst": 0, "qcamera.ts": 1}
@@ -185,7 +192,17 @@ class Uploader:
       except Exception as e:
         last_exc = (e, traceback.format_exc())
 
-      if stat is not None and stat.status_code in (200, 201, 401, 403, 412):
+      refused = stat is not None and stat.status_code in REFUSED_CODES
+      if refused:
+        # a refusal transferred nothing: try again with a fresh upload URL, and only give the file up after a few
+        # refusals, so one the server never takes can't hold up the files behind it forever
+        self.refusals[fn] = self.refusals.get(fn, 0) + 1
+        if self.refusals[fn] < MAX_REFUSALS:
+          cloudlog.event("upload_refused", key=key, fn=fn, sz=sz, status=stat.status_code, tries=self.refusals[fn])
+          return False
+        cloudlog.event("upload_refused_gave_up", key=key, fn=fn, sz=sz, status=stat.status_code, tries=self.refusals.pop(fn))
+        success = True
+      elif stat is not None and stat.status_code in (200, 201, 412):
         self.last_filename = fn
         dt = time.monotonic() - start_time
         if stat.status_code == 412:
@@ -193,8 +210,9 @@ class Uploader:
         else:
           content_length = int(stat.request.headers.get("Content-Length", 0))
           speed = (content_length / 1e6) / dt
-          cloudlog.event("upload_success", key=key, fn=fn, sz=sz, content_length=content_length,
+          cloudlog.event("upload_success", key=key, fn=fn, sz=sz, content_length=content_length, status=stat.status_code,
                          network_type=network_type, metered=metered, speed=speed)
+        self.refusals.pop(fn, None)
         success = True
       else:
         success = False
