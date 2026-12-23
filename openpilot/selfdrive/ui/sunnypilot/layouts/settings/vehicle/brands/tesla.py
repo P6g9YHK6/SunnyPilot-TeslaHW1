@@ -4,6 +4,7 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+from opendbc.car.tesla.values import CAR
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.vehicle.brands.base import BrandSettings
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -13,6 +14,7 @@ from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_ite
 COOP_STEERING_MIN_KMH = 23
 OEM_STEERING_MIN_KMH = 48
 KM_TO_MILE = 0.621371
+HW1_CARS = (CAR.TESLA_MODEL_S_HW1, CAR.TESLA_MODEL_X_HW1)
 
 
 class TeslaSettings(BrandSettings):
@@ -43,6 +45,10 @@ class TeslaSettings(BrandSettings):
       f"{tr('Allows the driver to provide limited steering input while openpilot is engaged.')}<br>" +
       f"{tr(f'Only works above {display_value_coop} {unit}.')}"
     )
+
+    if ui_state.CP is not None and ui_state.CP.carFingerprint in HW1_CARS:
+      coop_steering_desc = (tr("Steering eases in when openpilot engages, and a firm push on the wheel hands it back to the driver " +
+                               "until the push ends.") + "<br>" + tr("Off: steering moves at full rate from the first moment."))
 
     if not ui_state.is_offroad():
       coop_steering_desc = f"<b>{coop_steering_disabled_msg}</b><br><br>{coop_steering_desc}"

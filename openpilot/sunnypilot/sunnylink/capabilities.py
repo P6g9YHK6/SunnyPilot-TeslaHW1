@@ -12,7 +12,9 @@ from opendbc.car.hyundai.values import CAR as HYUNDAI_CAR, UNSUPPORTED_LONGITUDI
 from opendbc.car.subaru.values import CAR as SUBARU_CAR, SubaruFlags
 from opendbc.car.toyota.values import CAR as TOYOTA_CAR, ToyotaFlags
 from opendbc.sunnypilot.car.interfaces import has_bsm
-from opendbc.car.tesla.values import LEGACY_CARS
+from opendbc.car.tesla.values import CAR as TESLA_CAR, LEGACY_CARS
+
+HW1_CARS = (TESLA_CAR.TESLA_MODEL_S_HW1, TESLA_CAR.TESLA_MODEL_X_HW1)
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
@@ -205,8 +207,10 @@ def generate_capabilities(params: Params | None = None) -> dict:
       # CP.lateralTuning.which() returns the tuning class (pid / torque / indi)
       # which is a separate concept and is not interchangeable.
       caps["steer_control_type"] = str(CP.steerControlType)
-      # the legacy (HW1/2/3 Model S/X) steering message ignores the coop steering control type
-      caps["tesla_coop_steering_available"] = CP.brand == "tesla" and CP.carFingerprint not in LEGACY_CARS
+      # the legacy (HW1/2/3 Model S/X) steering message ignores the coop steering control type; on HW1 the setting
+      # turns the soft engage and the give-back on a firm push on and off instead
+      caps["tesla_coop_steering_available"] = CP.brand == "tesla" and (CP.carFingerprint not in LEGACY_CARS or
+                                                                         CP.carFingerprint in HW1_CARS)
       caps["torque_allowed"] = CP.steerControlType == car.CarParams.SteerControlType.torque
       if not caps["brand"] and CP.brand:
         caps["brand"] = str(CP.brand)
