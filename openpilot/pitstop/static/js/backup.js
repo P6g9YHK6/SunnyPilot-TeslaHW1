@@ -114,7 +114,7 @@ async function doRestoreBackup(i) {
     const res = await api('/api/backup/restore', { method: 'POST', body: JSON.stringify({ name }) });
     toast(`Restored ${res.restored} params`, 'success');
     loadBackups();
-  } catch (e) { toast('Restore failed', 'error'); }
+  } catch (e) { if (!e.cancelled) toast('Restore failed', 'error'); }
 }
 
 async function deleteBackup(i) {

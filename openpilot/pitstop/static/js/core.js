@@ -231,8 +231,10 @@ function _friendlyError(status, path, body) {
 
 async function api(path, opts = {}) {
   const silent = opts.silent;
+  const onroadConfirmed = opts._onroadConfirmed;
   const fetchOpts = { ...opts };
   delete fetchOpts.silent;
+  delete fetchOpts._onroadConfirmed;
   const isFormData = fetchOpts.body instanceof FormData;
   let res;
   const controller = new AbortController();
@@ -253,6 +255,19 @@ async function api(path, opts = {}) {
     clearTimeout(timeout);
   }
   connOk();
+  if (res.status === 428) {
+    // the car is on: show the server's warning, and only go on if the driver confirms
+    const body = await res.json().catch(() => ({}));
+    if (body.onroad_warning && !onroadConfirmed) {
+      if (!(await confirmOnroad(body.onroad_warning))) {
+        const err = new Error('Cancelled');
+        err.cancelled = true;
+        throw err;
+      }
+      const headers = { ...(fetchOpts.headers || {}), 'X-PitStop-Onroad-Confirmed': '1' };
+      return api(path, { ...opts, headers, _onroadConfirmed: true });
+    }
+  }
   if (!res.ok) {
     const text = await res.text().catch(() => '');
     const err = new Error(_friendlyError(res.status, path, text));
@@ -289,6 +304,21 @@ function showModal(title, body, buttons) {
       </div>
     </div>`;
   document.getElementById('modal-container').innerHTML = html;
+}
+
+// warning before an action that can disturb a drive; resolves true when the driver goes ahead
+function confirmOnroad(warning) {
+  return new Promise(resolve => {
+    window._onroadAnswer = ok => { window._onroadAnswer = null; resolve(ok); };
+    showModal('The car is on',
+      `<p class="onroad-warning">${escHtml(warning)}</p><p class="text-muted">Do it anyway?</p>`,
+      [{ label: 'Cancel', action: 'window._onroadAnswer && window._onroadAnswer(false)' },
+       { label: 'Do it anyway', action: 'window._onroadAnswer && window._onroadAnswer(true)', cls: 'btn-danger' }]);
+    // a tap outside the dialog counts as Cancel
+    document.querySelector('#modal-container .modal-overlay').addEventListener('click', e => {
+      if (e.target === e.currentTarget && window._onroadAnswer) window._onroadAnswer(false);
+    });
+  });
 }
 
 function closeModal() {

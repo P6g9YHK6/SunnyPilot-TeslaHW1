@@ -126,7 +126,7 @@ async function doDownloadCountry(code) {
     toast('Map download started', 'success');
     loadMaps();
   } catch (e) {
-    toast(`Failed: ${e.message}`, 'error');
+    if (!e.cancelled) toast(`Failed: ${e.message}`, 'error');
   }
 }
 
@@ -200,7 +200,7 @@ async function doDownloadState(code) {
     toast('Map download started', 'success');
     loadMaps();
   } catch (e) {
-    toast(`Failed: ${e.message}`, 'error');
+    if (!e.cancelled) toast(`Failed: ${e.message}`, 'error');
   }
 }
 
@@ -231,7 +231,7 @@ async function doDeleteMapCountry() {
     toast('Maps deleted', 'success');
     loadMaps();
   } catch (e) {
-    toast(`Failed to delete: ${e.message}`, 'error');
+    if (!e.cancelled) toast(`Failed to delete: ${e.message}`, 'error');
   }
 }
 

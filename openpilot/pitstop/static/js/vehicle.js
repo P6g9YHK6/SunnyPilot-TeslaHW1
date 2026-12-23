@@ -458,7 +458,7 @@ async function doSelectVehicle(platformName) {
     closeVehicleSelector();
     loadVehicle();
   } catch (e) {
-    toast(`Failed to select vehicle: ${e.message}`, 'error');
+    if (!e.cancelled) toast(`Failed to select vehicle: ${e.message}`, 'error');
   }
 }
 
@@ -475,6 +475,6 @@ async function doRemoveVehicleSelection() {
     toast('Vehicle selection removed', 'success');
     loadVehicle();
   } catch (e) {
-    toast(`Failed to remove: ${e.message}`, 'error');
+    if (!e.cancelled) toast(`Failed to remove: ${e.message}`, 'error');
   }
 }

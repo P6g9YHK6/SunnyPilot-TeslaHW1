@@ -24,6 +24,7 @@ from .utils import UtilMixin
 from .cameras import CameraMixin
 from .live import LiveMixin
 from .hotspot import restore_hotspot_gateway
+from .onroad_warning import onroad_warning_middleware
 from .connman import HotspotMixin, apply_hotspot_rules, hotspot_enabled, start_dns, stop_dns
 from .constants import HOST, PORT, EXTERNAL_PORT, PITSTOP_DATA_DIR, LEAFLET_DIR
 
@@ -115,6 +116,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
   def build_app(self):
     app = web.Application()
     app.middlewares.append(access_log_middleware)
+    app.middlewares.append(onroad_warning_middleware(self.params))
     self.live_setup(app)  # /api/ws, and any change made here wakes the live pages
 
     # System
