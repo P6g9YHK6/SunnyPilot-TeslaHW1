@@ -92,7 +92,7 @@ class TestGateway(unittest.TestCase):
     nmcli, calls = fake_nmcli()
     with mock.patch.object(hotspot, "_nmcli", nmcli), mock.patch.object(hotspot, "other_networks", return_value=HOME):
       set_hotspot_gateway("192.168.44.1")
-    self.assertEqual(("connection", "modify", "Hotspot", "ipv4.addresses", "192.168.44.1/24"), calls[-1])
+    self.assertEqual(("connection", "modify", "Hotspot", "ipv4.addresses", "192.168.44.1/24", "ipv4.gateway", "192.168.44.1"), calls[-1])
 
   def test_other_networks_skips_lo_and_its_own(self):
     out = "\n".join((
@@ -167,9 +167,11 @@ class TestHandler(unittest.TestCase):
 
   def test_gateway_change_rebuilds_the_rules_and_restarts_a_running_hotspot(self):
     self.mocks["hotspot_active"].return_value = True
-    res = self.put(Server(), {"gateway": " 192.168.44.1 "})
+    self.server = Server()
+    res = self.put(self.server, {"gateway": " 192.168.44.1 "})
     self.mocks["set_hotspot_gateway"].assert_called_once_with("192.168.44.1")
     self.mocks["apply_hotspot_rules"].assert_called_once_with(True)
+    self.assertEqual("192.168.44.1", cast(Any, self.server.params).values["HotspotGateway"])
     self.assertEqual("restarting", res["pending"])
     self.mocks["in_background"].assert_called_once_with(handlers.restart_hotspot)
 
@@ -190,3 +192,55 @@ class TestHandler(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class TestRestoreGateway(unittest.TestCase):
+  def restore(self, addresses, saved=None, active=False, exists=True):
+    nmcli, calls = fake_nmcli(active=active, exists=exists, addresses=addresses)
+    params = FakeParams()
+    if saved is not None:
+      params.values["HotspotGateway"] = saved
+    with mock.patch.object(hotspot, "_nmcli", nmcli), mock.patch.object(hotspot, "other_networks", return_value=HOME):
+      hotspot.restore_hotspot_gateway(params)
+    modify = [c for c in calls if c[:2] == ("connection", "modify")]
+    restarted = ("connection", "up", "Hotspot") in calls
+    return modify, restarted, params.values.get("HotspotGateway")
+
+  def test_old_install_leaves_the_factory_address(self):
+    modify, restarted, saved = self.restore("192.168.43.1/24")
+    self.assertEqual([("connection", "modify", "Hotspot", "ipv4.addresses", "100.100.0.1/24", "ipv4.gateway", "100.100.0.1")], modify)
+    self.assertFalse(restarted)
+    self.assertIsNone(saved)  # the default is not a choice to remember
+
+  def test_goes_back_to_the_last_value_set(self):
+    modify, _, _ = self.restore("192.168.43.1/24", saved="10.0.5.1")
+    self.assertEqual("10.0.5.1/24", modify[0][4])
+    modify, _, _ = self.restore("100.100.0.1/24", saved="10.0.5.1")
+    self.assertEqual("10.0.5.1/24", modify[0][4])
+
+  def test_keeps_a_gateway_chosen_before_it_was_saved(self):
+    modify, _, saved = self.restore("172.20.0.1/24")
+    self.assertEqual([], modify)
+    self.assertEqual("172.20.0.1", saved)
+
+  def test_nothing_to_do(self):
+    self.assertEqual([], self.restore("100.100.0.1/24")[0])
+    self.assertEqual([], self.restore("10.0.5.1/24", saved="10.0.5.1")[0])
+    self.assertEqual([], self.restore("", exists=False)[0])  # no hotspot yet: the device UI makes it
+
+  def test_running_hotspot_restarts_on_the_new_address(self):
+    self.assertTrue(self.restore("192.168.43.1/24", active=True)[1])
+
+  def test_unusable_saved_value_falls_back_to_the_default(self):
+    modify, _, saved = self.restore("192.168.43.1/24", saved="192.168.1.1")  # overlaps the home Wi-Fi now
+    self.assertEqual("100.100.0.1/24", modify[-1][4])
+    self.assertEqual("192.168.1.1", saved)  # still remembered for when it fits again
+    self.assertEqual([], self.restore("100.100.0.1/24", saved="192.168.1.1")[0])
+
+
+class TestDeviceUiAddress(unittest.TestCase):
+  def test_uses_the_saved_gateway(self):
+    from openpilot.system.ui.lib import wifi_manager
+    for saved, want in (("10.0.5.1", "10.0.5.1"), (None, "100.100.0.1"), ("garbage", "100.100.0.1")):
+      with mock.patch.object(wifi_manager, "Params", return_value=mock.Mock(get=mock.Mock(return_value=saved))):
+        self.assertEqual(want, wifi_manager.tethering_ip_address())

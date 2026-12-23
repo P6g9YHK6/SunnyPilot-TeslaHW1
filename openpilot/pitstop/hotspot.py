@@ -16,6 +16,8 @@ logger = logging.getLogger("pitstop")
 
 CONNECTION = "Hotspot"
 MIN_PASSWORD_LENGTH = 8  # WPA2's minimum, the device UI's MIN_PASSWORD_LENGTH
+GATEWAY_KEY = "HotspotGateway"  # the last gateway set from PitStop
+FACTORY_GATEWAY = "192.168.43.1"  # what comma's software gives the hotspot, still on older installs
 
 
 def _unescape(value: str) -> str:
@@ -31,6 +33,15 @@ def hotspot_address() -> tuple[str, str]:
     return str(iface.ip), str(iface.network)
   except (OSError, subprocess.SubprocessError, IndexError, ValueError):
     return HOTSPOT_IP, HOTSPOT_SUBNET
+
+
+def connection_gateway() -> str | None:
+  """The gateway the Hotspot connection has now, None when there is no such connection or no address."""
+  try:
+    addr = _nmcli("-g", "ipv4.addresses", "connection", "show", CONNECTION).splitlines()[0].split(",")[0].strip()
+    return str(ipaddress.IPv4Interface(addr).ip)
+  except (OSError, subprocess.SubprocessError, IndexError, ValueError):
+    return None
 
 
 def hotspot_active() -> bool:
@@ -116,11 +127,44 @@ def check_gateway(ip: str, taken: list[ipaddress.IPv4Network]) -> ipaddress.IPv4
   return iface
 
 
-def set_hotspot_gateway(ip: str) -> None:
+def set_hotspot_gateway(ip: str) -> str:
   _, subnet = hotspot_address()
   iface = check_gateway(ip, other_networks(subnet))
-  _nmcli("connection", "modify", CONNECTION, "ipv4.addresses", str(iface))
+  # the device UI also writes ipv4.gateway when it creates the hotspot: keep both on the new address
+  _nmcli("connection", "modify", CONNECTION, "ipv4.addresses", str(iface), "ipv4.gateway", str(iface.ip))
   logger.info(f"[HOTSPOT] gateway set to {iface.ip}")
+  return str(iface.ip)
+
+
+def wanted_gateway(params, current: str | None) -> str:
+  """The last gateway set from PitStop; else the connection's own if someone chose it; else the default."""
+  saved = params.get(GATEWAY_KEY)
+  if saved:
+    return saved
+  if current is not None and current != FACTORY_GATEWAY:
+    params.put(GATEWAY_KEY, current)  # set before PitStop kept a record of it: keep it
+    return current
+  return DEFAULT_GATEWAY
+
+
+def restore_hotspot_gateway(params) -> None:
+  """At startup: put the hotspot on the last gateway set, or the default, so an old install loses comma's factory one."""
+  current = connection_gateway()
+  if current is None:
+    return  # no hotspot yet: the device UI creates it with the default
+  for want in dict.fromkeys((wanted_gateway(params, current), DEFAULT_GATEWAY)):  # the default if the saved one can't be used now
+    if want == current:
+      return
+    try:
+      set_hotspot_gateway(want)
+      break
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+      logger.warning(f"[HOTSPOT] couldn't move the gateway from {current} to {want}: {e}")
+  else:
+    return
+  logger.info(f"[HOTSPOT] gateway moved from {current} to {want} at startup")
+  if hotspot_active():
+    restart_hotspot()
 
 
 def in_background(fn, *args) -> None:

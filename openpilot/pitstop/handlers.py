@@ -21,7 +21,7 @@ from openpilot.system.hardware.chestnut.status import GPU_TEMP_LIMIT, MEMORY_TEM
 from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities
 from . import health
 from .connman import PARAM_KEY as HOTSPOT_TESLA_KEY, apply_hotspot_rules, hotspot_enabled
-from .hotspot import (get_hotspot, hotspot_active, in_background, restart_hotspot, set_hotspot_active, set_hotspot_gateway,
+from .hotspot import (GATEWAY_KEY as HOTSPOT_GATEWAY_KEY, get_hotspot, hotspot_active, in_background, restart_hotspot, set_hotspot_active, set_hotspot_gateway,
                       set_hotspot_password)
 from .extra_settings import get_wifi_metered, pitstop_schema, set_wifi_metered
 from .setting_gates import QUICKBOOT_KEY, collect_setting_gates, debug_modes_to_clear, write_block_reason
@@ -232,7 +232,9 @@ class HandlerMixin(LogMixin, UtilMixin):
     if "password" in body:
       await loop.run_in_executor(None, set_hotspot_password, body["password"])
     if "gateway" in body:
-      await loop.run_in_executor(None, set_hotspot_gateway, body["gateway"].strip())
+      gateway = body["gateway"].strip()
+      await loop.run_in_executor(None, set_hotspot_gateway, gateway)
+      self.params.put(HOTSPOT_GATEWAY_KEY, gateway)
     if "tesla_online" in body:
       self._apply_setting_side_effects(HOTSPOT_TESLA_KEY, body["tesla_online"])
       self.params.put_bool(HOTSPOT_TESLA_KEY, body["tesla_online"])

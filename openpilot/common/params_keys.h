@@ -158,6 +158,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // pitstop params
     {"PitStopEnabled", {PERSISTENT | BACKUP, BOOL}},
     {"HotspotTeslaOnline", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"HotspotGateway", {PERSISTENT | BACKUP, STRING}},
 
     // --- sunnypilot params --- //
     {"ApiCache_DriveStats", {PERSISTENT, JSON}},

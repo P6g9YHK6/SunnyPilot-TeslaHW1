@@ -1,4 +1,5 @@
 import atexit
+import ipaddress
 import queue
 import threading
 import time
@@ -36,6 +37,15 @@ else:
     Params = None
 
 TETHERING_IP_ADDRESS = "100.100.0.1"
+
+
+def tethering_ip_address() -> str:
+  # the hotspot gateway last set from PitStop, so a recreated hotspot keeps it
+  try:
+    saved = Params().get("HotspotGateway") if Params is not None else None
+    return str(ipaddress.IPv4Address(saved)) if saved else TETHERING_IP_ADDRESS
+  except Exception:
+    return TETHERING_IP_ADDRESS
 DEFAULT_TETHERING_PASSWORD = "swagswagcomma"
 SIGNAL_QUEUE_SIZE = 10
 SCAN_PERIOD_SECONDS = 5
@@ -631,10 +641,10 @@ class WifiManager:
       'ipv4': {
         'method': ('s', 'shared'),
         'address-data': ('aa{sv}', [[
-          ('address', ('s', TETHERING_IP_ADDRESS)),
+          ('address', ('s', tethering_ip_address())),
           ('prefix', ('u', 24)),
         ]]),
-        'gateway': ('s', TETHERING_IP_ADDRESS),
+        'gateway': ('s', tethering_ip_address()),
         'never-default': ('b', True),
       },
       'ipv6': {'method': ('s', 'ignore')},

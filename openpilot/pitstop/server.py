@@ -23,6 +23,7 @@ from .logs import LogMixin
 from .utils import UtilMixin
 from .cameras import CameraMixin
 from .live import LiveMixin
+from .hotspot import restore_hotspot_gateway
 from .connman import HotspotMixin, apply_hotspot_rules, hotspot_enabled, start_dns, stop_dns
 from .constants import HOST, PORT, EXTERNAL_PORT, PITSTOP_DATA_DIR, LEAFLET_DIR
 
@@ -277,6 +278,7 @@ def main():
 
   _setup_port_redirect()
   server = PitStopServer()
+  restore_hotspot_gateway(server.params)
   apply_hotspot_rules(hotspot_enabled(server.params))
   app = server.build_app()
   logger.info(f"PitStop starting on {HOST}:{PORT} (accessible at :{EXTERNAL_PORT})")
