@@ -1,37 +1,57 @@
-import subprocess
 import unittest
 from unittest import mock
 
 from openpilot.pitstop import server
 
 
-def fake_iptables(fail_add=False):
-  calls = []
+class TestServeForever(unittest.TestCase):
+  def run_with(self, outcomes):
+    """outcomes: one per run() call, an exception to raise or None for a clean stop."""
+    calls, sleeps = [], []
 
-  def run(cmd, **kwargs):
-    calls.append(cmd)
-    # deleting a rule that isn't there always fails, adding fails only when asked to
-    failed = "-D" in cmd or (fail_add and "-A" in cmd)
-    return subprocess.CompletedProcess(cmd, 1 if failed else 0, "", "iptables: No chain/target/match by that name." if failed else "")
+    def run(app, **kw):
+      calls.append(app)
+      out = outcomes[len(calls) - 1]
+      if out is not None:
+        raise out
 
-  return calls, run
+    with self.assertLogs("pitstop", level="INFO") as logs:
+      server.logger.info("start")
+      server.serve_forever(lambda: f"app{len(calls)}", run=run, sleep=sleeps.append)
+    return calls, sleeps, logs.output
+
+  def test_clean_stop_returns(self):
+    calls, sleeps, _ = self.run_with([None])
+    self.assertEqual((1, []), (len(calls), sleeps))
+
+  def test_failure_retries_with_growing_wait(self):
+    calls, sleeps, _ = self.run_with([OSError("address in use")] * 7 + [None])
+    self.assertEqual(8, len(calls))
+    self.assertEqual([10, 20, 40, 80, 160, 300, 300], sleeps)
+
+  def test_same_error_logged_once(self):
+    _, _, logs = self.run_with([OSError("address in use")] * 5 + [None])
+    self.assertEqual(1, sum("trying again" in line for line in logs))
+
+  def test_new_error_logged_again(self):
+    _, _, logs = self.run_with([OSError("a"), OSError("a"), ValueError("b"), None])
+    self.assertEqual(2, sum("trying again" in line for line in logs))
+
+  def test_app_built_fresh_each_try(self):
+    calls, _, _ = self.run_with([OSError("x"), None])
+    self.assertEqual(["app0", "app1"], calls)
 
 
-class TestPortRedirect(unittest.TestCase):
-  def test_delete_then_add_on_both_chains(self):
-    calls, run = fake_iptables()
-    with mock.patch.object(server.subprocess, "run", run), mock.patch.object(server.logger, "warning") as warning:
-      server._setup_port_redirect()
-    self.assertEqual([("-D", "PREROUTING"), ("-A", "PREROUTING"), ("-D", "OUTPUT"), ("-A", "OUTPUT")],
-                     [(c[4], c[5]) for c in calls])
-    warning.assert_not_called()  # a failed delete is normal on the first start
+class TestOptionalStep(unittest.TestCase):
+  def test_failure_is_logged_not_raised(self):
+    with self.assertLogs("pitstop", level="ERROR") as logs:
+      server._optional_step("hotspot rules", mock.Mock(side_effect=RuntimeError("nmcli missing")))
+    self.assertIn("hotspot rules failed at startup", logs.output[0])
 
-  def test_failed_add_is_logged(self):
-    _, run = fake_iptables(fail_add=True)
-    with mock.patch.object(server.subprocess, "run", run), mock.patch.object(server.logger, "warning") as warning:
-      server._setup_port_redirect()
-    self.assertEqual(2, warning.call_count)
-    self.assertIn("No chain/target/match", warning.call_args.args[0])
+  def test_passes_arguments(self):
+    fn = mock.Mock()
+    server._optional_step("x", fn, 1, 2)
+    fn.assert_called_once_with(1, 2)
 
 
 if __name__ == "__main__":

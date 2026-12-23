@@ -272,19 +272,58 @@ def _setup_port_redirect():
       logger.warning(f"port {EXTERNAL_PORT} redirect ({chain[0]}) failed, exit {added.returncode}: {added.stderr.strip()}")
 
 
+RETRY_FIRST_S = 10
+RETRY_MAX_S = 300
+
+
+def _optional_step(name, fn, *args) -> None:
+  """A startup step PitStop can live without: log it, don't let it keep the server down."""
+  try:
+    fn(*args)
+  except Exception:
+    logger.exception(f"{name} failed at startup, going on without it")
+
+
+def serve_forever(make_app, run=web.run_app, sleep=time.sleep) -> None:
+  """Run the server; if it fails, wait and try again instead of exiting, since the manager never starts it twice.
+  Each new error is logged once, a repeat of the same one only counts, and the wait grows up to RETRY_MAX_S."""
+  delay, last_error, repeats = RETRY_FIRST_S, None, 0
+  while True:
+    try:
+      run(make_app(), host=HOST, port=PORT, print=lambda *a: None)
+      return  # a clean stop (the manager's SIGINT)
+    except Exception as e:
+      error = f"{type(e).__name__}: {e}"
+      if error != last_error:
+        logger.exception(f"PitStop failed, trying again in {delay} s")
+        last_error, repeats = error, 0
+      else:
+        repeats += 1
+        if repeats in (10, 100):
+          logger.exception(f"PitStop still failing ({repeats} times in a row): {error}")
+    sleep(delay)
+    delay = min(delay * 2, RETRY_MAX_S)
+
+
 def main():
   logger.setLevel(logging.INFO)
   handler = logging.FileHandler("/tmp/pitstop.log")
   handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s:%(name)s:%(message)s", datefmt="%Y-%m-%d %H:%M:%S"))
   logger.addHandler(handler)
 
-  _setup_port_redirect()
-  server = PitStopServer()
-  restore_hotspot_gateway(server.params)
-  apply_hotspot_rules(hotspot_enabled(server.params))
-  app = server.build_app()
-  logger.info(f"PitStop starting on {HOST}:{PORT} (accessible at :{EXTERNAL_PORT})")
-  web.run_app(app, host=HOST, port=PORT, print=lambda *a: None)
+  _optional_step("port 80 redirect", _setup_port_redirect)
+  server = None
+
+  def make_app():
+    nonlocal server
+    if server is None:
+      server = PitStopServer()
+      _optional_step("hotspot gateway", restore_hotspot_gateway, server.params)
+      _optional_step("hotspot rules", lambda: apply_hotspot_rules(hotspot_enabled(server.params)))
+    logger.info(f"PitStop starting on {HOST}:{PORT} (accessible at :{EXTERNAL_PORT})")
+    return server.build_app()
+
+  serve_forever(make_app)
 
 
 if __name__ == "__main__":
