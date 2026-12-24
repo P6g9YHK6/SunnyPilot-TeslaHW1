@@ -317,9 +317,9 @@ def main():
   def make_app():
     nonlocal server
     if server is None:
-      server = PitStopServer()
-      _optional_step("hotspot gateway", restore_hotspot_gateway, server.params)
-      _optional_step("hotspot rules", lambda: apply_hotspot_rules(hotspot_enabled(server.params)))
+      server = srv = PitStopServer()
+      _optional_step("hotspot gateway", restore_hotspot_gateway, srv.params)
+      _optional_step("hotspot rules", lambda: apply_hotspot_rules(hotspot_enabled(srv.params)))
     logger.info(f"PitStop starting on {HOST}:{PORT} (accessible at :{EXTERNAL_PORT})")
     return server.build_app()
 

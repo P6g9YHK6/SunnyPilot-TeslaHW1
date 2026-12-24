@@ -317,8 +317,8 @@ function ckDrawSpeed(cv) {
   const ctx = ckSpace(cv, 344, 290);
   const f = ckSpdF(), sh = CK.shown, L = CK.live, MAX = ckMetric() ? 160 : 100;
   const cx = 172, cy = 210, R = 130;
-  const ang = u => Math.PI + Math.max(0, Math.min(1, u / MAX)) * Math.PI;
-  const at = (u, r) => [cx + r * Math.cos(ang(u)), cy + r * Math.sin(ang(u))];
+  const arcAngle = u => Math.PI + Math.max(0, Math.min(1, u / MAX)) * Math.PI;
+  const at = (u, r) => [cx + r * Math.cos(arcAngle(u)), cy + r * Math.sin(arcAngle(u))];
   const val = x => (ckNum(x) ? x * f : null);
   const v = val(sh.v), lim = val(sh.vLimit), tgt = val(sh.vTarget), set = ckNum(sh.vSet) && sh.vSet > 0 ? sh.vSet * f : null;
   const sl = (L && L.speedLimit) || {};
@@ -327,7 +327,7 @@ function ckDrawSpeed(cv) {
   ctx.beginPath(); ctx.arc(cx, cy, R, Math.PI, 2 * Math.PI); ctx.stroke();
   if (v !== null) {
     ctx.strokeStyle = lim !== null && v > lim + 2 ? CKC.amber : CKC.white;
-    ctx.beginPath(); ctx.arc(cx, cy, R, Math.PI, ang(v)); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, R, Math.PI, arcAngle(v)); ctx.stroke();
   }
   const step = MAX / 8;
   for (let i = 0; i <= 8; i++) {
@@ -347,8 +347,8 @@ function ckDrawSpeed(cv) {
   const other = used === 'map' ? 'car' : used === 'car' ? 'map' : null;
   if (other) tick(val(sl[other]), '#ffa0a0', true);
   tick(lim, CKC.red, false);
-  if (set !== null) { const [x, y] = at(set, 132); ckTri(ctx, x, y, ang(set) + Math.PI, 10, 5, CKC.cyan); }
-  if (tgt !== null) { const [x, y] = at(tgt, 122); ckTri(ctx, x, y, ang(tgt), 10, 5, CKC.green); }
+  if (set !== null) { const [x, y] = at(set, 132); ckTri(ctx, x, y, arcAngle(set) + Math.PI, 10, 5, CKC.cyan); }
+  if (tgt !== null) { const [x, y] = at(tgt, 122); ckTri(ctx, x, y, arcAngle(tgt), 10, 5, CKC.green); }
 
   ckText(ctx, v === null ? '---' : String(Math.round(v)), cx, 178, { size: 60, weight: 700 });
   ckText(ctx, ckSpdU().toUpperCase(), cx, 222, { size: 11, color: CKC.dim, weight: 500 });
@@ -452,7 +452,7 @@ function ckParkArcs(ctx, list, x, y, r0, r1, front) {
 function ckSurroundAlert(L) {
   const f = L.flags;
   for (const [bsm, blink, side] of [['bsmL', 'blinkerL', 'LEFT'], ['bsmR', 'blinkerR', 'RIGHT']]) {
-    if (ckFlag(f, bsm) && ckFlag(f, blink)) return { status: 'userPrompt', text1: `BSM ${side} · LANE OCCUPIED`, text2: `Signalling ${side.toLowerCase()} with a car alongside` };
+    if (ckFlag(f, bsm) && ckFlag(f, blink)) return { status: 'userPrompt', text1: `BSM ${side} · LANE OCCUPIED`, text2: `Turn signal ${side.toLowerCase()} with a car alongside` };
   }
   const nf = ckParkNearest(L.park && L.park.front), nr = ckParkNearest(L.park && L.park.rear);
   const n = [nf, nr].filter(x => x != null);
