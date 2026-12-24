@@ -1,0 +1,171 @@
+"""
+Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
+
+This file is part of sunnypilot and is licensed under the MIT License.
+See the LICENSE.md file in the root directory for more details.
+"""
+
+from openpilot.cereal import log, custom
+from opendbc.car import structs
+from openpilot.selfdrive.selfdrived.events import Events, ET
+from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
+from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake
+from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
+from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
+from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
+from openpilot.common.test import OpenpilotTestCase
+
+EventName = log.OnroadEvent.EventName
+EventNameSP = custom.OnroadEventSP.EventName
+ButtonType = structs.CarState.ButtonEvent.Type
+
+
+def make_car_state(*buttons):
+  cs = structs.CarState()
+  cs.cruiseState.available = True
+  cs.buttonEvents = [structs.CarState.ButtonEvent(type=t, pressed=p) for t, p in buttons]
+  return cs
+
+
+def make_mads(mocker, stalk=True):
+  sd = mocker.MagicMock()
+  sd.CP = structs.CarParams()
+  sd.CP.brand = "tesla"
+  sd.CP_SP = structs.CarParamsSP()
+  sd.CP_SP.flags = TeslaFlagsSP.MADS_STALK.value if stalk else 0
+  sd.params = mocker.MagicMock()
+  sd.params.get_bool = mocker.MagicMock(side_effect=lambda k: {
+    "Mads": True, "MadsMainCruiseAllowed": False,
+    "DisengageOnAccelerator": True, "MadsUnifiedEngagementMode": True,
+  }.get(k, False))
+  sd.params.get = mocker.MagicMock(return_value=MadsSteeringModeOnBrake.REMAIN_ACTIVE)
+  sd.events = Events()
+  sd.events_sp = EventsSP()
+  sd.enabled = False
+  sd.enabled_prev = False
+  sd.CS_prev = make_car_state()
+
+  mads = ModularAssistiveDrivingSystem(sd)
+  mads.enabled_toggle = True
+  return mads, sd
+
+
+class TestStalkSwitching(OpenpilotTestCase):
+  def test_only_with_the_stalk_flag(self, mocker):
+    assert make_mads(mocker)[0].stalk_switching
+    assert not make_mads(mocker, stalk=False)[0].stalk_switching
+
+  def test_engaging_cruise_is_cruise_only(self, mocker):
+    # unified engagement would bring steering along, the stalk scheme never does
+    for stalk, steering in ((True, False), (False, True)):
+      mads, sd = make_mads(mocker, stalk)
+      sd.enabled = True
+      sd.events.add(EventName.pcmEnable)
+      mads.update_events(make_car_state())
+      assert sd.events.has(EventName.pcmEnable) == steering
+      assert not sd.events_sp.has(EventNameSP.lkasEnable)
+
+  def test_steering_press_only_turns_steering_on(self, mocker):
+    for cruise in (False, True):
+      mads, sd = make_mads(mocker)
+      sd.enabled = sd.enabled_prev = cruise
+      mads.update_events(make_car_state((ButtonType.lkas, True)))
+      assert sd.events_sp.has(EventNameSP.lkasEnable)
+
+      # pressing again with steering on changes nothing
+      mads, sd = make_mads(mocker)
+      mads.enabled = True
+      sd.enabled = sd.enabled_prev = cruise
+      mads.update_events(make_car_state((ButtonType.lkas, True)))
+      assert not sd.events_sp.has(EventNameSP.lkasEnable)
+      assert not sd.events_sp.has(EventNameSP.lkasDisable)
+      assert not sd.events_sp.has(EventNameSP.manualSteeringRequired)
+
+  def test_push_turns_steering_off(self, mocker):
+    for cruise in (False, True):
+      mads, sd = make_mads(mocker)
+      mads.enabled = True
+      sd.enabled = sd.enabled_prev = cruise
+      mads.update_events(make_car_state((ButtonType.cancel, True)))
+      assert sd.events_sp.has(EventNameSP.lkasDisable)
+
+      # the release, or a push with steering already off, adds nothing
+      mads, sd = make_mads(mocker)
+      sd.enabled_prev = True
+      mads.update_events(make_car_state((ButtonType.cancel, False), (ButtonType.cancel, True)))
+      assert not sd.events_sp.has(EventNameSP.lkasDisable)
+      assert not sd.events_sp.has(EventNameSP.manualLongitudinalRequired)
+
+  def test_old_toggle_without_the_flag(self, mocker):
+    mads, sd = make_mads(mocker, stalk=False)
+    mads.enabled = True
+    mads.update_events(make_car_state((ButtonType.lkas, True)))
+    assert sd.events_sp.has(EventNameSP.lkasDisable)
+
+
+class TestFeedback(OpenpilotTestCase):
+  def _steering_joins(self, mocker, stalk, cruise):
+    mads, sd = make_mads(mocker, stalk)
+    sd.initialized = True
+    sd.state_machine.current_alert_types = []
+    sd.enabled = sd.enabled_prev = cruise
+    mads.update(make_car_state((structs.CarState.ButtonEvent.Type.lkas, True)))
+    return mads, sd
+
+  def test_engage_sound_when_steering_joins_cruise(self, mocker):
+    mads, sd = self._steering_joins(mocker, stalk=True, cruise=True)
+    assert mads.enabled
+    assert ET.ENABLE in sd.state_machine.current_alert_types
+
+  def test_no_extra_sound_without_cruise(self, mocker):
+    # with cruise off the MADS state machine already adds it once
+    mads, sd = self._steering_joins(mocker, stalk=True, cruise=False)
+    assert mads.enabled
+    assert sd.state_machine.current_alert_types.count(ET.ENABLE) == 1
+
+
+class TestSteeringFaultWhileOff(OpenpilotTestCase):
+  FAULTS = (EventName.steerTempUnavailable, EventName.steerTempUnavailableSilent)
+
+  def _run(self, mocker, stalk=True, steering=False, disabling=False):
+    mads, sd = make_mads(mocker, stalk)
+    mads.enabled = steering
+    for e in self.FAULTS:
+      sd.events.add(e)
+    if disabling:
+      sd.events_sp.add(EventNameSP.lkasDisable)
+    mads.remove_steering_faults_while_off()
+    return [sd.events.has(e) for e in self.FAULTS]
+
+  def test_ignored_with_steering_off(self, mocker):
+    assert self._run(mocker) == [False, False]
+
+  def test_ignored_on_the_frame_steering_ends(self, mocker):
+    assert self._run(mocker, steering=True, disabling=True) == [False, False]
+
+  def test_kept_with_steering_on(self, mocker):
+    assert self._run(mocker, steering=True) == [True, True]
+
+  def test_kept_without_the_flag(self, mocker):
+    assert self._run(mocker, stalk=False) == [True, True]
+
+
+class TestWheelTurn(OpenpilotTestCase):
+  def _run(self, flags):
+    CP = structs.CarParams()
+    CP.brand = "tesla"
+    CP_SP = structs.CarParamsSP()
+    CP_SP.flags = flags
+    events = Events()
+    events.add(EventName.steerDisengage)
+    return events, CarSpecificEventsSP(CP, CP_SP).update(structs.CarState(), events)
+
+  def test_firm_turn_only_ends_steering(self):
+    events, events_sp = self._run(TeslaFlagsSP.MADS_STALK.value)
+    assert not events.has(EventName.steerDisengage)
+    assert events_sp.has(EventNameSP.lkasDisable)
+
+  def test_firm_turn_ends_everything_without_the_flag(self):
+    events, events_sp = self._run(0)
+    assert events.has(EventName.steerDisengage)
+    assert not events_sp.has(EventNameSP.lkasDisable)
