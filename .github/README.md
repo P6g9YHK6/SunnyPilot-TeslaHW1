@@ -27,7 +27,7 @@ sunnypilot fork for the Tesla Model S and X with Autopilot HW1 (AP1), on the com
 ## Quick start
 
 1. Fit the [xnor harness](https://xnor.shop) for HW1 and a comma 3X or comma 4 in a Model S or X with Autopilot HW1
-2. On the device's setup screen, choose **Custom Software** and enter `P6g9YHK6/master`
+2. On the device's setup screen, choose **Custom Software** and enter `P6g9YHK6/master-prebuilt`, or `P6g9YHK6/master` to build it on the device ([the difference](#install))
 3. Let it update its OS if it asks, then open **PitStop** from a phone on the same Wi-Fi or on the device's hotspot: `http://<device IP>/`
 
 ## Features
@@ -50,13 +50,14 @@ What this fork adds to sunnypilot.
 
 ## Install
 
-**From the device:** on the setup screen, choose **Custom Software** and enter:
+**From the device:** on the setup screen, choose **Custom Software** and enter one of these. Both are the same release:
 
-```
-P6g9YHK6/master
-```
+| Enter | What it does |
+|---|---|
+| `P6g9YHK6/master-prebuilt` | Already built, so the first start is faster |
+| `P6g9YHK6/master` | The source code, built on the device at the first start |
 
-**Over SSH:** add your GitHub SSH key under **Settings > Developer > SSH Keys**, then on the device (`ssh comma@<device IP>`):
+**Over SSH** (`master`, built on the device): add your GitHub SSH key under **Settings > Developer > SSH Keys**, then on the device (`ssh comma@<device IP>`):
 
 ```bash
 cd /data && rm -rf openpilot
@@ -69,7 +70,7 @@ sudo reboot
 
 If the OS (AGNOS) version differs, `op fork <N>` updates it before the reboot. No `fork` command after a swap? Run `/data/forks/P6g9YHK6_SunnyPilot-TeslaHW1/tools/op.sh fork list`.
 
-Branches: `master` is what devices install, `dev` is where the work happens and moves to `master` after a good drive.
+`dev` is where the work happens.
 
 ## Good to know
 
