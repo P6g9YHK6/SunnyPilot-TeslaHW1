@@ -13,6 +13,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_position
 from openpilot.selfdrive.navigation.osrm import OSRM_HOST, osrm_params, osrm_to_mapbox
 from openpilot.selfdrive.navigation.route import along_path, local_meters
+from openpilot.sunnypilot.system.low_priority import run_in_background
 
 REROUTE_DISTANCE = 25
 MANEUVER_TRANSITION_THRESHOLD = 10
@@ -316,6 +317,7 @@ class RouteEngine:
 
 
 def main():
+  run_in_background()
   pm = messaging.PubMaster(['navInstruction', 'navRoute'])
   sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'carStateSP'])
 

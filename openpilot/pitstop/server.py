@@ -8,6 +8,7 @@ from aiohttp import web
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.controls.lib.can_api.handler import CanApiHandler
+from openpilot.sunnypilot.system.low_priority import run_in_background
 
 from .handlers import HandlerMixin
 from .subscribers import SubscriberMixin
@@ -306,6 +307,7 @@ def serve_forever(make_app, run=web.run_app, sleep=time.sleep) -> None:
 
 
 def main():
+  run_in_background()  # first: the threads and commands started below take it over
   logger.setLevel(logging.INFO)
   handler = logging.FileHandler("/tmp/pitstop.log")
   handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s:%(name)s:%(message)s", datefmt="%Y-%m-%d %H:%M:%S"))

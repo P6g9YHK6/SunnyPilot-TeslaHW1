@@ -13,6 +13,7 @@ from openpilot.selfdrive.navigation.pmtiles import PMTiles
 from openpilot.selfdrive.navigation.renderer import SIZE, MapRenderer
 from openpilot.selfdrive.navigation.route import RouteTracker
 from openpilot.selfdrive.navigation.tiles import RemoteTiles
+from openpilot.sunnypilot.system.low_priority import run_in_background
 
 RETRY_SECONDS = 10
 
@@ -63,6 +64,7 @@ class MapsD:
 
 
 def main():
+  run_in_background()
   rk = Ratekeeper(20.0)
   sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'carStateSP', 'navRoute'])
   server = VisionIpcServer('mapsd')
