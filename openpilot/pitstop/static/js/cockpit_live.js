@@ -6,7 +6,7 @@ const CK = {
   timer: null, sysTimer: null, raf: null, inflight: false, built: false,
   drive: null, data: null, channels: [], flagNames: [], live: null, stats: null, startedWall: null,
   windowS: 300, hoverT: null, chartsDirty: true, lastFrame: 0,
-  shown: {}, trail: [], lane: 0, steerRange: 90,
+  shown: {}, lane: 0, chartId: 'speed',
 };
 const CKC = {
   white: '#e9eef6', dim: '#6d7886', faint: '#2a3340', grid: '#151c26', cyan: '#38d3ff', magenta: '#ff52dc',
@@ -93,57 +93,73 @@ const CK_ANN = [
   ['blinkerL', '◀ TURN', 'green', true], ['blinkerR', 'TURN ▶', 'green', true],
   ['bsmL', 'BSM L', 'amber'], ['bsmR', 'BSM R', 'amber'], ['parkF', 'PARK F', null], ['parkR', 'PARK R', null],
   ['standstill', 'STOPPED', 'cyan'],
-  ['gear', 'GEAR', null], ['sla', 'LIMIT', null],
+];
+const CK_ANN_GROUPS = [
+  ['System', ['engaged', 'lat', 'long', 'mads', 'cruise', 'follow']],
+  ['Driver', ['gas', 'brake', 'override', 'standstill']],
+  ['Around', ['blinkerL', 'blinkerR', 'bsmL', 'bsmR', 'parkF', 'parkR']],
 ];
 
 const CK_CHARTS = [
-  { id: 'speed', name: 'Speed', speed: true, ribbon: 'engaged', series: [
+  { id: 'speed', name: 'Speed', tab: 'SPEED', speed: true, ribbon: 'engaged', series: [
     ['v', 'Speed', CKC.white], ['vSet', 'Set', CKC.cyan, { step: true, hideZero: true }],
-    ['vLimit', 'Limit', CKC.magenta, { step: true }], ['vTarget', 'Target', CKC.green, { dash: [5, 4] }]] },
-  { id: 'accel', name: 'Acceleration', unit: 'm/s²', zero: true, ribbon: 'pedals', series: [
+    ['vLimit', 'Limit', CKC.red, { step: true, dash: [6, 5] }], ['vTarget', 'Target', CKC.green, { dash: [5, 4] }]] },
+  { id: 'accel', name: 'Acceleration', tab: 'ACCEL', unit: 'm/s²', zero: true, ribbon: 'pedals', series: [
     ['a', 'Actual', CKC.white], ['aTarget', 'Target', CKC.green, { dash: [5, 4] }]] },
-  { id: 'steer', name: 'Steering angle', unit: '°', zero: true, series: [
+  { id: 'steer', name: 'Steering angle', tab: 'STEER', unit: '°', zero: true, series: [
     ['steer', 'Actual', CKC.white], ['steerDes', 'Commanded', CKC.magenta]] },
-  { id: 'lat', name: 'Lateral accel', unit: 'm/s²', zero: true, series: [
+  { id: 'lat', name: 'Lateral accel', tab: 'LAT ACC', unit: 'm/s²', zero: true, series: [
     ['latAcc', 'Actual', CKC.white], ['latAccDes', 'Commanded', CKC.magenta]] },
-  { id: 'torque', name: 'Driver torque', unit: '', zero: true, height: 80, series: [
+  { id: 'torque', name: 'Driver torque', tab: 'TORQUE', unit: '', zero: true, series: [
     ['torque', 'Torque', CKC.amber, { fill: true }]] },
-  { id: 'lead', name: 'Lead distance', unit: 'm', min0: true, series: [
+  { id: 'lead', name: 'Lead distance', tab: 'LEAD', unit: 'm', min0: true, series: [
     ['leadD', 'Distance', CKC.white], ['leadV', 'Lead speed', CKC.cyan, { speed: true, axis: 'none' }]] },
 ];
 
 function ckBuild() {
   if (CK.built) return;
   CK.built = true;
-  document.getElementById('ck-ann').innerHTML = CK_ANN.map(([id, label]) =>
-    `<div class="ck-ann" id="ck-ann-${id}">${label}</div>`).join('');
-  document.getElementById('ck-charts').innerHTML = CK_CHARTS.map(c => `
-    <div class="ck-chart">
-      <div class="ck-chart-head"><span class="name">${c.name}</span>
-        ${c.series.map(([k, label, col]) => `<span class="leg"><i style="background:${col}"></i>${label}<b id="ck-v-${c.id}-${k}">—</b></span>`).join('')}
-      </div>
-      <canvas id="ck-c-${c.id}" style="height:${c.height || ''}${c.height ? 'px' : ''}"></canvas>
-    </div>`).join('');
-  for (const c of CK_CHARTS) {
-    const cv = document.getElementById(`ck-c-${c.id}`);
-    const move = e => {
-      const m = cv._map;
-      if (!m) return;
-      const r = cv.getBoundingClientRect();
-      const x = e.clientX - r.left;
-      CK.hoverT = (x >= m.padL && x <= m.padL + m.pw) ? m.t0 + (x - m.padL) / m.pw * (m.t1 - m.t0) : null;
-      CK.chartsDirty = true;
-    };
-    cv.addEventListener('pointermove', move);
-    cv.addEventListener('pointerdown', move);
-    cv.addEventListener('pointerleave', () => { CK.hoverT = null; CK.chartsDirty = true; });
-  }
+  const label = id => (CK_ANN.find(a => a[0] === id) || [id, id])[1];
+  document.getElementById('ck-ann').innerHTML = CK_ANN_GROUPS.map(([name, ids]) => `
+    <div class="ck-ann-group" style="flex:${ids.length}"><div class="ck-ann-label">${name}</div>
+      <div class="ck-ann-row" style="grid-template-columns:repeat(${ids.length},minmax(0,1fr))">
+        ${ids.map(id => `<div class="ck-ann" id="ck-ann-${id}">${label(id)}</div>`).join('')}</div></div>`).join('');
+  // one chart at a time, picked with the tabs
+  const tabs = document.getElementById('ck-chart-tabs');
+  tabs.innerHTML = CK_CHARTS.map(c => `<button data-c="${c.id}" class="${c.id === CK.chartId ? 'on' : ''}">${c.tab}</button>`).join('');
+  tabs.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    CK.chartId = b.dataset.c;
+    tabs.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    ckChartLegend();
+    CK.chartsDirty = true;
+  }));
+  ckChartLegend();
+  const cv = document.getElementById('ck-chart');
+  const move = e => {
+    const m = cv._map;
+    if (!m) return;
+    const r = cv.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    CK.hoverT = (x >= m.padL && x <= m.padL + m.pw) ? m.t0 + (x - m.padL) / m.pw * (m.t1 - m.t0) : null;
+    CK.chartsDirty = true;
+  };
+  cv.addEventListener('pointermove', move);
+  cv.addEventListener('pointerdown', move);
+  cv.addEventListener('pointerleave', () => { CK.hoverT = null; CK.chartsDirty = true; });
   document.querySelectorAll('#ck-window button').forEach(b => b.addEventListener('click', () => {
     document.querySelectorAll('#ck-window button').forEach(x => x.classList.toggle('on', x === b));
     CK.windowS = Number(b.dataset.w);
     CK.chartsDirty = true;
   }));
   window.addEventListener('resize', () => { CK.chartsDirty = true; });
+}
+
+function ckChartDef() { return CK_CHARTS.find(c => c.id === CK.chartId) || CK_CHARTS[0]; }
+
+function ckChartLegend() {
+  const c = ckChartDef();
+  document.getElementById('ck-chart-legend').innerHTML = c.series.map(([k, label, col]) =>
+    `<span class="leg"><i style="background:${col}"></i>${label}<b id="ck-v-${c.id}-${k}">—</b></span>`).join('');
 }
 
 /* ---------- DOM parts: status, EICAS, annunciators, summary ---------- */
@@ -188,13 +204,6 @@ function ckRenderDom() {
       else if (st === 'decreasing') { on = true; text = 'FOLLOW ▼'; }
       else if (st === 'holding' && assist) { on = true; col = 'cyan'; text = 'FOLLOW'; }
       else if (L && !assist) { text = 'FOLLOW OFF'; }
-    } else if (id === 'gear') {
-      info = true;
-      text = 'GEAR ' + (L && L.gear ? ({ park: 'P', reverse: 'R', neutral: 'N', drive: 'D' }[L.gear] || L.gear.toUpperCase()) : '—');
-    } else if (id === 'sla') {
-      info = true;
-      const mode = L && L.speedLimit && L.speedLimit.mode;
-      text = 'LIMIT ' + ({ off: 'OFF', information: 'INFO', warning: 'WARN', assist: 'ASSIST' }[mode] || '—');
     } else if (id === 'parkF' || id === 'parkR') {
       const cm = ckParkNearest(L && L.park && L.park[id === 'parkF' ? 'front' : 'rear']);
       if (cm != null) { on = true; text = `${label} ${cm}`; col = { near: 'red', mid: 'amber', far: 'cyan' }[ckParkZone(cm)]; }
@@ -205,6 +214,11 @@ function ckRenderDom() {
     el.textContent = text;
     el.className = 'ck-ann' + (info ? ' info' : '') + (on ? ` on ${col}` : '') + (on && blink ? ' blink' : '');
   }
+
+  document.getElementById('ck-gear').textContent =
+    'GEAR ' + (L && L.gear ? ({ park: 'P', reverse: 'R', neutral: 'N', drive: 'D' }[L.gear] || L.gear.toUpperCase()) : '--');
+  const mode = L && L.speedLimit && L.speedLimit.mode;
+  document.getElementById('ck-sla').textContent = 'LIMIT ' + ({ off: 'OFF', information: 'INFO', warning: 'WARN', assist: 'ASSIST' }[mode] || '--');
 
   const s = CK.stats;
   const sum = document.getElementById('ck-summary');
@@ -217,6 +231,9 @@ function ckRenderDom() {
       [`${(s.maxSpeed * f).toFixed(0)} ${u}`, 'Top speed'], [`${pct}%`, 'Engaged'],
       [String(s.disengagements), 'Disengagements'], [`${(s.maxLatAcc / 9.81).toFixed(2)} g`, 'Peak lateral'],
     ];
+    document.getElementById('ck-top-dist').textContent = dist;
+    document.getElementById('ck-top-eng').textContent = `${pct}% engaged`;
+    document.getElementById('ck-top-dis').textContent = `${s.disengagements} disengaged`;
     sum.innerHTML = tiles.map(([v, l]) => `<div class="ck-stat"><b>${v}</b><span>${l}</span></div>`).join('');
   }
   const title = document.getElementById('ck-charts-title');
@@ -236,11 +253,10 @@ function ckFrame(ts) {
   ckEase(dt);
   ckDrawSpeed(document.getElementById('ck-i-speed'));
   ckDrawSteer(document.getElementById('ck-i-steer'));
-  ckDrawG(document.getElementById('ck-i-g'));
   ckDrawTraffic(document.getElementById('ck-i-lead'), dt);
   if (CK.chartsDirty) {
     CK.chartsDirty = false;
-    for (const c of CK_CHARTS) ckDrawChart(c, document.getElementById(`ck-c-${c.id}`));
+    ckDrawChart(ckChartDef(), document.getElementById('ck-chart'));
   }
 }
 
@@ -253,10 +269,6 @@ function ckEase(dt) {
     if (!ckNum(target)) { CK.shown[key] = null; continue; }
     const cur = CK.shown[key];
     CK.shown[key] = ckNum(cur) ? cur + (target - cur) * k : target;
-  }
-  if (ckNum(CK.shown.latAcc) && ckNum(CK.shown.a)) {
-    CK.trail.push([CK.shown.latAcc, CK.shown.a]);
-    if (CK.trail.length > 75) CK.trail.shift();
   }
 }
 
@@ -279,237 +291,133 @@ function ckText(ctx, text, x, y, { size = 12, color = CKC.white, align = 'center
   ctx.fillText(text, x, y);
 }
 
-/* ---------- instrument 1: speed tape ---------- */
+/* ---------- instruments: drawn in a fixed design space, scaled to fit their canvas ---------- */
+
+function ckSpace(cv, W, H) {
+  const { ctx, w, h } = ckCtx(cv);
+  const k = Math.min(w / W, h / H);
+  ctx.translate((w - W * k) / 2, (h - H * k) / 2);
+  ctx.scale(k, k);
+  return ctx;
+}
+
+function ckTri(ctx, x, y, a, len, half, color) {
+  // a triangle with its tip at (x, y), pointing along angle a
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.moveTo(x, y);
+  ctx.lineTo(x - len * Math.cos(a) - half * Math.sin(a), y - len * Math.sin(a) + half * Math.cos(a));
+  ctx.lineTo(x - len * Math.cos(a) + half * Math.sin(a), y - len * Math.sin(a) - half * Math.cos(a));
+  ctx.closePath(); ctx.fill();
+}
+
+/* ---------- instrument 1: speed arc ---------- */
 
 function ckDrawSpeed(cv) {
   if (!cv) return;
-  const { ctx, w } = ckCtx(cv);
-  const S = w, f = ckSpdF(), sh = CK.shown;
-  const v = ckNum(sh.v) ? sh.v * f : null;
-  const center = S / 2, px = S / 70;  // pixels per unit, about 70 units visible
-  const x0 = S * 0.2, x1 = S * 0.6;
-  const vc = v === null ? 0 : v;
+  const ctx = ckSpace(cv, 344, 290);
+  const f = ckSpdF(), sh = CK.shown, L = CK.live, MAX = ckMetric() ? 160 : 100;
+  const cx = 172, cy = 210, R = 130;
+  const ang = u => Math.PI + Math.max(0, Math.min(1, u / MAX)) * Math.PI;
+  const at = (u, r) => [cx + r * Math.cos(ang(u)), cy + r * Math.sin(ang(u))];
+  const val = x => (ckNum(x) ? x * f : null);
+  const v = val(sh.v), lim = val(sh.vLimit), tgt = val(sh.vTarget), set = ckNum(sh.vSet) && sh.vSet > 0 ? sh.vSet * f : null;
+  const sl = (L && L.speedLimit) || {};
 
-  ctx.save();
-  ctx.beginPath(); ctx.rect(x0, S * 0.1, x1 - x0, S * 0.8); ctx.clip();
-  const g = ctx.createLinearGradient(x0, 0, x1, 0);
-  g.addColorStop(0, '#121924'); g.addColorStop(1, '#0c1119');
-  ctx.fillStyle = g; ctx.fillRect(x0, 0, x1 - x0, S);
-  // over the limit: the barber pole
-  if (ckNum(sh.vLimit)) {
-    const yl = center - (sh.vLimit * f - vc) * px;
-    ctx.save();
-    ctx.beginPath(); ctx.rect(x1 - 8, 0, 8, Math.max(0, yl)); ctx.clip();
-    for (let y = -20; y < yl + 20; y += 12) {
-      ctx.fillStyle = CKC.red; ctx.beginPath();
-      ctx.moveTo(x1 - 8, y); ctx.lineTo(x1, y - 6); ctx.lineTo(x1, y); ctx.lineTo(x1 - 8, y + 6); ctx.fill();
-    }
-    ctx.restore();
+  ctx.lineWidth = 12; ctx.strokeStyle = '#1f2833';
+  ctx.beginPath(); ctx.arc(cx, cy, R, Math.PI, 2 * Math.PI); ctx.stroke();
+  if (v !== null) {
+    ctx.strokeStyle = lim !== null && v > lim + 2 ? CKC.amber : CKC.white;
+    ctx.beginPath(); ctx.arc(cx, cy, R, Math.PI, ang(v)); ctx.stroke();
   }
-  // ticks
-  const lo = Math.floor((vc - 40) / 5) * 5, hi = vc + 40;
-  for (let u = Math.max(0, lo); u <= hi; u += 5) {
-    const y = center - (u - vc) * px;
-    const major = u % 10 === 0;
-    ctx.strokeStyle = major ? '#c9d2de' : '#58626f'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(x1 - (major ? 16 : 9), y); ctx.lineTo(x1 - 1, y); ctx.stroke();
-    if (major) ckText(ctx, String(u), x1 - 22, y, { size: S * 0.042, color: '#8994a3', align: 'right' });
+  const step = MAX / 8;
+  for (let i = 0; i <= 8; i++) {
+    const [x0, y0] = at(i * step, 120), [x1, y1] = at(i * step, 110);
+    ctx.strokeStyle = '#4b5664'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    if (i % 2 === 0) { const [lx, ly] = at(i * step, 96); ckText(ctx, String(i * step), lx, ly, { size: 11, color: CKC.dim, weight: 500 }); }
   }
-  // speed trend: where the speed will be in 6 s at this acceleration
-  if (ckNum(sh.a) && v !== null && Math.abs(sh.a) > 0.05) {
-    const yt = center - sh.a * 6 * f * px;
-    ctx.strokeStyle = CKC.green; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(x1 - 4, center); ctx.lineTo(x1 - 4, yt); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(x1 - 9, yt + (sh.a > 0 ? 6 : -6)); ctx.lineTo(x1 - 4, yt); ctx.lineTo(x1 + 1, yt + (sh.a > 0 ? 6 : -6)); ctx.stroke();
-  }
-  ctx.restore();
-
-  // tape frame
-  ctx.strokeStyle = '#2b3442'; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, S * 0.1 + 0.5, x1 - x0 - 1, S * 0.8 - 1);
-
-  // targets: a marker beside the tape and a line across it, hollow and pinned to the edge when off the scale
-  const bug = (val, color, filled) => {
-    if (!ckNum(val)) return;
-    let y = center - (val * f - vc) * px;
-    const clipped = y < S * 0.1 || y > S * 0.9;
-    y = Math.min(Math.max(y, S * 0.1), S * 0.9);
-    if (!clipped) {
-      ctx.globalAlpha = 0.55; ctx.strokeStyle = color; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
-    const m = S * 0.035;
-    ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(x1 + 2, y); ctx.lineTo(x1 + 2 + m * 1.4, y - m); ctx.lineTo(x1 + 2 + m * 1.4, y + m); ctx.closePath();
-    if (filled && !clipped) ctx.fill(); else ctx.stroke();
+  // the limit in use is a solid red tick, the other source's sign a dashed one
+  const tick = (u, color, dashed) => {
+    if (u === null) return;
+    const [x0, y0] = at(u, 122), [x1, y1] = at(u, 146);
+    ctx.strokeStyle = color; ctx.lineWidth = dashed ? 2.5 : 4; ctx.setLineDash(dashed ? [3, 2] : []);
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); ctx.setLineDash([]);
   };
-  bug(sh.vTarget, CKC.green, false);
-  bug(sh.vLimit, CKC.magenta, true);
-  if (ckNum(sh.vSet) && sh.vSet > 0) bug(sh.vSet, CKC.cyan, true);
+  const used = sl.source === 'map' ? 'map' : sl.source === 'car' ? 'car' : null;
+  const other = used === 'map' ? 'car' : used === 'car' ? 'map' : null;
+  if (other) tick(val(sl[other]), '#ffa0a0', true);
+  tick(lim, CKC.red, false);
+  if (set !== null) { const [x, y] = at(set, 132); ckTri(ctx, x, y, ang(set) + Math.PI, 10, 5, CKC.cyan); }
+  if (tgt !== null) { const [x, y] = at(tgt, 122); ckTri(ctx, x, y, ang(tgt), 10, 5, CKC.green); }
 
-  // current speed box
-  const bh = S * 0.11, bx = x0 + S * 0.03, bw = x1 - bx - 12;
-  ctx.fillStyle = '#000'; ctx.strokeStyle = CKC.white; ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(bx, center - bh / 2); ctx.lineTo(bx + bw, center - bh / 2); ctx.lineTo(bx + bw + 9, center);
-  ctx.lineTo(bx + bw, center + bh / 2); ctx.lineTo(bx, center + bh / 2); ctx.closePath(); ctx.fill(); ctx.stroke();
-  ckText(ctx, v === null ? '---' : String(Math.round(v)), bx + bw / 2 + 2, center + 1, { size: S * 0.075, weight: 700 });
+  ckText(ctx, v === null ? '---' : String(Math.round(v)), cx, 178, { size: 60, weight: 700 });
+  ckText(ctx, ckSpdU().toUpperCase(), cx, 222, { size: 11, color: CKC.dim, weight: 500 });
+  ckText(ctx, 'SPEED', 16, 24, { size: 11, color: CKC.dim, align: 'left', weight: 500 });
+  const st = L && L.follow && L.follow.state;
+  const follow = { increasing: 'FOLLOW ▲', decreasing: 'FOLLOW ▼', holding: 'FOLLOW HOLD' }[st];
+  if (follow) ckText(ctx, follow, 328, 24, { size: 12, color: CKC.green, align: 'right', weight: 700 });
 
-  // header: the unit; under the tape: the target values in the colors of their markers
-  ckText(ctx, ckSpdU().toUpperCase(), x0, S * 0.055, { size: S * 0.042, color: CKC.dim, align: 'left' });
-  const val = (x, ok = true) => (ckNum(x) && ok ? String(Math.round(x * f)) : '---');
-  const row = [['SET', val(sh.vSet, sh.vSet > 0), CKC.cyan], ['LIM', val(sh.vLimit), CKC.magenta], ['TGT', val(sh.vTarget), CKC.green]];
-  row.forEach(([k, t, c], i) => {
-    const cx = S * (0.13 + i * 0.29);
-    ckText(ctx, k, cx, S * 0.955, { size: S * 0.036, color: CKC.dim, align: 'right' });
-    ckText(ctx, t, cx + S * 0.015, S * 0.955, { size: S * 0.05, color: c, align: 'left', weight: 700 });
+  ctx.fillStyle = CKC.grid; ctx.fillRect(16, 240, 312, 1);
+  const num = x => (x === null ? '---' : String(Math.round(x)));
+  ckText(ctx, 'SET', 16, 254, { size: 10, color: CKC.dim, align: 'left', weight: 500 });
+  ckText(ctx, num(set), 16, 276, { size: 20, color: CKC.cyan, align: 'left', weight: 700 });
+  ckText(ctx, 'TARGET', 328, 254, { size: 10, color: CKC.dim, align: 'right', weight: 500 });
+  ckText(ctx, num(tgt), 328, 276, { size: 20, color: CKC.green, align: 'right', weight: 700 });
+  // the sign in use, then both sources: the one in use bright with a red dot, the other one dimmer
+  ctx.globalAlpha = lim === null ? 0.3 : 1;
+  ctx.fillStyle = '#f4f6f9'; ctx.beginPath(); ctx.arc(128, 263, 20, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = CKC.red; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(128, 263, 17.5, 0, Math.PI * 2); ctx.stroke();
+  ckText(ctx, lim === null ? '--' : num(lim), 128, 264, { size: lim !== null && lim >= 100 ? 12 : 14, color: '#0a0e15', weight: 800 });
+  ctx.globalAlpha = 1;
+  const rows = used === 'car' ? ['car', 'map'] : ['map', 'car'];
+  rows.forEach((src, i) => {
+    const y = 254 + i * 22, on = src === used, x = val(sl[src]);
+    if (on) { ctx.fillStyle = CKC.red; ctx.beginPath(); ctx.arc(158, y, 3, 0, Math.PI * 2); ctx.fill(); }
+    ckText(ctx, `${src.toUpperCase()} ${x === null ? '--' : Math.round(x)}`, 166, y, { size: 13, color: on ? '#ffffff' : '#b4bdc9', align: 'left', weight: on ? 700 : 500 });
   });
-
-  // the speed limit signs: the limit in use is the big one, the other source is below it
-  const sl = (CK.live && CK.live.speedLimit) || {};
-  const main = sl.source === 'map' ? 'map' : 'car', other = main === 'map' ? 'car' : 'map';
-  const sx = S * 0.81;
-  const sign = (src, sy, r, used) => {
-    const lim = ckNum(sl[src]) ? Math.round(sl[src] * f) : null;
-    ctx.globalAlpha = lim === null ? 0.25 : used ? 1 : 0.75;
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#e0242a'; ctx.lineWidth = r * 0.22; ctx.beginPath(); ctx.arc(sx, sy, r * 0.86, 0, Math.PI * 2); ctx.stroke();
-    ckText(ctx, lim === null ? '--' : String(lim), sx, sy + 1, { size: r * (lim !== null && lim >= 100 ? 0.72 : 0.9), color: '#111', weight: 800 });
-    ctx.globalAlpha = 1;
-    ckText(ctx, src.toUpperCase(), sx, sy + r + S * 0.035, { size: S * 0.038, color: used ? CKC.magenta : CKC.dim });
-  };
-  sign(main, S * 0.29, S * 0.13, sl.source === main);
-  sign(other, S * 0.58, S * 0.08, false);
-  const ex = ckNum(sl.offset) && Math.round(sl.offset * f) ? `${sl.offset > 0 ? '+' : ''}${Math.round(sl.offset * f)}` : '';
-  ckText(ctx, ex, sx, S * 0.125, { size: S * 0.038, color: CKC.dim });
 }
 
-/* ---------- instrument 2: steering ---------- */
+/* ---------- instrument 2: steering, torque and sideways G ---------- */
 
 function ckDrawSteer(cv) {
   if (!cv) return;
-  const { ctx, w } = ckCtx(cv);
-  const S = w, sh = CK.shown, L = CK.live;
-  const cx = S / 2, cy = S * 0.52, R = S * 0.4;
+  const ctx = ckSpace(cv, 344, 290);
+  const sh = CK.shown, L = CK.live, fl = L ? L.flags : 0;
+  const lat = ckFlag(fl, 'lat'), over = ckFlag(fl, 'override');
   const act = ckNum(sh.steer) ? sh.steer : null, des = ckNum(sh.steerDes) ? sh.steerDes : null;
-  const need = Math.max(Math.abs(act || 0), Math.abs(des || 0)) * 1.15;
-  const range = [30, 90, 180, 360, 540].find(x => x >= need) || 540;
-  CK.steerRange += (range - CK.steerRange) * 0.1;
-  const sweep = 120 * Math.PI / 180;  // each side of straight up
-  const needleAngle = deg => -Math.PI / 2 + Math.max(-1, Math.min(1, -deg / CK.steerRange)) * sweep;  // left (positive) is to the left
+  const cx = 172, cy = 124, R = 72, rim = lat ? CKC.green : '#4a5262';
 
-  // scale
-  ctx.lineWidth = 2; ctx.strokeStyle = '#3a4554';
-  ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2 - sweep, -Math.PI / 2 + sweep); ctx.stroke();
-  for (let i = -6; i <= 6; i++) {
-    const a = -Math.PI / 2 + i / 6 * sweep;
-    const big = i % 3 === 0;
-    ctx.strokeStyle = big ? '#aab4c1' : '#4a5563'; ctx.lineWidth = big ? 2 : 1.2;
-    ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
-    ctx.lineTo(cx + Math.cos(a) * (R - (big ? 10 : 6)), cy + Math.sin(a) * (R - (big ? 10 : 6))); ctx.stroke();
-    if (big && i !== 0) {
-      ckText(ctx, String(Math.round(Math.abs(i) / 6 * CK.steerRange)), cx + Math.cos(a) * (R + 12), cy + Math.sin(a) * (R + 12), { size: S * 0.036, color: CKC.dim });
-    }
+  ckText(ctx, 'STEER', 16, 24, { size: 11, color: CKC.dim, align: 'left', weight: 500 });
+  ckText(ctx, lat ? 'LAT ACTIVE' : 'MANUAL', 328, 24, { size: 12, color: lat ? CKC.green : CKC.dim, align: 'right', weight: 700 });
+  if (des !== null) {  // the angle openpilot wants: a cyan marker pointing at the rim
+    const a = -Math.PI / 2 - des * Math.PI / 180;
+    ckTri(ctx, cx + (R + 7) * Math.cos(a), cy + (R + 7) * Math.sin(a), a + Math.PI, 11, 5, CKC.cyan);
   }
-  // commanded bug and actual pointer
-  const marker = (deg, color, filled, inset) => {
-    const a = needleAngle(deg), rr = R - inset;
-    ctx.save(); ctx.translate(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); ctx.rotate(a + Math.PI / 2);
-    ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-7, 12); ctx.lineTo(7, 12); ctx.closePath();  // tip on the arc
-    if (filled) ctx.fill(); else ctx.stroke();
-    ctx.restore();
-  };
-  if (des !== null) marker(des, CKC.magenta, false, 3);
-  if (act !== null) marker(act, CKC.white, true, 3);
-
-  // the wheel itself, turned by the real angle
-  const wr = R * 0.62;
   ctx.save(); ctx.translate(cx, cy); ctx.rotate(-(act || 0) * Math.PI / 180);
-  const rim = ctx.createLinearGradient(0, -wr, 0, wr);
-  rim.addColorStop(0, '#4a5262'); rim.addColorStop(0.5, '#262c36'); rim.addColorStop(1, '#3a4150');
-  ctx.strokeStyle = rim; ctx.lineWidth = wr * 0.2;
-  ctx.beginPath(); ctx.arc(0, 0, wr, 0, Math.PI * 2); ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.arc(0, 0, wr + wr * 0.08, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
-  ctx.fillStyle = '#2b313c';
-  for (const a of [Math.PI / 2, Math.PI * 0.05, Math.PI * 0.95]) {  // three spokes, like the Model S wheel
-    ctx.save(); ctx.rotate(a);
-    ctx.beginPath(); ctx.roundRect(0, -wr * 0.09, wr * 0.92, wr * 0.18, 4); ctx.fill();
-    ctx.restore();
-  }
-  const hub = ctx.createRadialGradient(-4, -4, 2, 0, 0, wr * 0.32);
-  hub.addColorStop(0, '#3d4552'); hub.addColorStop(1, '#171b21');
-  ctx.fillStyle = hub; ctx.beginPath(); ctx.arc(0, 0, wr * 0.3, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = ckFlag(L ? L.flags : 0, 'lat') ? CKC.green : '#4a5262';
-  ctx.beginPath(); ctx.arc(0, -wr * 0.12, wr * 0.06, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#e04040'; ctx.fillRect(-3, -wr * 1.1, 6, wr * 0.2);  // top-dead-centre marker
+  ctx.strokeStyle = rim; ctx.lineWidth = 9;
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 7;
+  ctx.beginPath(); ctx.moveTo(-R, 0); ctx.lineTo(-15, 0); ctx.moveTo(15, 0); ctx.lineTo(R, 0); ctx.moveTo(0, 15); ctx.lineTo(0, R); ctx.stroke();
+  ctx.fillStyle = lat ? '#0e2418' : '#171b21'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = CKC.white; ctx.fillRect(-2, -R - 6, 4, 14);  // top-dead-centre marker
   ctx.restore();
+  ckText(ctx, act === null ? '---°' : `${act.toFixed(1)}°`, 16, 118, { size: 20, align: 'left', weight: 700 });
+  ckText(ctx, des === null ? '' : `want ${des.toFixed(1)}°`, 16, 142, { size: 11, color: CKC.cyan, align: 'left', weight: 500 });
 
-  // readouts
-  const lat = ckFlag(L ? L.flags : 0, 'lat');
-  ckText(ctx, lat ? 'LAT ACTIVE' : 'MANUAL', cx, S * 0.06, { size: S * 0.045, color: lat ? CKC.green : CKC.dim, weight: 700 });
-  ckText(ctx, act === null ? '---°' : `${act.toFixed(1)}°`, cx - S * 0.2, S * 0.83, { size: S * 0.06, weight: 700 });
-  ckText(ctx, des === null ? 'CMD ---' : `CMD ${des.toFixed(1)}°`, cx + S * 0.2, S * 0.83, { size: S * 0.045, color: CKC.magenta });
-  // driver torque bar
-  const tq = ckNum(sh.torque) ? sh.torque : 0;
-  const bw = S * 0.7, bx = cx - bw / 2, by = S * 0.91;
-  ctx.fillStyle = '#121822'; ctx.fillRect(bx, by, bw, 7);
-  const scale = Math.max(3, Math.abs(tq) * 1.2);
-  const tw = Math.max(-1, Math.min(1, -tq / scale)) * bw / 2;  // left torque grows left
-  ctx.fillStyle = ckFlag(L ? L.flags : 0, 'override') ? CKC.amber : '#8b96a5';
-  ctx.fillRect(cx + Math.min(0, tw), by, Math.abs(tw), 7);
-  ctx.fillStyle = '#5a6472'; ctx.fillRect(cx - 1, by - 3, 2, 13);
-  ckText(ctx, 'DRIVER TORQUE', cx, by - 9, { size: S * 0.03, color: CKC.dim });
-}
-
-/* ---------- instrument 3: G-meter ---------- */
-
-function ckDrawG(cv) {
-  if (!cv) return;
-  const { ctx, w } = ckCtx(cv);
-  const S = w, sh = CK.shown;
-  const cx = S / 2, cy = S / 2, R = S * 0.38, MAX = 4;  // m/s² at the outer ring
-  const pos = (lat, lon) => {
-    const x = Math.max(-MAX, Math.min(MAX, -lat)), y = Math.max(-MAX, Math.min(MAX, lon));
-    return [cx + x / MAX * R, cy - y / MAX * R];
+  ctx.fillStyle = CKC.grid; ctx.fillRect(16, 214, 312, 1);
+  const bar = (label, y, frac, color, text) => {  // grows left for left (positive) values
+    ckText(ctx, label, 16, y, { size: 10, color: CKC.dim, align: 'left', weight: 500 });
+    ctx.fillStyle = '#151c26'; ctx.beginPath(); ctx.roundRect(100, y - 4, 200, 8, 4); ctx.fill();
+    const wv = -Math.max(-1, Math.min(1, frac)) * 100;
+    if (Math.abs(wv) > 0.5) { ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(200 + Math.min(0, wv), y - 4, Math.abs(wv), 8, 4); ctx.fill(); }
+    ctx.fillStyle = '#59636f'; ctx.fillRect(199, y - 8, 2, 16);
+    ckText(ctx, text, 328, y, { size: 11, align: 'right' });
   };
-  for (let i = 1; i <= MAX; i++) {
-    ctx.strokeStyle = i === MAX ? '#3a4554' : '#1f2833'; ctx.lineWidth = i === MAX ? 2 : 1;
-    ctx.setLineDash(i === MAX ? [] : [3, 4]);
-    ctx.beginPath(); ctx.arc(cx, cy, R * i / MAX, 0, Math.PI * 2); ctx.stroke();
-  }
-  ctx.setLineDash([]);
-  ctx.strokeStyle = '#1f2833'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.stroke();
-  ckText(ctx, 'ACCEL', cx, cy - R - S * 0.045, { size: S * 0.034, color: CKC.dim });
-  ckText(ctx, 'BRAKE', cx, cy + R + S * 0.045, { size: S * 0.034, color: CKC.dim });
-  ckText(ctx, 'L', cx - R - S * 0.04, cy, { size: S * 0.034, color: CKC.dim });
-  ckText(ctx, 'R', cx + R + S * 0.04, cy, { size: S * 0.034, color: CKC.dim });
-  for (let i = 1; i < MAX; i++) ckText(ctx, `${(i / 9.81).toFixed(1)}g`, cx + R * i / MAX * 0.72 + 2, cy - R * i / MAX * 0.72 - 2, { size: S * 0.027, color: '#3d4856', align: 'left' });
-
-  // trail of the last couple of seconds
-  CK.trail.forEach(([lat, lon], i) => {
-    const [x, y] = pos(lat, lon);
-    ctx.fillStyle = `rgba(56,211,255,${(i / CK.trail.length) * 0.35})`;
-    ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill();
-  });
-  if (ckNum(sh.latAccDes)) {
-    const [x, y] = pos(sh.latAccDes, ckNum(sh.aTarget) ? sh.aTarget : 0);
-    ctx.strokeStyle = CKC.magenta; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.stroke();
-  }
-  if (ckNum(sh.latAcc) && ckNum(sh.a)) {
-    const [x, y] = pos(sh.latAcc, sh.a);
-    const mag = Math.hypot(sh.latAcc, sh.a);
-    const col = mag > 3 ? CKC.red : mag > 2 ? CKC.amber : CKC.white;
-    ctx.shadowColor = col; ctx.shadowBlur = 12;
-    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill();
-    ctx.shadowBlur = 0;
-    ckText(ctx, `${(mag / 9.81).toFixed(2)} g`, S * 0.06, S * 0.06, { size: S * 0.05, align: 'left', weight: 700, color: col });
-  }
-  ckText(ctx, `LAT ${ckNum(sh.latAcc) ? sh.latAcc.toFixed(1) : '--'}`, S * 0.06, S * 0.94, { size: S * 0.038, align: 'left', color: CKC.dim });
-  ckText(ctx, `LON ${ckNum(sh.a) ? sh.a.toFixed(1) : '--'}`, S * 0.94, S * 0.94, { size: S * 0.038, align: 'right', color: CKC.dim });
+  const tq = ckNum(sh.torque) ? sh.torque : null;
+  bar('TORQUE', 232, tq === null ? 0 : tq / Math.max(3, Math.abs(tq) * 1.2), over ? CKC.amber : CKC.cyan, tq === null ? '--' : tq.toFixed(1));
+  const g = ckNum(sh.latAcc) ? sh.latAcc / 9.81 : null;
+  bar('LAT G', 266, g === null ? 0 : g, Math.abs(g || 0) > 0.3 ? CKC.amber : CKC.white, g === null ? '--' : Math.abs(g).toFixed(2));
 }
 
 /* ---------- instrument 4: traffic ---------- */
@@ -533,13 +441,10 @@ function ckParkArcs(ctx, list, x, y, r0, r1, front) {
   const step = CK_PARK_SPAN / list.length, start = (front ? -90 : 90) - CK_PARK_SPAN / 2;
   list.forEach((cm, i) => {
     const z = ckParkZone(cm);
+    if (z === 'off') return;
     const a0 = (start + (front ? i : list.length - 1 - i) * step + 1.4) * Math.PI / 180, a1 = a0 + (step - 2.8) * Math.PI / 180;
     ctx.beginPath(); ctx.arc(x, y, r1, a0, a1); ctx.arc(x, y, r0, a1, a0, true); ctx.closePath();
-    if (z === 'off') {
-      ctx.strokeStyle = '#3a4350'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
-    } else {
-      ctx.fillStyle = { near: CKC.red, mid: CKC.amber, far: CKC.cyan }[z] || '#1b2430'; ctx.fill();
-    }
+    ctx.fillStyle = { near: CKC.red, mid: CKC.amber, far: CKC.cyan }[z] || '#2a3546'; ctx.fill();
   });
 }
 
@@ -570,90 +475,94 @@ function ckCar(ctx, x, y, w, h, body, outline) {
 
 function ckDrawTraffic(cv, dt) {
   if (!cv) return;
-  const { ctx, w } = ckCtx(cv);
-  const S = w, sh = CK.shown, L = CK.live, flags = L ? L.flags : 0;
-  const top = S * 0.1, egoY = S * 0.8, laneW = S * 0.26, cx = S / 2;
+  const ctx = ckSpace(cv, 464, 290);
+  const sh = CK.shown, L = CK.live, flags = L ? L.flags : 0;
+  const cx = 282, laneW = 100, egoY = 230, top = 16, egoFront = egoY - 58;  // the front fan ends there
   const lead = L && L.lead && L.lead.present ? L.lead : null;
   const dMax = lead && ckNum(lead.dRel) && lead.dRel > 75 ? 150 : 80;
-  const yOf = d => egoY - S * 0.07 - Math.min(d, dMax) / dMax * (egoY - S * 0.07 - top);
+  const yOf = d => egoFront - Math.min(d, dMax) / dMax * (egoFront - top);
 
   // road with scrolling lane marks
-  const road = ctx.createLinearGradient(0, top, 0, S);
-  road.addColorStop(0, '#0c1118'); road.addColorStop(1, '#141b25');
-  ctx.fillStyle = road; ctx.fillRect(cx - laneW * 1.5, top - 10, laneW * 3, S);
+  ctx.fillStyle = '#0f151e'; ctx.fillRect(cx - laneW * 1.5, 0, laneW * 3, 290);
   const v = ckNum(sh.v) ? sh.v : 0;
-  CK.lane = (CK.lane + v * dt * (egoY - top) / dMax) % 24;
+  CK.lane = (CK.lane + v * dt * (egoFront - top) / dMax) % 24;
   ctx.strokeStyle = '#3c4757'; ctx.lineWidth = 2; ctx.setLineDash([12, 12]); ctx.lineDashOffset = -CK.lane;
-  for (const x of [cx - laneW / 2, cx + laneW / 2]) { ctx.beginPath(); ctx.moveTo(x, top - 10); ctx.lineTo(x, S); ctx.stroke(); }
-  ctx.setLineDash([]);
+  for (const x of [cx - laneW / 2, cx + laneW / 2]) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 290); ctx.stroke(); }
+  ctx.setLineDash([]); ctx.lineDashOffset = 0;
   ctx.strokeStyle = '#59636f';
-  for (const x of [cx - laneW * 1.5, cx + laneW * 1.5]) { ctx.beginPath(); ctx.moveTo(x, top - 10); ctx.lineTo(x, S); ctx.stroke(); }
-  // fade the far end
-  const fade = ctx.createLinearGradient(0, top - 10, 0, top + S * 0.12);
+  for (const x of [cx - laneW * 1.5, cx + laneW * 1.5]) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 290); ctx.stroke(); }
+  const fade = ctx.createLinearGradient(0, 0, 0, 40);
   fade.addColorStop(0, CKC.face); fade.addColorStop(1, 'rgba(10,14,21,0)');
-  ctx.fillStyle = fade; ctx.fillRect(0, top - 10, S, S * 0.13);
+  ctx.fillStyle = fade; ctx.fillRect(cx - laneW * 1.5, 0, laneW * 3, 40);
 
   // distance scale
-  for (let d = 20; d < dMax; d += dMax > 100 ? 50 : 20) {
+  for (let d = dMax > 100 ? 50 : 20; d < dMax; d += dMax > 100 ? 50 : 20) {
     const y = yOf(d);
-    ctx.strokeStyle = '#26303d'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(cx + laneW * 1.5, y); ctx.lineTo(cx + laneW * 1.5 + 6, y); ctx.stroke();
-    ckText(ctx, `${d}`, cx + laneW * 1.5 + 9, y, { size: S * 0.032, color: '#4b5664', align: 'left' });
+    ctx.fillStyle = '#4b5664'; ctx.fillRect(434, y - 1, 6, 2);
+    ckText(ctx, `${d}`, 444, y, { size: 10, color: CKC.dim, align: 'left', weight: 500 });
   }
 
   // blind spots: the zone beside and behind, with a car in it; red when the blinker points at it
   const bsm = (side, on, blink) => {
     if (!on) return;
-    const x = cx + side * laneW, zw = laneW * 0.72, top = egoY - S * 0.07, zh = S * 0.21;
-    const col = blink ? CKC.red : CKC.amber;
+    const x = cx + side * laneW, col = blink ? CKC.red : CKC.amber;
     ctx.fillStyle = blink ? 'rgba(255,69,69,0.28)' : 'rgba(255,178,31,0.24)';
-    ctx.strokeStyle = col; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.roundRect(x - zw / 2, top, zw, zh, 8); ctx.fill(); ctx.stroke();
-    ckCar(ctx, x, top + zh * 0.5, laneW * 0.38, S * 0.1, '#cfd7e2', col);
+    ctx.strokeStyle = col; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(x - 40, 186, 80, 98, 10); ctx.fill(); ctx.stroke();
+    ckCar(ctx, x, 232, 40, 64, '#cfd7e2', col);
   };
-  bsm(-1, ckFlag(flags, 'bsmL'), ckFlag(flags, 'blinkerL'));
-  bsm(1, ckFlag(flags, 'bsmR'), ckFlag(flags, 'blinkerR'));
+  const bl = ckFlag(flags, 'bsmL'), br = ckFlag(flags, 'bsmR'), kl = ckFlag(flags, 'blinkerL'), kr = ckFlag(flags, 'blinkerR');
+  bsm(-1, bl, kl);
+  bsm(1, br, kr);
 
-  // lead
+  // lead, with its numbers in the left column
+  ckText(ctx, 'TRAFFIC', 16, 24, { size: 11, color: CKC.dim, align: 'left', weight: 500 });
   if (lead && ckNum(lead.dRel)) {
     const d = ckNum(sh.leadD) ? sh.leadD : lead.dRel;
     const y = yOf(d);
     const closing = ckNum(lead.vRel) && lead.vRel < -0.5;
     const ttc = closing ? d / -lead.vRel : Infinity;
     const col = ttc < 2.5 ? CKC.red : ttc < 5 ? CKC.amber : CKC.white;
-    ctx.strokeStyle = col; ctx.globalAlpha = 0.5; ctx.setLineDash([2, 4]);
-    ctx.beginPath(); ctx.moveTo(cx, egoY - S * 0.07); ctx.lineTo(cx, y + S * 0.06); ctx.stroke();
+    ctx.strokeStyle = col; ctx.globalAlpha = 0.5; ctx.lineWidth = 2; ctx.setLineDash([3, 5]);
+    ctx.beginPath(); ctx.moveTo(cx, egoFront); ctx.lineTo(cx, y); ctx.stroke();
     ctx.setLineDash([]); ctx.globalAlpha = 1;
-    ckCar(ctx, cx, y, laneW * 0.5, S * 0.11, lead.radar ? '#cfd7e2' : 'rgba(207,215,226,0.15)', col);
+    ckCar(ctx, cx, y - 31, 48, 62, lead.radar ? '#cfd7e2' : 'rgba(207,215,226,0.15)', col);
     const gap = v > 1 ? d / v : null;
-    ckText(ctx, `${Math.round(d)} m`, S * 0.05, S * 0.06, { size: S * 0.055, align: 'left', weight: 700, color: col });
-    ckText(ctx, gap === null ? '' : `${gap.toFixed(1)} s`, S * 0.95, S * 0.06, { size: S * 0.05, align: 'right', color: CKC.cyan });
     const dv = ckNum(lead.vRel) ? lead.vRel * ckSpdF() : null;
-    ckText(ctx, dv === null ? '' : `ΔV ${dv > 0 ? '+' : ''}${dv.toFixed(0)}`, S * 0.95, S * 0.94, { size: S * 0.04, align: 'right', color: closing ? col : CKC.dim });
-    ckText(ctx, lead.radar ? 'RADAR' : 'VISION', S * 0.05, S * 0.94, { size: S * 0.034, align: 'left', color: CKC.dim });
+    ckText(ctx, `${Math.round(d)} m`, 16, 62, { size: 30, align: 'left', weight: 700, color: col });
+    ckText(ctx, gap === null ? '' : `${gap.toFixed(1)} s`, 16, 94, { size: 18, align: 'left', color: CKC.cyan });
+    ckText(ctx, dv === null ? '' : `ΔV ${dv > 0 ? '+' : ''}${dv.toFixed(0)}`, 16, 118, { size: 12, align: 'left', color: closing ? col : CKC.dim, weight: 500 });
   } else {
-    ckText(ctx, 'NO LEAD', cx, S * 0.32, { size: S * 0.045, color: '#3d4856', weight: 700 });
+    ckText(ctx, 'NO LEAD', 16, 62, { size: 16, align: 'left', color: '#3d4856', weight: 700 });
   }
 
-  // parking sensor arcs round the ego car, only when slow or reversing
+  // parking sensors round the ego car; the ones the car turns off at speed are not drawn
   const park = L && L.park;
-  if (park && (v < 4 || L.gear === 'reverse')) {
-    const cw = laneW * 0.52, ch = S * 0.13, r0 = cw * 0.74, r1 = cw * 0.92;
-    ckParkArcs(ctx, park.front, cx, egoY - ch * 0.16, r0, r1, true);
-    ckParkArcs(ctx, park.rear, cx, egoY + ch * 0.16, r0, r1, false);
+  if (park) {
+    ckParkArcs(ctx, park.front, cx, 210, 30, 38, true);
+    ckParkArcs(ctx, park.rear, cx, 250, 30, 38, false);
   }
-
-  // ego car and blinkers
-  ckCar(ctx, cx, egoY, laneW * 0.52, S * 0.13, '#16324a', CKC.cyan);
+  ckCar(ctx, cx, egoY, 48, 68, '#16324a', CKC.cyan);
   const blinkOn = Math.floor(performance.now() / 350) % 2 === 0;
-  const arrow = (side) => {
-    const x = cx + side * laneW * 0.48, y = egoY - S * 0.02;
+  const arrow = side => {
+    const x = cx + side * 32, y = egoY - 12;
     ctx.fillStyle = CKC.green; ctx.shadowColor = CKC.green; ctx.shadowBlur = 10;
     ctx.beginPath(); ctx.moveTo(x + side * 10, y); ctx.lineTo(x, y - 8); ctx.lineTo(x, y + 8); ctx.closePath(); ctx.fill();
     ctx.shadowBlur = 0;
   };
-  if (blinkOn && ckFlag(flags, 'blinkerL')) arrow(-1);
-  if (blinkOn && ckFlag(flags, 'blinkerR')) arrow(1);
+  if (blinkOn && kl) arrow(-1);
+  if (blinkOn && kr) arrow(1);
+
+  // what is round the car, bottom left
+  const lines = [];
+  if (bl) lines.push(['BSM L', kl ? CKC.red : CKC.amber]);
+  if (br) lines.push(['BSM R', kr ? CKC.red : CKC.amber]);
+  for (const [k, side] of [['front', 'F'], ['rear', 'R']]) {
+    const cm = ckParkNearest(park && park[k]);
+    if (cm != null) lines.push([`PARK ${side} ${cm} cm`, { near: CKC.red, mid: CKC.amber, far: CKC.cyan }[ckParkZone(cm)]]);
+  }
+  if (lead) lines.push([lead.radar ? 'RADAR' : 'VISION', CKC.dim]);
+  lines.slice(-4).reverse().forEach(([t, c], i) => ckText(ctx, t, 16, 274 - i * 22, { size: 11, align: 'left', color: c, weight: 600 }));
 }
 
 /* ---------- strip charts ---------- */
