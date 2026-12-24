@@ -2445,13 +2445,15 @@ html[data-theme="light"] .nv .leaflet-container .leaflet-control-attribution { b
   box-shadow: 0 2px 6px rgba(0,0,0,0.6), 0 1px 0 rgba(255,255,255,0.05) inset;
 }
 .ck-inst canvas {
-  display: block; width: 100%; height: 290px; border-radius: 10px; background: var(--ck-face);
+  display: block; width: 100%; aspect-ratio: 344 / 290; border-radius: 10px; background: var(--ck-face);
   box-shadow: 0 0 0 1px #05070a, 0 0 24px rgba(0,0,0,0.9) inset;
 }
+.ck-inst-wide canvas { aspect-ratio: 464 / 290; }
 .ck-annunciators { display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 0.6rem; }
 .ck-ann-group { min-width: 0; }
 .ck-ann-label { font: 600 0.58rem/1 var(--ck-mono); letter-spacing: 0.2em; text-transform: uppercase; color: var(--ck-dim); margin: 0 0 0.3rem 0.1rem; }
 .ck-ann-row { display: grid; gap: 5px; }
+.ck-ann-row .ck-ann { letter-spacing: 0.02em; padding: 0.62rem 0.1rem; font-size: 0.6rem; text-overflow: clip; }
 .ck-ann {
   font: 700 0.62rem/1 var(--ck-mono); letter-spacing: 0.1em; text-align: center; text-transform: uppercase;
   padding: 0.62rem 0.3rem; border-radius: 5px; color: #3a4350; background: #080b10;
@@ -2505,13 +2507,12 @@ html[data-theme="light"] .nv .leaflet-container .leaflet-control-attribution { b
 @media (max-width: 900px) {
   .ck-instruments { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ck-inst-wide { grid-column: 1 / -1; }
-  .ck-inst canvas { height: 240px; }
+  .ck-inst canvas { max-height: 300px; }
   .ck-ann-group { flex-basis: 100% !important; }
 }
 @media (max-width: 600px) {
   .ck-bezel { padding: 0.8rem 0.6rem 0.7rem; border-radius: 14px; }
   .ck-instruments { gap: 0.5rem; }
-  .ck-inst canvas { height: 200px; }
   .ck-chart-canvas { height: 200px; }
   .ck-chart canvas { height: 110px; }
   .ck-chart-head .name { min-width: 0; width: 100%; }
