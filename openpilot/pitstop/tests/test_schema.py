@@ -10,7 +10,7 @@ class TestSchema(unittest.TestCase):
     # the routes only, without __init__ starting the server's threads; the onroad warning middleware reads
     # params only while answering a request, so a placeholder is enough here
     server = object.__new__(PitStopServer)
-    setattr(server, "params", None)
+    server.params = None  # ty: ignore[invalid-assignment]
     app = PitStopServer.build_app(server)
     paths = generate_openapi_schema()["paths"]
     missing = []

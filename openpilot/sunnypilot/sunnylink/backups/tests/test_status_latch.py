@@ -32,7 +32,7 @@ def run_loops(requests_per_loop, restore_ok=True):
   m.backup_status = m.restore_status = Status.idle
   m.progress, m.operation, m.last_error = 0.0, None, ""
   fake = FakeParams({})
-  setattr(m, "params", fake)
+  m.params = fake  # ty: ignore[invalid-assignment]
   sent = []
   m._report_status = lambda: sent.append((m.backup_status, m.restore_status))
 
