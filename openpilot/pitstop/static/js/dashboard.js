@@ -428,7 +428,7 @@ async function setWifiMetered(v) {
   renderWifiMetered();
 }
 
-/* The device's own hotspot (hotspot.py), and the Tesla keep-online answer on it (connman.py).
+/* The device's own hotspot (hotspot.py), and the Tesla keep-online answer on it (fathership.py).
    wlan0 is one radio: turning the hotspot on drops the device's Wi-Fi, so the page may lose the device until it joins the hotspot. */
 let hotspot = null;
 let hotspotActiveSeen = null;

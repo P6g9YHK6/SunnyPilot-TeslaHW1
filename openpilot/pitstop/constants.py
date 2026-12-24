@@ -6,7 +6,7 @@ from openpilot.common.hardware.hw import Paths
 HOST = "0.0.0.0"
 PORT = 8080
 EXTERNAL_PORT = 80  # iptables redirects :80 → :PORT
-CONNMAN_DNS_PORT = 8053  # answers the Tesla's connectivity-check lookup, see connman.py (5353 is avahi's)
+FATHERSHIP_DNS_PORT = 8053  # answers the Tesla's connectivity-check lookup, see fathership.py (5353 is avahi's)
 
 # the device's own hotspot, TETHERING_IP_ADDRESS in system/ui/lib/wifi_manager.py
 HOTSPOT_IP = "100.100.0.1"

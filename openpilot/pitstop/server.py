@@ -25,7 +25,7 @@ from .cameras import CameraMixin
 from .live import LiveMixin
 from .hotspot import restore_hotspot_gateway
 from .onroad_warning import onroad_warning_middleware
-from .connman import HotspotMixin, apply_hotspot_rules, hotspot_enabled, start_dns, stop_dns
+from .fathership import HotspotMixin, apply_hotspot_rules, hotspot_enabled, start_dns, stop_dns
 from .constants import HOST, PORT, EXTERNAL_PORT, PITSTOP_DATA_DIR, LEAFLET_DIR
 
 logger = logging.getLogger("pitstop")
@@ -248,7 +248,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/openapi.json", self.handle_openapi)
     app.router.add_get("/docs", self.handle_docs)
 
-    # a Tesla on the hotspot checking for internet, see connman.py
+    # a Tesla on the hotspot checking for internet, see fathership.py
     app.router.add_get("/online/status.html", self.handle_online_status)
     app.on_startup.append(start_dns)
     app.on_cleanup.append(stop_dns)

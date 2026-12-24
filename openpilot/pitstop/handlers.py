@@ -21,7 +21,7 @@ from openpilot.common.version import get_build_metadata
 from openpilot.system.hardware.chestnut.status import GPU_TEMP_LIMIT, MEMORY_TEMP_LIMIT, TEMP_HYSTERESIS
 from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities
 from . import health
-from .connman import PARAM_KEY as HOTSPOT_TESLA_KEY, apply_hotspot_rules, hotspot_enabled
+from .fathership import PARAM_KEY as HOTSPOT_TESLA_KEY, apply_hotspot_rules, hotspot_enabled
 from .hotspot import (GATEWAY_KEY as HOTSPOT_GATEWAY_KEY, get_hotspot, hotspot_active, in_background, restart_hotspot, set_hotspot_active, set_hotspot_gateway,
                       set_hotspot_password)
 from .extra_settings import get_wifi_metered, pitstop_schema, set_wifi_metered

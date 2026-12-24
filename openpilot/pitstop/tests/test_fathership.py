@@ -7,8 +7,8 @@ from unittest import mock
 from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 
-from openpilot.pitstop import connman
-from openpilot.pitstop.connman import CONNMAN_HOST, CONNMAN_PIN_IP, HotspotMixin, build_dns_reply, hotspot_enabled, hotspot_rules
+from openpilot.pitstop import fathership
+from openpilot.pitstop.fathership import FATHERSHIP_HOST, FATHERSHIP_PIN_IP, HotspotMixin, build_dns_reply, hotspot_enabled, hotspot_rules
 
 
 def query(name, qtype=1, qid=0x1234, flags=0x0100, qdcount=1):
@@ -29,7 +29,7 @@ class FakeParams:
 
 class TestDnsReply(unittest.TestCase):
   def test_a_query_gets_the_pinned_ip(self):
-    q = query(CONNMAN_HOST)
+    q = query(FATHERSHIP_HOST)
     reply = build_dns_reply(q)
     assert reply is not None
     qid, flags, qd, an, ns, ar = struct.unpack(">HHHHHH", reply[:12])
@@ -41,7 +41,7 @@ class TestDnsReply(unittest.TestCase):
     name_ptr, rtype, rclass, ttl, rdlen = struct.unpack(">HHHIH", reply[len(q):len(q) + 12])
     self.assertEqual((0xC00C, 1, 1, 4), (name_ptr, rtype, rclass, rdlen))
     self.assertGreater(ttl, 0)
-    self.assertEqual(CONNMAN_PIN_IP, ".".join(str(b) for b in reply[-4:]))
+    self.assertEqual(FATHERSHIP_PIN_IP, ".".join(str(b) for b in reply[-4:]))
 
   def test_name_is_case_insensitive(self):
     reply = build_dns_reply(query("CONNMAN.vn.Tesla.SERVICES"))
@@ -49,7 +49,7 @@ class TestDnsReply(unittest.TestCase):
     self.assertEqual(1, struct.unpack(">H", reply[6:8])[0])
 
   def test_aaaa_gets_an_empty_answer(self):
-    reply = build_dns_reply(query(CONNMAN_HOST, qtype=28))
+    reply = build_dns_reply(query(FATHERSHIP_HOST, qtype=28))
     assert reply is not None
     self.assertEqual(0, struct.unpack(">H", reply[6:8])[0])
     self.assertEqual(0, struct.unpack(">H", reply[2:4])[0] & 0xF)
@@ -57,10 +57,10 @@ class TestDnsReply(unittest.TestCase):
   def test_other_names_and_junk_are_dropped(self):
     self.assertIsNone(build_dns_reply(query("example.com")))
     self.assertIsNone(build_dns_reply(query("connman.vn.tesla.services.evil.com")))
-    self.assertIsNone(build_dns_reply(query(CONNMAN_HOST, flags=0x8180)))  # a response
-    self.assertIsNone(build_dns_reply(query(CONNMAN_HOST, qdcount=2)))
+    self.assertIsNone(build_dns_reply(query(FATHERSHIP_HOST, flags=0x8180)))  # a response
+    self.assertIsNone(build_dns_reply(query(FATHERSHIP_HOST, qdcount=2)))
     self.assertIsNone(build_dns_reply(b"\x00" * 5))
-    self.assertIsNone(build_dns_reply(query(CONNMAN_HOST)[:-3]))  # cut short
+    self.assertIsNone(build_dns_reply(query(FATHERSHIP_HOST)[:-3]))  # cut short
 
 
 class TestRules(unittest.TestCase):
@@ -72,7 +72,7 @@ class TestRules(unittest.TestCase):
   def test_on_sends_the_check_and_its_lookup_here(self):
     rules = hotspot_rules(True)
     self.assertEqual(3, len(rules))
-    self.assertIn(CONNMAN_PIN_IP, rules[0])
+    self.assertIn(FATHERSHIP_PIN_IP, rules[0])
     self.assertIn("|07|connman|02|vn|05|tesla|08|services|00|", rules[1])
     self.assertEqual("RETURN", rules[-1][-1])  # after the redirects, or it would skip them
 
@@ -90,21 +90,21 @@ class TestRules(unittest.TestCase):
         return mock.Mock(returncode=1 if "-C" in cmd and not jump_exists else 0, stderr="")
       return run
 
-    with mock.patch.object(connman, "hotspot_address", return_value=("10.1.2.1", "10.1.2.0/24")), \
-         mock.patch.object(connman.subprocess, "run", side_effect=runner(jump_exists=True)):
-      connman.apply_hotspot_rules(True)
-    self.assertEqual(["-N", connman.CHAIN], calls[0][-2:])
-    self.assertEqual(["-F", connman.CHAIN], calls[1][-2:])
+    with mock.patch.object(fathership, "hotspot_address", return_value=("10.1.2.1", "10.1.2.0/24")), \
+         mock.patch.object(fathership.subprocess, "run", side_effect=runner(jump_exists=True)):
+      fathership.apply_hotspot_rules(True)
+    self.assertEqual(["-N", fathership.CHAIN], calls[0][-2:])
+    self.assertEqual(["-F", fathership.CHAIN], calls[1][-2:])
     self.assertEqual(3, sum("-A" in c for c in calls))
     self.assertFalse(any("-I" in c for c in calls))  # jump already there
     self.assertTrue(all("10.1.2.0/24" in c for c in calls if "-A" in c))  # the hotspot's live subnet
 
     calls.clear()
-    with mock.patch.object(connman, "hotspot_address", return_value=(connman.HOTSPOT_IP, connman.HOTSPOT_SUBNET)), \
-         mock.patch.object(connman.subprocess, "run", side_effect=runner(jump_exists=False)):
-      connman.apply_hotspot_rules(False)
+    with mock.patch.object(fathership, "hotspot_address", return_value=(fathership.HOTSPOT_IP, fathership.HOTSPOT_SUBNET)), \
+         mock.patch.object(fathership.subprocess, "run", side_effect=runner(jump_exists=False)):
+      fathership.apply_hotspot_rules(False)
     self.assertEqual(1, sum("-A" in c for c in calls))
-    self.assertEqual(["-I", "PREROUTING", "1", "-j", connman.CHAIN], calls[-1][-5:])
+    self.assertEqual(["-I", "PREROUTING", "1", "-j", fathership.CHAIN], calls[-1][-5:])
 
 
 class Server(HotspotMixin):
@@ -121,7 +121,7 @@ class TestOnlineStatus(unittest.TestCase):
     return asyncio.run(server.handle_online_status(req))
 
   def test_answers_the_check(self):
-    res = self.get(Server(), CONNMAN_HOST)
+    res = self.get(Server(), FATHERSHIP_HOST)
     self.assertEqual(200, res.status)
     self.assertEqual("online", res.headers["X-ConnMan-Status"])
     self.assertEqual("text/html", res.content_type)
@@ -133,7 +133,7 @@ class TestOnlineStatus(unittest.TestCase):
     self.assertEqual("static", self.get(Server(), "192.168.43.1").text)
 
   def test_off_gets_pitstop(self):
-    self.assertEqual("static", self.get(Server(False), CONNMAN_HOST).text)
+    self.assertEqual("static", self.get(Server(False), FATHERSHIP_HOST).text)
 
   def test_unset_param_uses_its_default_on(self):
     self.assertTrue(hotspot_enabled(FakeParams(None)))

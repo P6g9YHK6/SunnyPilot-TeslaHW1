@@ -36,14 +36,14 @@ from typing import Any, cast
 from aiohttp import web
 
 from .base import PitStopBase
-from .constants import CONNMAN_DNS_PORT, EXTERNAL_PORT, HOTSPOT_IP, HOTSPOT_SUBNET, PORT
+from .constants import FATHERSHIP_DNS_PORT, EXTERNAL_PORT, HOTSPOT_IP, HOTSPOT_SUBNET, PORT
 from .hotspot import hotspot_address
 
 logger = logging.getLogger("pitstop")
 
 PARAM_KEY = "HotspotTeslaOnline"
-CONNMAN_HOST = "connman.vn.tesla.services"
-CONNMAN_PIN_IP = "143.204.51.6"  # CloudFront edge that serves it, so the car still gets the real page if the rules are gone
+FATHERSHIP_HOST = "connman.vn.tesla.services"
+FATHERSHIP_PIN_IP = "143.204.51.6"  # CloudFront edge that serves it, so the car still gets the real page if the rules are gone
 STATUS_BODY = "<html>\n<head>\n</head>\n<body>\n</body>\n</html>\n"  # what CloudFront sends
 DNS_TTL = 60
 CHAIN = "PITSTOP_HOTSPOT"
@@ -53,7 +53,7 @@ _QTYPE_A = 1
 _QTYPE_AAAA = 28
 _QCLASS_IN = 1
 
-DNS_APP_KEY = web.AppKey("connman_dns", asyncio.DatagramTransport)
+DNS_APP_KEY = web.AppKey("fathership_dns", asyncio.DatagramTransport)
 
 
 def hotspot_enabled(params) -> bool:
@@ -70,11 +70,11 @@ def _qname_hex(name: str) -> str:
 def hotspot_rules(enabled: bool, ip: str = HOTSPOT_IP, subnet: str = HOTSPOT_SUBNET) -> list[list[str]]:
   rules = []
   if enabled:
-    rules.append(["-s", subnet, "-d", CONNMAN_PIN_IP, "-p", "tcp", "--dport", str(EXTERNAL_PORT),
+    rules.append(["-s", subnet, "-d", FATHERSHIP_PIN_IP, "-p", "tcp", "--dport", str(EXTERNAL_PORT),
                   "-j", "REDIRECT", "--to-ports", str(PORT)])
     # only the query for the check's name, every other lookup still goes to NetworkManager's dnsmasq
     rules.append(["-s", subnet, "-p", "udp", "--dport", "53", "-m", "string", "--algo", "bm", "--icase",
-                  "--hex-string", _qname_hex(CONNMAN_HOST), "-j", "REDIRECT", "--to-ports", str(CONNMAN_DNS_PORT)])
+                  "--hex-string", _qname_hex(FATHERSHIP_HOST), "-j", "REDIRECT", "--to-ports", str(FATHERSHIP_DNS_PORT)])
   # pitstop's own :80 redirect has no destination, so without this every hotspot client's web traffic landed on pitstop
   rules.append(["-s", subnet, "!", "-d", ip, "-p", "tcp", "--dport", str(EXTERNAL_PORT), "-j", "RETURN"])
   return rules
@@ -95,7 +95,7 @@ def apply_hotspot_rules(enabled: bool) -> None:
 
 
 def build_dns_reply(query: bytes) -> bytes | None:
-  """Reply to a single-question query for CONNMAN_HOST: A gets the pinned IP, other types an empty answer."""
+  """Reply to a single-question query for FATHERSHIP_HOST: A gets the pinned IP, other types an empty answer."""
   if len(query) < 12:
     return None
   qid, flags, qdcount = struct.unpack(">HHH", query[:6])
@@ -114,14 +114,14 @@ def build_dns_reply(query: bytes) -> bytes | None:
       return None
     labels.append(query[pos + 1:pos + 1 + length].decode("ascii", "replace"))
     pos += 1 + length
-  if pos + 4 > len(query) or ".".join(labels).lower() != CONNMAN_HOST:
+  if pos + 4 > len(query) or ".".join(labels).lower() != FATHERSHIP_HOST:
     return None
   qtype, qclass = struct.unpack(">HH", query[pos:pos + 4])
   question = query[12:pos + 4]
 
   answer = b""
   if qtype == _QTYPE_A and qclass == _QCLASS_IN:
-    ip = bytes(int(part) for part in CONNMAN_PIN_IP.split("."))
+    ip = bytes(int(part) for part in FATHERSHIP_PIN_IP.split("."))
     answer = struct.pack(">HHHIH", 0xC00C, _QTYPE_A, _QCLASS_IN, DNS_TTL, 4) + ip
   # QR, AA, RA, and the client's RD; NOERROR
   reply_flags = 0x8000 | 0x0400 | 0x0080 | (flags & 0x0100)
@@ -129,7 +129,7 @@ def build_dns_reply(query: bytes) -> bytes | None:
   return header + question + answer
 
 
-class ConnmanDnsProtocol(asyncio.DatagramProtocol):
+class FathershipDnsProtocol(asyncio.DatagramProtocol):
   def __init__(self):
     self.transport: asyncio.DatagramTransport | None = None
 
@@ -144,7 +144,7 @@ class ConnmanDnsProtocol(asyncio.DatagramProtocol):
 
 async def start_dns(app: web.Application) -> None:
   try:
-    transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(ConnmanDnsProtocol, local_addr=("0.0.0.0", CONNMAN_DNS_PORT))
+    transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(FathershipDnsProtocol, local_addr=("0.0.0.0", FATHERSHIP_DNS_PORT))
     app[DNS_APP_KEY] = transport
   except OSError as e:
     logger.warning(f"[HOTSPOT] DNS answer for the Tesla check not started: {e}")
@@ -157,6 +157,6 @@ async def stop_dns(app: web.Application) -> None:
 
 class HotspotMixin(PitStopBase):
   async def handle_online_status(self, request):
-    if request.host.split(":")[0].lower() == CONNMAN_HOST and hotspot_enabled(self.params):
+    if request.host.split(":")[0].lower() == FATHERSHIP_HOST and hotspot_enabled(self.params):
       return web.Response(text=STATUS_BODY, content_type="text/html", headers={"X-ConnMan-Status": "online"})
     return await cast(Any, self).handle_static(request)  # from HandlerMixin
