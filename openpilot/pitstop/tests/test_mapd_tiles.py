@@ -162,16 +162,29 @@ class TestEndpoints(unittest.TestCase):
       self.assertEqual(body, self.server._map_roads_body(key, 0, version))
 
   def test_prebuild(self):
-    for _ in range(3):  # the two coarse levels, then the road network for the offline router
-      self.assertTrue(self.server.map_prebuild_step())
+    self.assertTrue(self.server.map_prebuild_step())  # the two coarse levels and the road network for the offline router
     self.assertFalse(self.server.map_prebuild_step())
     self.assertEqual(3, len(os.listdir(self.cache)))
     self.assertEqual(1, len([n for n in os.listdir(self.cache) if n.endswith(".npz")]))
     # a square downloaded again: its old files go and the new ones get built
     old = os.listdir(self.cache)
-    with mock.patch.object(self.server._tiles, "version", return_value="new-1"):
-      self.assertTrue(self.server.map_prebuild_step())
-      self.assertTrue(all(name not in os.listdir(self.cache) for name in old))
+    os.utime(tile_path(self.tmp.name, (46.5, 6.5)), (1, 1))
+    self.assertTrue(self.server.map_prebuild_step())
+    now = os.listdir(self.cache)
+    self.assertEqual(3, len(now))
+    self.assertFalse(set(old) & set(now))
+
+  def test_prebuild_cleans_up_after_a_stopped_worker(self):
+    self.server.map_prebuild_step()
+    built = sorted(os.listdir(self.cache))
+    for name in built:
+      open(os.path.join(self.cache, name + ".123.tmp" + (".npz" if name.endswith(".npz") else "")), "w").close()
+    self.assertFalse(self.server.map_prebuild_step())
+    self.assertEqual(built, sorted(os.listdir(self.cache)))
+
+  def test_prebuild_failed(self):
+    with mock.patch("openpilot.pitstop.map_view.run_job", return_value=None):
+      self.assertFalse(self.server.map_prebuild_step())  # waits a minute instead of starting workers in a row
 
   def test_routing_choice(self):
     values = {"NavMapboxToken": "pk.mine"}

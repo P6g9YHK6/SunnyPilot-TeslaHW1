@@ -6,11 +6,8 @@ The browser asks which squares are downloaded (/api/map/coverage), then fetches 
 carries the tile's version, so a new download is fetched again.
 """
 import asyncio
-import gzip
-import json
 import logging
 import os
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -18,9 +15,9 @@ from aiohttp import web
 
 from .base import PitStopBase
 from .constants import PITSTOP_DATA_DIR
-from .mapd_tiles import TileStore, parse_tile_id, tile_id, tile_key
-from .offline_router import GRAPH_FORMAT, GraphStore, OfflineRouter, graph_roads_along
-from .tile_route import build_route
+from .mapd_tiles import TileStore, keep_square, parse_tile_id, square_body, tile_id, tile_key
+from .offline_router import GRAPH_FORMAT, GraphStore, on_line
+from .route_worker import run_job
 
 logger = logging.getLogger("pitstop")
 
@@ -30,8 +27,12 @@ MAX_ZOOM_LEVEL = 2
 # ahead while parked, so a zoomed out map does not wait for dozens of them
 MAP_CACHE_DIR = os.path.join(PITSTOP_DATA_DIR, "map_cache")
 PREBUILD_LEVELS = (0, 1)
-PREBUILD_PAUSE = 0.2  # seconds between squares, the build runs at low priority on top of that
+PREBUILD_PAUSE = 0.2  # seconds between batches
+PREBUILD_BATCH = 20   # squares per worker
+PREBUILD_TIMEOUT = 600.
 ROUTE_SECONDS = 25.   # an offline route search gives up after this
+ROUTE_TIMEOUT = 40.   # and its worker, with the turns, after this: navd waits 45 s before it routes online
+ROUTE_COVERS_M = 50.  # a request made this close to the route just found is answered by it
 
 
 def level_for_zoom(zoom: int) -> int:
@@ -48,9 +49,7 @@ class MapMixin(PitStopBase):
     self._map_cache_dir = cache_dir
     # one square at a time: in parallel they only slow each other down, and the first asked come first
     self._map_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="map")
-    self._map_build_lock = threading.Lock()
     self._graphs = GraphStore(self._tiles, cache_dir)
-    self._router = OfflineRouter(self._graphs)
     self._route_request_time = None
     self._offline_route: dict | None = None
 
@@ -103,25 +102,16 @@ class MapMixin(PitStopBase):
     except OSError:
       body = None
     if body is None:
-      with self._map_build_lock:
-        roads = self._tiles.map_roads(key, level)
-      body = gzip.compress(json.dumps({"tile": tile_id(key), "level": level, "roads": roads},
-                                      separators=(",", ":")).encode(), compresslevel=5)
+      body = square_body(self._tiles, key, level)
       if path:
-        try:
-          os.makedirs(os.path.dirname(path), exist_ok=True)
-          with open(path + ".tmp", "wb") as f:
-            f.write(body)
-          os.replace(path + ".tmp", path)
-        except OSError as e:
-          logger.warning(f"[MAP] could not keep {path}: {e}")
+        keep_square(path, body)
     self._map_cache[cache_key] = body
     while len(self._map_cache) > 48:
       self._map_cache.pop(next(iter(self._map_cache)))
     return body
 
   def map_prebuild_step(self) -> bool:
-    """Build one missing coarse square and drop files of squares that changed. False when there is nothing left."""
+    """Build the next missing squares and drop files of squares that changed. False when there is nothing left to do."""
     if not self._map_cache_dir:
       return False
     wanted = {}
@@ -136,7 +126,8 @@ class MapMixin(PitStopBase):
       have = set()
     for name in have:
       # a square downloaded again has a new version: its old files go (the detailed level too)
-      if name.endswith(".npz") and f"_g{GRAPH_FORMAT}_" not in name:
+      # and what a stopped worker left half written
+      if name.endswith((".tmp", ".tmp.npz")) or (name.endswith(".npz") and f"_g{GRAPH_FORMAT}_" not in name):
         try:
           os.remove(os.path.join(self._map_cache_dir, name))
         except OSError:
@@ -149,17 +140,17 @@ class MapMixin(PitStopBase):
             os.remove(os.path.join(self._map_cache_dir, name))
           except OSError:
             pass
-    for name, (key, level, version) in sorted(wanted.items(), key=lambda kv: (kv[1][1], kv[0])):
-      if name not in have:
-        self._map_roads_body(key, level, version)
-        return True
+    squares = [(key, level, os.path.join(self._map_cache_dir, name))
+               for name, (key, level, _) in sorted(wanted.items(), key=lambda kv: (kv[1][1], kv[0])) if name not in have]
     # then the road networks the offline router reads
-    for key in sorted(self._tiles.coverage()):
-      if not self._graphs.have(key):
-        with self._map_build_lock:
-          self._graphs.get(key)
-        return True
-    return False
+    graphs = [key for key in sorted(self._tiles.coverage()) if not self._graphs.have(key)]
+    squares = squares[:PREBUILD_BATCH]
+    graphs = graphs[:PREBUILD_BATCH - len(squares)]
+    if not squares and not graphs:
+      return False
+    answer = run_job("prebuild", {"root": self._tiles.root, "cache_dir": self._map_cache_dir, "squares": squares, "graphs": graphs},
+                     PREBUILD_TIMEOUT, keep_going=lambda: self.params.get_bool("IsOffroad"))
+    return bool(answer and answer["built"])  # nothing built: something is wrong, try again later
 
   def map_route_step(self) -> bool:
     """Answer navd's request for a route on the offline maps (NavRouteRequest kind offline), once per request."""
@@ -174,22 +165,24 @@ class MapMixin(PitStopBase):
       return False
     bearing = request["from"].get("bearing")
     t0 = time.monotonic()
-    with self._map_build_lock:
-      found = self._router.route(start, end, bearing, deadline=t0 + ROUTE_SECONDS)
-      result = None
-      if found:
-        roads = graph_roads_along(self._graphs, found["points"])
-        result = build_route(found["points"], self._tiles, found["seconds"] / 60, roads=roads)
+    answer = run_job("route", {"root": self._tiles.root, "cache_dir": self._map_cache_dir, "start": start, "end": end, "bearing": bearing,
+                               "seconds": ROUTE_SECONDS}, ROUTE_TIMEOUT)
+    found, result = (answer["found"], answer["result"]) if answer else (None, None)
     took = time.monotonic() - t0
     if not found or not result or not result.get("routes"):
       on_maps = self._tiles.covered(*start) and self._tiles.covered(*end)
-      why = "no road found between them" if on_maps else "outside the offline maps"
+      why = "outside the offline maps" if not on_maps else "no road found between them" if answer else "it took too long or failed"
       self._offline_route = {"state": "none", "message": f"No offline route: {why}, using OpenStreetMap online",
                              "at": time.time()}
       logger.info(f"[ROUTE] no offline route ({why}), {took:.1f}s")
       return True
     self.params.put("NavRouteOverride", {"version": int(time.time() * 1000), "source": "offline",
                                          "destination": {"latitude": end[0], "longitude": end[1]}, **result})
+    # navd asks again while it waits: don't search a second time for a request this route already answers
+    newer = self.params.get("NavRouteRequest")
+    if isinstance(newer, dict) and newer.get("kind") == "offline" and newer.get("to") == request["to"]:
+      if on_line((newer["from"]["latitude"], newer["from"]["longitude"]), found["points"], ROUTE_COVERS_M):
+        self._route_request_time = newer.get("time")
     km = round(found["meters"] / 1000, 1)
     self._offline_route = {"state": "used", "km": km, "minutes": round(found["seconds"] / 60), "at": time.time(),
                            "message": f"Route made on the comma, {km} km"}
@@ -206,11 +199,7 @@ class MapMixin(PitStopBase):
       time.sleep(1.)
 
   def _map_prebuild_loop(self):
-    """While parked, build the coarse map squares ahead, at low priority."""
-    try:
-      os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 15)
-    except (OSError, AttributeError):
-      pass
+    """While parked, build the coarse map squares ahead."""
     while True:
       try:
         if self.params.get_bool("IsOffroad") and self.map_prebuild_step():

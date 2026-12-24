@@ -165,8 +165,9 @@ class GraphStore:
         if path:
           try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            np.savez_compressed(path + ".tmp.npz", **arrays)
-            os.replace(path + ".tmp.npz", path)
+            tmp = f"{path}.{os.getpid()}.tmp.npz"  # two workers can build the same square
+            np.savez_compressed(tmp, **arrays)
+            os.replace(tmp, path)
           except OSError:
             pass
     self._graphs[key] = graph
@@ -230,6 +231,10 @@ def _project(p, a, b) -> tuple[float, float]:
   seg = dx * dx + dy * dy
   t = 0. if seg == 0 else max(0., min(1., ((px - ax) * dx + (py - ay) * dy) / seg))
   return t, math.hypot(px - (ax + t * dx), py - (ay + t * dy)) * 111195.
+
+
+def on_line(p, points: list, within_m: float) -> bool:
+  return any(_project(p, points[k - 1], points[k])[1] <= within_m for k in range(1, len(points)))
 
 
 class Snap:

@@ -5,6 +5,9 @@ A tile is one 0.25 degree square, a packed capnp Offline message, at <root>/offl
 Roads are split where they meet, so a junction is a coordinate two roads share. There are no buildings, water
 or place names in them: the map drawn from them is roads only.
 """
+import gzip
+import json
+import logging
 import math
 import os
 import threading
@@ -13,6 +16,8 @@ import unicodedata
 from collections import OrderedDict
 
 from openpilot.common.hardware.hw import Paths
+
+logger = logging.getLogger("pitstop")
 
 TILE_DEG = 0.25
 GROUP_DEG = 2
@@ -343,3 +348,24 @@ class TileStore:
       if len(out) >= limit:
         break
     return out
+
+
+# ---- squares for the browser's map ----
+
+def square_body(tiles: TileStore, key, level: int) -> bytes:
+  """What /api/map/roads answers for a square, gzipped."""
+  return gzip.compress(json.dumps({"tile": tile_id(key), "level": level, "roads": tiles.map_roads(key, level)},
+                                  separators=(",", ":")).encode(), compresslevel=5)
+
+
+def keep_square(path: str, body: bytes) -> bool:
+  try:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"  # PitStop and its workers can build the same square
+    with open(tmp, "wb") as f:
+      f.write(body)
+    os.replace(tmp, path)
+    return True
+  except OSError as e:
+    logger.warning(f"[MAP] could not keep {path}: {e}")
+    return False

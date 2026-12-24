@@ -1,10 +1,12 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from openpilot.pitstop.map_view import MapMixin
 from openpilot.pitstop.mapd_tiles import meters
 from openpilot.pitstop.offline_router import GraphStore, OfflineRouter, build_graph
+from openpilot.pitstop.route_worker import run_job
 from openpilot.pitstop.tests.test_tile_route import RES, SEC, RouteCase, at, line
 
 # a street straight east, a faster road around it, and a lane north from the street's middle (the street is one
@@ -99,6 +101,41 @@ class TestRouteRequests(RouterCase):
     self.assertFalse(server.map_route_step())  # answered once
     params["NavRouteRequest"] = {**params["NavRouteRequest"], "time": 2.0, "kind": "car"}
     self.assertFalse(server.map_route_step())  # the car's route is the Tesla link's job
+
+  def test_asked_again_while_searching(self):
+    self.router([SLOW, FAST])
+    params = FakeParams()
+    server = Server(self.tiles, self.cache.name, params)
+    a, b, further, away = at(0, 10), at(0, 1990), at(200, 0), at(-900, 0)
+
+    def request(t, p):
+      return {"time": t, "kind": "offline", "from": {"latitude": p[0], "longitude": p[1], "bearing": None},
+              "to": {"latitude": b[0], "longitude": b[1]}}
+
+    for second, searches_again in ((further, False), (away, True)):
+      params["NavRouteRequest"] = request(1.0, a)
+      server._route_request_time = None
+
+      def search(*args, second=second, **kwargs):
+        answer = run_job(*args, **kwargs)
+        params["NavRouteRequest"] = request(2.0, second)
+        return answer
+
+      with mock.patch("openpilot.pitstop.map_view.run_job", side_effect=search):
+        self.assertTrue(server.map_route_step())
+        self.assertEqual(searches_again, server.map_route_step())
+
+  def test_worker_failed(self):
+    self.router([SLOW, FAST])
+    params = FakeParams()
+    server = Server(self.tiles, self.cache.name, params)
+    a, b = at(0, 10), at(0, 1990)
+    params["NavRouteRequest"] = {"time": 1.0, "kind": "offline", "from": {"latitude": a[0], "longitude": a[1]},
+                                        "to": {"latitude": b[0], "longitude": b[1]}}
+    with mock.patch("openpilot.pitstop.map_view.run_job", return_value=None):
+      self.assertTrue(server.map_route_step())
+    self.assertNotIn("NavRouteOverride", params)
+    self.assertIn("took too long or failed", (server._offline_route or {}).get("message", ""))
 
   def test_no_route(self):
     self.router([SLOW])

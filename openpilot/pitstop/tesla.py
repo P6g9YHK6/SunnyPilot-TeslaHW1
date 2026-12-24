@@ -16,7 +16,8 @@ from aiohttp import web
 
 from .base import PitStopBase
 from .mapd_tiles import meters, tile_key
-from .tile_route import build_route, single_step
+from .route_worker import run_job
+from .tile_route import single_step
 from .tesla_api import (REGIONS, TeslaClient, TeslaError, TeslaStore, authorize_url, destination_text, parse_callback, pkce_pair,
                         trip_from_drive_state)
 
@@ -32,6 +33,7 @@ NEAR_DEG = 0.0005               # about 50 m: the car's destination is "the same
 ROUTE_REFRESH = 300.           # read the car's route again this often while following it, it may have rerouted
 ROUTE_END_M = 200.             # the car's route must end this close to its destination (else it is an old one)
 MIN_MATCHED = 0.7              # turns are only given when this much of the route is on the offline maps
+TURNS_TIMEOUT = 90.  # seconds for the turns of the car's route, its line alone is used after that
 ARRIVED_M = 300.               # a stored route ending this close to the car is a finished trip
 NAME_M = 300.                  # the street named for a destination taken from the route's end
 LAST_ROUTE_FILE = "tesla_last_route.json"  # the last route the car gave, next to tesla.json
@@ -306,7 +308,10 @@ class TeslaMixin(PitStopBase):
     """Write the car's route for navd: turns from the offline maps, or its line alone off them."""
     tiles = getattr(self, "_tiles", None)
     minutes = trip.get("minutes_to_arrival")
-    result = build_route(points, tiles, minutes) if tiles is not None else single_step(points, minutes)
+    result = None
+    if tiles is not None:
+      result = run_job("turns", {"root": tiles.root, "points": points, "minutes": minutes}, TURNS_TIMEOUT)
+    result = result or single_step(points, minutes)
     line_only = result.get("matched", 0) < MIN_MATCHED
     if line_only:
       # off the offline maps the turns would be wrong, but the car's line is still the one to follow
