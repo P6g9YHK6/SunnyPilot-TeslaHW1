@@ -91,7 +91,8 @@ const CK_ANN = [
   ['cruise', 'CRUISE', 'cyan'], ['follow', 'FOLLOW', 'green'],
   ['gas', 'GAS', 'amber'], ['brake', 'BRAKE', 'amber'], ['override', 'OVERRIDE', 'amber'],
   ['blinkerL', '◀ TURN', 'green', true], ['blinkerR', 'TURN ▶', 'green', true],
-  ['bsmL', 'BSM L', 'amber'], ['bsmR', 'BSM R', 'amber'], ['standstill', 'STOPPED', 'cyan'],
+  ['bsmL', 'BSM L', 'amber'], ['bsmR', 'BSM R', 'amber'], ['parkF', 'PARK F', null], ['parkR', 'PARK R', null],
+  ['standstill', 'STOPPED', 'cyan'],
   ['gear', 'GEAR', null], ['sla', 'LIMIT', null],
 ];
 
@@ -165,6 +166,10 @@ function ckRenderDom() {
   if (a && (a.text1 || a.text2)) {
     eicas.className = 'ck-eicas ' + (a.status || 'normal');
     eicas.innerHTML = `${escHtml(a.text1 || a.text2)}${a.text1 && a.text2 ? `<small>${escHtml(a.text2)}</small>` : ''}`;
+  } else if (L && L.onroad && ckSurroundAlert(L)) {
+    const s = ckSurroundAlert(L);
+    eicas.className = 'ck-eicas ' + s.status;
+    eicas.innerHTML = `${escHtml(s.text1)}<small>${escHtml(s.text2)}</small>`;
   } else {
     eicas.className = 'ck-eicas';
     eicas.innerHTML = `<span class="ck-eicas-msg">${L && L.onroad ? 'NO MESSAGES' : 'STANDBY'}</span>`;
@@ -190,6 +195,12 @@ function ckRenderDom() {
       info = true;
       const mode = L && L.speedLimit && L.speedLimit.mode;
       text = 'LIMIT ' + ({ off: 'OFF', information: 'INFO', warning: 'WARN', assist: 'ASSIST' }[mode] || '—');
+    } else if (id === 'parkF' || id === 'parkR') {
+      const cm = ckParkNearest(L && L.park && L.park[id === 'parkF' ? 'front' : 'rear']);
+      if (cm != null) { on = true; text = `${label} ${cm}`; col = { near: 'red', mid: 'amber', far: 'cyan' }[ckParkZone(cm)]; }
+    } else if (id === 'bsmL' || id === 'bsmR') {
+      on = ckFlag(flags, id);
+      if (on && ckFlag(flags, id === 'bsmL' ? 'blinkerL' : 'blinkerR')) col = 'red';
     } else on = ckFlag(flags, id);
     el.textContent = text;
     el.className = 'ck-ann' + (info ? ' info' : '') + (on ? ` on ${col}` : '') + (on && blink ? ' blink' : '');
@@ -503,6 +514,50 @@ function ckDrawG(cv) {
 
 /* ---------- instrument 4: traffic ---------- */
 
+// parking sensors, cm: 500 nothing in range, 511 off
+function ckParkZone(cm) {
+  if (cm == null || cm >= 511) return 'off';
+  if (cm >= 500) return 'clear';
+  return cm < 40 ? 'near' : cm < 100 ? 'mid' : 'far';
+}
+
+function ckParkNearest(list) {
+  const v = (list || []).filter(c => c < 500);
+  return v.length ? Math.min(...v) : null;
+}
+
+const CK_PARK_SPAN = 130;  // degrees per bumper
+
+function ckParkArcs(ctx, list, x, y, r0, r1, front) {
+  if (!list || !list.length) return;
+  const step = CK_PARK_SPAN / list.length, start = (front ? -90 : 90) - CK_PARK_SPAN / 2;
+  list.forEach((cm, i) => {
+    const z = ckParkZone(cm);
+    const a0 = (start + (front ? i : list.length - 1 - i) * step + 1.4) * Math.PI / 180, a1 = a0 + (step - 2.8) * Math.PI / 180;
+    ctx.beginPath(); ctx.arc(x, y, r1, a0, a1); ctx.arc(x, y, r0, a1, a0, true); ctx.closePath();
+    if (z === 'off') {
+      ctx.strokeStyle = '#3a4350'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+    } else {
+      ctx.fillStyle = { near: CKC.red, mid: CKC.amber, far: CKC.cyan }[z] || '#1b2430'; ctx.fill();
+    }
+  });
+}
+
+// the car's own surroundings for the EICAS line, when openpilot shows no alert
+function ckSurroundAlert(L) {
+  const f = L.flags;
+  for (const [bsm, blink, side] of [['bsmL', 'blinkerL', 'LEFT'], ['bsmR', 'blinkerR', 'RIGHT']]) {
+    if (ckFlag(f, bsm) && ckFlag(f, blink)) return { status: 'userPrompt', text1: `BSM ${side} · LANE OCCUPIED`, text2: `Signalling ${side.toLowerCase()} with a car alongside` };
+  }
+  const nf = ckParkNearest(L.park && L.park.front), nr = ckParkNearest(L.park && L.park.rear);
+  const n = [nf, nr].filter(x => x != null);
+  if (n.length && Math.min(...n) < 40) {
+    const rear = nr != null && (nf == null || nr <= nf);
+    return { status: 'critical', text1: `${rear ? 'REAR' : 'FRONT'} OBSTACLE ${Math.min(...n)} CM`, text2: 'Closest parking sensor under 40 cm' };
+  }
+  return null;
+}
+
 function ckCar(ctx, x, y, w, h, body, outline) {
   ctx.save(); ctx.translate(x, y);
   ctx.fillStyle = body; ctx.strokeStyle = outline; ctx.lineWidth = 1.5;
@@ -546,16 +601,18 @@ function ckDrawTraffic(cv, dt) {
     ckText(ctx, `${d}`, cx + laneW * 1.5 + 9, y, { size: S * 0.032, color: '#4b5664', align: 'left' });
   }
 
-  // blind spots
-  const bsm = (side, on) => {
+  // blind spots: the zone beside and behind, with a car in it; red when the blinker points at it
+  const bsm = (side, on, blink) => {
     if (!on) return;
-    const x = cx + side * laneW;
-    const g = ctx.createRadialGradient(x, egoY + S * 0.03, 2, x, egoY + S * 0.03, laneW * 0.7);
-    g.addColorStop(0, 'rgba(255,178,31,0.55)'); g.addColorStop(1, 'rgba(255,178,31,0)');
-    ctx.fillStyle = g; ctx.fillRect(x - laneW / 2, egoY - S * 0.1, laneW, S * 0.24);
+    const x = cx + side * laneW, zw = laneW * 0.72, top = egoY - S * 0.07, zh = S * 0.21;
+    const col = blink ? CKC.red : CKC.amber;
+    ctx.fillStyle = blink ? 'rgba(255,69,69,0.28)' : 'rgba(255,178,31,0.24)';
+    ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(x - zw / 2, top, zw, zh, 8); ctx.fill(); ctx.stroke();
+    ckCar(ctx, x, top + zh * 0.5, laneW * 0.38, S * 0.1, '#cfd7e2', col);
   };
-  bsm(-1, ckFlag(flags, 'bsmL'));
-  bsm(1, ckFlag(flags, 'bsmR'));
+  bsm(-1, ckFlag(flags, 'bsmL'), ckFlag(flags, 'blinkerL'));
+  bsm(1, ckFlag(flags, 'bsmR'), ckFlag(flags, 'blinkerR'));
 
   // lead
   if (lead && ckNum(lead.dRel)) {
@@ -576,6 +633,14 @@ function ckDrawTraffic(cv, dt) {
     ckText(ctx, lead.radar ? 'RADAR' : 'VISION', S * 0.05, S * 0.94, { size: S * 0.034, align: 'left', color: CKC.dim });
   } else {
     ckText(ctx, 'NO LEAD', cx, S * 0.32, { size: S * 0.045, color: '#3d4856', weight: 700 });
+  }
+
+  // parking sensor arcs round the ego car, only when slow or reversing
+  const park = L && L.park;
+  if (park && (v < 4 || L.gear === 'reverse')) {
+    const cw = laneW * 0.52, ch = S * 0.13, r0 = cw * 0.74, r1 = cw * 0.92;
+    ckParkArcs(ctx, park.front, cx, egoY - ch * 0.16, r0, r1, true);
+    ckParkArcs(ctx, park.rear, cx, egoY + ch * 0.16, r0, r1, false);
   }
 
   // ego car and blinkers

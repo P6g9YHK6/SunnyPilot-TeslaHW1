@@ -21,7 +21,8 @@ def make_cssp(body=None, gps=True, bearing=123.4):
   return NS(body=body or make_body(), carGpsValid=gps, carGpsLatitude=46.52, carGpsLongitude=6.63, carGpsBearing=bearing, carGpsAccuracy=3.2)
 
 
-CS = NS(brakePressed=False, gearShifter="GearShifter.drive", vEgo=0., leftBlindspot=False, rightBlindspot=True)
+CS = NS(brakePressed=False, gearShifter="GearShifter.drive", vEgo=0., leftBlindspot=False, rightBlindspot=True,
+        leftBlinker=False, rightBlinker=True)
 
 
 class Clock:
@@ -42,6 +43,8 @@ class TestSample(unittest.TestCase):
     self.assertEqual("CH", s["config"]["country"])
     self.assertEqual([500, 511, 511, 511, 511, 199], s["parking"]["rear"])
     self.assertTrue(s["parking"]["blindRight"])
+    self.assertTrue(s["parking"]["blinkerRight"])
+    self.assertFalse(s["parking"]["blinkerLeft"])
     self.assertEqual({"screen": 1, "autoEnabled": True, "autoAsked": 2, "autoResult": "Asked for Medium after the shift into Drive"},
                      s["rideHeight"])
     self.assertEqual(123.4, s["gps"]["bearing"])

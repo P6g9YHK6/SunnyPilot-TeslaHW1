@@ -10,12 +10,13 @@ const VHB_ICONS = {
   height: '<path d="M3 17h18M6 17l1.4-4.2A2.2 2.2 0 0 1 9.5 11h5a2.2 2.2 0 0 1 2.1 1.8L18 17"/><path d="M12 3v5M9.8 5.2L12 3l2.2 2.2"/>',
   pin: '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   build: '<path d="M4 7h16M4 12h16M4 17h10"/><circle cx="18" cy="17" r="2"/>',
+  lanes: '<rect x="8" y="5" width="8" height="14" rx="3"/><path d="M4 9v8M20 9v8"/>',
 };
 Object.assign(VH_ICONS, VHB_ICONS);
 
 const VHB_HEIGHTS = [[0, 'Off'], [1, 'Low'], [2, 'Medium'], [3, 'High'], [4, 'Very High']];
 const VHB_HEIGHT_NAME = { 0: 'none', 1: 'Low', 2: 'Medium', 3: 'High', 4: 'Very High' };
-const VHB_CARDS = ['climate', 'drive', 'parking', 'ride', 'gps', 'config'];
+const VHB_CARDS = ['climate', 'drive', 'parking', 'blind', 'ride', 'gps', 'config'];
 
 function loadVehicleBody() {
   liveWatch('vh:body', '/api/vehicle/body', 700, (v, st) => {
@@ -65,6 +66,7 @@ function renderVehicleBody() {
   vhSet(document.getElementById('vhb-climate'), vhbClimate(b.climate));
   vhSet(document.getElementById('vhb-drive'), vhbDrive(b.drive));
   vhSet(document.getElementById('vhb-parking'), vhbParking(b.parking));
+  vhSet(document.getElementById('vhb-blind'), vhbBlind(b.parking));
   vhSet(document.getElementById('vhb-ride'), vhbRide(b.rideHeight, b.config, vehicleBody.autoHeight, sup.autoHeight));
   vhSet(document.getElementById('vhb-gps'), vhbGps(b.gps));
   vhSet(document.getElementById('vhb-config'), vhbConfig(b.config));
@@ -119,8 +121,9 @@ function vhbDrive(g) {
   return vhbCard('drive', 'pedal', 'Pedals and motor', gear === 'unknown' ? '—' : humanizeJs(gear), body, g);
 }
 
-/* ---- parking sensors and blind spots ---- */
-function vhbSensorColor(cm) {
+/* ---- parking sensors: a fan of six wedges per bumper, wrapping round the corners ---- */
+// cm, 500 nothing in range, 511 sensor off
+function vhbSensorZone(cm) {
   if (cm == null || cm >= 511) return 'off';
   if (cm >= 500) return 'clear';
   if (cm < 40) return 'near';
@@ -128,35 +131,67 @@ function vhbSensorColor(cm) {
   return 'far';
 }
 
+function vhbWedge(cx, cy, r0, r1, a0, a1) {
+  const p = (r, a) => `${(cx + r * Math.cos(a * Math.PI / 180)).toFixed(1)} ${(cy + r * Math.sin(a * Math.PI / 180)).toFixed(1)}`;
+  return `M${p(r1, a0)}A${r1} ${r1} 0 0 1 ${p(r1, a1)}L${p(r0, a1)}A${r0} ${r0} 0 0 0 ${p(r0, a0)}Z`;
+}
+
+const VHB_FAN_SPAN = 160;  // degrees per bumper
+const VHB_BANDS = [[50, 63, 'near'], [66, 80, 'mid'], [83, 98, 'far']];
+
+function vhbFan(list, front) {
+  const step = VHB_FAN_SPAN / 6, start = front ? -90 - VHB_FAN_SPAN / 2 : 90 - VHB_FAN_SPAN / 2;
+  const cells = list.length ? list : Array(6).fill(null);
+  return cells.map((cm, i) => {
+    const z = vhbSensorZone(cm);
+    const a0 = start + (front ? i : cells.length - 1 - i) * step + 1.2, a1 = a0 + step - 2.4;
+    return VHB_BANDS.map(([r0, r1, band]) => {
+      const cls = z === 'off' ? 'off' : band === z ? z : '';
+      return `<path class="vhb-wedge ${cls}" d="${vhbWedge(174, front ? 108 : 142, r0, r1, a0, a1)}"/>`;
+    }).join('');
+  }).join('');
+}
+
+function vhbNearest(list) {
+  const v = (list || []).filter(c => c != null && c < 500);
+  return v.length ? Math.min(...v) : null;
+}
+
 function vhbParking(g) {
-  if (!g || (!g.front.length && !g.rear.length && g.blindLeft == null)) {
+  if (!g || (!g.front.length && !g.rear.length)) {
     return vhbCard('parking', 'sonar', 'Parking sensors', '—', vhbWaiting('Live while the car is on.'), null);
   }
-  // top view, front up; six arcs a side, left to right
-  const arc = (i, front, cm) => {
-    const x = 30 + i * 12, y = front ? 22 : 178, dir = front ? -1 : 1;
-    const r = cm == null || cm >= 500 ? 0 : Math.max(0, Math.min(1, 1 - cm / 300));
-    return `<path class="vhb-arc ${vhbSensorColor(cm)}" style="--r:${r}" d="M${x - 5} ${y} Q${x} ${y + dir * 9} ${x + 5} ${y}"/>`;
+  const svg = `<svg class="vhb-fan" viewBox="0 0 348 250" aria-hidden="true">
+    ${vhbFan(g.front, true)}${vhbFan(g.rear, false)}
+    <rect x="139" y="66" width="70" height="118" rx="24" class="vhb-car-top"/>
+    <rect x="147" y="90" width="54" height="24" rx="6" class="vhb-glass"/><rect x="149" y="148" width="50" height="16" rx="5" class="vhb-glass"/>
+  </svg>`;
+  const nf = vhbNearest(g.front), nr = vhbNearest(g.rear);
+  const cell = (label, cm) => `<div class="vhb-fan-read"><span>${label}</span><b class="${cm == null ? '' : vhbSensorZone(cm)}">${cm == null ? 'clear' : `${cm} cm`}</b></div>`;
+  const offs = [...g.front, ...g.rear].filter(c => c >= 511).length;
+  const note = offs ? `${offs} sensor${offs > 1 ? 's' : ''} off, drawn dashed.` : 'Red under 40 cm, orange under 1 m, blue up to 3 m.';
+  const main = nf == null && nr == null ? 'All clear' : nr != null && (nf == null || nr <= nf) ? `Rear ${nr} cm` : `Front ${nf} cm`;
+  return vhbCard('parking', 'sonar', 'Parking sensors', main,
+    `${svg}<div class="vhb-fan-reads">${cell('Front', nf)}${cell('Rear', nr)}</div><div class="vhb-note">${note}</div>`, g);
+}
+
+/* ---- blind spots: the side corner sensors, red when the blinker points at an occupied lane ---- */
+function vhbBlind(g) {
+  if (!g || g.blindLeft == null) {
+    return vhbCard('blind', 'lanes', 'Blind spots', '--', vhbWaiting('Live while the car is on.'), null);
+  }
+  const side = (name, occ, blink) => {
+    const cls = occ && blink ? 'near' : occ ? 'mid' : 'clear';
+    const text = occ && blink ? 'car, signalling' : occ ? 'car alongside' : 'clear';
+    return `<div class="vhb-blind-row"><i class="${cls}"></i><span>${name}</span><b class="${cls}">${text}</b></div>`;
   };
-  const front = (g.front.length ? g.front : Array(6).fill(null)).map((cm, i) => arc(i, true, cm)).join('');
-  const rear = (g.rear.length ? g.rear : Array(6).fill(null)).map((cm, i) => arc(i, false, cm)).join('');
-  const svg = `<svg class="vhb-topview" viewBox="0 0 120 200" aria-hidden="true">
-    <rect class="vhb-bsm ${g.blindLeft ? 'on' : ''}" x="4" y="104" width="16" height="70" rx="5"/>
-    <rect class="vhb-bsm ${g.blindRight ? 'on' : ''}" x="100" y="104" width="16" height="70" rx="5"/>
-    <rect x="28" y="26" width="64" height="148" rx="22" class="vhb-car-top"/>
-    <rect x="36" y="62" width="48" height="26" rx="6" class="vhb-glass"/><rect x="38" y="128" width="44" height="18" rx="5" class="vhb-glass"/>
-    ${front}${rear}</svg>`;
-  const near = list => { const v = list.filter(c => c != null && c < 500); return v.length ? Math.min(...v) : null; };
-  const nf = near(g.front), nr = near(g.rear);
-  const dist = cm => cm == null ? 'clear' : `${cm} cm`;
-  const rows = `<div class="vhb-park-rows">
-    <div class="vh-cap-row"><span>Front</span><b class="${vhbSensorColor(nf)}">${dist(nf)}</b></div>
-    <div class="vh-cap-row"><span>Rear</span><b class="${vhbSensorColor(nr)}">${dist(nr)}</b></div>
-    <div class="vh-cap-row"><span>Blind spot left</span><b class="${g.blindLeft ? 'near' : ''}">${g.blindLeft == null ? '—' : g.blindLeft ? 'car alongside' : 'clear'}</b></div>
-    <div class="vh-cap-row"><span>Blind spot right</span><b class="${g.blindRight ? 'near' : ''}">${g.blindRight == null ? '—' : g.blindRight ? 'car alongside' : 'clear'}</b></div>
-    <div class="vhb-note">Blind spots come from the side corner sensors, about 3 m of range.</div></div>`;
-  const main = nf == null && nr == null ? 'All clear' : `Closest ${Math.min(...[nf, nr].filter(x => x != null))} cm`;
-  return vhbCard('parking', 'sonar', 'Parking sensors', main, `<div class="vhb-park">${svg}${rows}</div>`, g);
+  let main = 'Both sides clear';
+  if (g.blindRight && g.blinkerRight) main = 'Car on the right, signalling';
+  else if (g.blindLeft && g.blinkerLeft) main = 'Car on the left, signalling';
+  else if (g.blindLeft || g.blindRight) main = `Car alongside ${g.blindLeft ? 'left' : 'right'}`;
+  return vhbCard('blind', 'lanes', 'Blind spots', main,
+    `${side('Left', g.blindLeft, g.blinkerLeft)}${side('Right', g.blindRight, g.blinkerRight)}
+    <div class="vhb-note">From the side corner sensors, about 3 m of range.</div>`, g);
 }
 
 /* ---- air suspension and Auto Height ---- */

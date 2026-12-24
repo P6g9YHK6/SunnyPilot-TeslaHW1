@@ -2684,7 +2684,7 @@ html[data-theme="light"] .nv .leaflet-container .leaflet-control-attribution { b
 .vhb-wait { color: var(--text-muted); font-size: 0.8rem; padding: 0.6rem 0; }
 .vhb-note { font-size: 0.72rem; color: var(--text-muted); line-height: 1.35; margin-top: 0.3rem; }
 .vhb-sub { font-size: 0.64rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); margin-top: 0.35rem; }
-.vh-cap-row b.near, .vhb-park-rows b.near { color: var(--red); }
+.vh-cap-row b.near { color: var(--red); }
 .vh-cap-row b.mid { color: var(--orange); }
 .vh-cap-row b.far { color: var(--accent); }
 
@@ -2720,19 +2720,30 @@ html[data-theme="light"] .nv .leaflet-container .leaflet-control-attribution { b
   text-transform: uppercase; letter-spacing: 0.06em; }
 .vhb-torque-scale b { font-size: 0.85rem; color: var(--text); text-transform: none; letter-spacing: 0; font-variant-numeric: tabular-nums; }
 
-/* parking sensors */
-.vhb-park { display: grid; grid-template-columns: 110px 1fr; gap: 0.8rem; align-items: center; }
-.vhb-topview { width: 110px; height: auto; }
-.vhb-car-top { fill: var(--surface3); stroke: var(--border-mid); stroke-width: 1.2; }
-.vhb-glass { fill: var(--accent-dim); stroke: var(--border-mid); }
-.vhb-arc { fill: none; stroke-width: 3.2; stroke-linecap: round; stroke: var(--surface4); transition: stroke 0.3s; }
-.vhb-arc.far { stroke: var(--accent); }
-.vhb-arc.mid { stroke: var(--orange); }
-.vhb-arc.near { stroke: var(--red); filter: drop-shadow(0 0 3px var(--red)); }
-.vhb-arc.clear { stroke: var(--green); opacity: 0.55; }
-.vhb-arc.off { stroke: var(--surface4); stroke-dasharray: 2 2; }
-.vhb-bsm { fill: transparent; stroke: var(--border); stroke-dasharray: 3 3; transition: fill 0.3s; }
-.vhb-bsm.on { fill: var(--orange-dim); stroke: var(--orange); stroke-dasharray: none; }
+/* parking sensors: wedge fan */
+.vhb-fan { width: 100%; height: auto; display: block; }
+.vhb-car-top { fill: var(--surface4); stroke: var(--border-mid); stroke-width: 1.2; }
+.vhb-glass { fill: var(--surface); }
+.vhb-wedge { fill: var(--surface2); transition: fill 0.25s; }
+.vhb-wedge.far { fill: var(--accent); }
+.vhb-wedge.mid { fill: var(--orange); }
+.vhb-wedge.near { fill: var(--red); }
+.vhb-wedge.off { fill: none; stroke: var(--text-muted); stroke-dasharray: 3 3; }
+.vhb-fan-reads { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 0.4rem; }
+.vhb-fan-read { background: var(--surface2); border-radius: 10px; padding: 0.45rem 0.75rem; display: flex; flex-direction: column; }
+.vhb-fan-read span { font-size: 0.75rem; color: var(--text-dim); }
+.vhb-fan-read b { font-size: 0.95rem; font-variant-numeric: tabular-nums; color: var(--text-dim); }
+.vhb-fan-read b.near { color: var(--red); } .vhb-fan-read b.mid { color: var(--orange); } .vhb-fan-read b.far { color: var(--accent); }
+
+/* blind spots */
+.vhb-blind-row { display: grid; grid-template-columns: 12px 3rem 1fr; gap: 0.6rem; align-items: center; padding: 0.55rem 0;
+  border-top: 1px solid var(--border-soft); font-size: 0.85rem; }
+.vhb-blind-row span { color: var(--text-dim); }
+.vhb-blind-row b { font-weight: 600; }
+.vhb-blind-row i { width: 10px; height: 10px; border-radius: 50%; }
+.vhb-blind-row i.clear { background: var(--green); } .vhb-blind-row b.clear { color: var(--green); }
+.vhb-blind-row i.mid { background: var(--orange); } .vhb-blind-row b.mid { color: var(--orange); }
+.vhb-blind-row i.near { background: var(--red); box-shadow: 0 0 8px var(--red); } .vhb-blind-row b.near { color: var(--red); }
 
 /* ride height */
 .vhb-side { width: 100%; height: auto; max-height: 86px; }

@@ -48,7 +48,9 @@ def sample_from_messages(cssp, cs) -> dict[str, Any] | None:
             "rightHandDrive": bool(body.rightHandDrive), "country": str(body.country)}
   parking = {"front": [int(x) for x in body.parkSensorsFront], "rear": [int(x) for x in body.parkSensorsRear],
              "blindLeft": bool(cs.leftBlindspot) if cs is not None else None,
-             "blindRight": bool(cs.rightBlindspot) if cs is not None else None}
+             "blindRight": bool(cs.rightBlindspot) if cs is not None else None,
+             "blinkerLeft": bool(cs.leftBlinker) if cs is not None else None,
+             "blinkerRight": bool(cs.rightBlinker) if cs is not None else None}
   ride = {"screen": int(body.screenHeight), "autoEnabled": bool(body.autoHeightEnabled),
           "autoAsked": int(body.autoHeightAsked), "autoResult": str(body.autoHeightResult)}
   gps = {"valid": bool(cssp.carGpsValid), "lat": _num(cssp.carGpsLatitude, 6), "lon": _num(cssp.carGpsLongitude, 6),

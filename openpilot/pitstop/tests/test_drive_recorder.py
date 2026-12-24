@@ -92,6 +92,7 @@ class TestCockpitWithRealMessages(unittest.TestCase):
     obj._record_drive(sm, 1.0, True, 3, True)
     assert obj._cockpit_live is not None
     self.assertEqual(1.0, obj._cockpit_live["t"])
+    self.assertIsNone(obj._cockpit_live["park"])  # a default carStateSP has no body readouts
     self.assertEqual(1, len(obj._drive_recorder.cols["t"]))
     snap = SubscriberMixin._build_drive_snapshot(sm, True)
     self.assertIsNotNone(snap["car"])

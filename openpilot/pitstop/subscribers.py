@@ -385,6 +385,11 @@ class SubscriberMixin(PitStopBase):
     def num(x):
       return None if x is None or (isinstance(x, float) and (math.isnan(x) or math.isinf(x))) else round(float(x), 3)
 
+    # parking sensors in cm, left to right: 500 nothing in range, 511 off; None when the car sends no body readouts
+    park = None
+    if cssp is not None and cssp.body.valid:
+      park = {"front": [int(x) for x in cssp.body.parkSensorsFront], "rear": [int(x) for x in cssp.body.parkSensorsRear]}
+
     alert = None
     if sd is not None and (sd.alertText1 or sd.alertText2):
       alert = {"text1": str(sd.alertText1), "text2": str(sd.alertText2), "status": str(sd.alertStatus).split('.')[-1]}
@@ -397,6 +402,7 @@ class SubscriberMixin(PitStopBase):
       "state": str(sd.state).split('.')[-1] if sd is not None else None,
       "alert": alert,
       "madsState": str(mads.state).split('.')[-1] if mads is not None else None,
+      "park": park,
       "lead": {"present": True, "dRel": num(lead.dRel), "vRel": num(lead.vRel), "vLead": num(lead.vLead),
                "radar": bool(lead.radar)} if lead_present else {"present": False},
       "speedLimit": {
