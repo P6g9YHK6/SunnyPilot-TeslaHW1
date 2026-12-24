@@ -7,8 +7,11 @@ from openpilot.pitstop.server import PitStopServer
 
 class TestSchema(unittest.TestCase):
   def test_every_api_route_is_documented(self):
-    # the routes only, without __init__ starting the server's threads
-    app = PitStopServer.build_app(object.__new__(PitStopServer))
+    # the routes only, without __init__ starting the server's threads; the onroad warning middleware reads
+    # params only while answering a request, so a placeholder is enough here
+    server = object.__new__(PitStopServer)
+    server.params = None
+    app = PitStopServer.build_app(server)
     paths = generate_openapi_schema()["paths"]
     missing = []
     for route in app.router.routes():
