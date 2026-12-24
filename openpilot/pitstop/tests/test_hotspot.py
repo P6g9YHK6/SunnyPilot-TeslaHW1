@@ -248,8 +248,11 @@ class TestDeviceUiAddress(unittest.TestCase):
 
 class TestRestartInPlace(unittest.TestCase):
   def test_execs_the_manager_launcher(self):
-    with mock.patch.object(handlers.os, "execv") as execv, mock.patch.object(handlers.time, "sleep"):
+    # logging.shutdown would close cloudlog's socket for every later test run in the same process
+    with mock.patch.object(handlers.os, "execv") as execv, mock.patch.object(handlers.time, "sleep"), \
+         mock.patch.object(handlers.logging, "shutdown") as shutdown:
       handlers.restart_in_place()
+    shutdown.assert_called_once_with()
     exe, args = execv.call_args[0]
     self.assertEqual(handlers.sys.executable, exe)
     self.assertIn("launcher('openpilot.pitstop.server', 'pitstop')", args[-1])
