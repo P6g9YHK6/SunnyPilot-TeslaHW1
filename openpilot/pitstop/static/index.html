@@ -58,7 +58,7 @@
   <main id="main">
     <div id="page-dashboard" class="page active">
       <header class="ph">
-        <div><h1>Dashboard</h1><p class="ph-sub">The comma itself: software, driving model, hardware and connection</p></div>
+        <h1 class="sr-only">Dashboard</h1>
         <div class="ph-side"><span class="ph-stamp" id="dash-stamp"></span><span id="dash-power"></span></div>
       </header>
       <div class="notices" id="dash-attention"></div>
@@ -115,9 +115,7 @@
     </div>
 
     <div id="page-vehicle" class="page">
-      <header class="ph">
-        <div><h1>Vehicle</h1><p class="ph-sub">The car: what it is, whether openpilot is ready to engage, and what it reports about itself</p></div>
-      </header>
+      <h1 class="sr-only">Vehicle</h1>
       <div id="vehicle-content">
         <div class="vh-hero" id="vh-hero"><div class="skel"><span></span><span></span><span></span></div></div>
 
@@ -138,9 +136,7 @@
     </div>
 
     <div id="page-maps" class="page">
-      <header class="ph">
-        <div><h1>Maps</h1><p class="ph-sub">The offline map on the comma: speed limits, curves, offline routing and the onroad map. Navigation itself is on Navigate.</p></div>
-      </header>
+      <h1 class="sr-only">Maps</h1>
       <div class="grid"><div id="map-installed" class="span2"></div></div>
 
       <div class="sect-h"><h2>Countries</h2><span>One region at a time; a new download replaces the old one</span></div>
@@ -174,7 +170,8 @@
           <div class="nv-grip" id="nv-grip" role="button" tabindex="0" aria-label="Resize the panel"><span></span></div>
           <header class="nv-head">
             <div class="nv-grow">
-              <div class="nv-head-line"><h1>Navigate</h1><span id="nv-tesla-pill"></span></div>
+              <h1 class="sr-only">Navigate</h1>
+              <div class="nv-head-line"><span id="nv-tesla-pill"></span></div>
               <div class="nv-head-sub" id="nv-source"></div>
             </div>
             <button class="btn btn-icon" onclick="nvOpen('settings')" aria-label="Navigation settings" title="Navigation settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
@@ -202,9 +199,7 @@
     </div>
 
     <div id="page-cockpit" class="page">
-      <header class="ph">
-        <div><h1>Cockpit</h1><p class="ph-sub">Live driving: instruments, drive graphs and what openpilot is doing</p></div>
-      </header>
+      <h1 class="sr-only">Cockpit</h1>
 
       <section class="ck-bezel">
         <i class="ck-screw tl"></i><i class="ck-screw tr"></i><i class="ck-screw bl"></i><i class="ck-screw br"></i>
@@ -251,7 +246,7 @@
 
     <div id="page-settings" class="page">
       <header class="ph">
-        <div><h1>Settings</h1><p class="ph-sub">The sunnypilot settings, the same ones as on the comma screen</p></div>
+        <h1 class="sr-only">Settings</h1>
         <div class="ph-side">
           <div class="search-wrap">
             <input type="text" id="settings-search" placeholder="Search settings" oninput="onSettingsSearchInput()" aria-label="Search settings">
@@ -269,7 +264,7 @@
 
     <div id="page-models" class="page">
       <header class="ph">
-        <div><h1>Models</h1><p class="ph-sub">The driving model openpilot uses: a small one on the comma and a large one on an external GPU</p></div>
+        <h1 class="sr-only">Models</h1>
         <div class="ph-side" id="models-more"></div>
       </header>
       <div id="models-offroad-banner"></div>
@@ -299,7 +294,7 @@
 
     <div id="page-params" class="page">
       <header class="ph">
-        <div><h1>Params</h1><p class="ph-sub">Every value openpilot keeps on the comma. Tap a row to edit it; settings are safer changed on Settings.</p></div>
+        <h1 class="sr-only">Params</h1>
         <div class="ph-side">
           <div class="search-wrap"><input type="text" id="param-search" placeholder="Search params" oninput="filterParams()" aria-label="Search params"></div>
           <span id="param-count" class="ph-stamp"></span>
@@ -310,7 +305,7 @@
 
     <div id="page-backup" class="page">
       <header class="ph">
-        <div><h1>Backups</h1><p class="ph-sub">Saved copies of every setting, to restore after a reset or move to another comma</p></div>
+        <h1 class="sr-only">Backups</h1>
         <div class="ph-side">
           <button class="btn" onclick="uploadBackup()">Upload</button>
           <button class="btn btn-primary" onclick="createBackup()">Create backup</button>
@@ -322,7 +317,7 @@
 
     <div id="page-logs" class="page">
       <header class="ph">
-        <div><h1>Logs</h1><p class="ph-sub">What the comma wrote down, newest first. Tap a line to read all of it.</p></div>
+        <h1 class="sr-only">Logs</h1>
         <div class="ph-side"><span id="log-count" class="ph-stamp"></span><button class="btn btn-sm" onclick="loadLogs()">Refresh</button></div>
       </header>
       <div class="log-toolbar">
