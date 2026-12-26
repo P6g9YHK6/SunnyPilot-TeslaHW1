@@ -31,6 +31,7 @@ MAX_RECENTS = 10
 MAX_FAVORITES = 50
 ROUTE_POINTS = 400
 ROUTING_CHOICES = ("auto", "mapbox", "comma", "osm", "offline")  # NavRouting, as navd reads it
+ONLINE_MAP_CHOICES = ("outside", "always", "never")  # online map pictures on the Navigate page
 FRESH_SECONDS = 3.
 MAPBOX_URL = "https://api.mapbox.com"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
@@ -168,12 +169,28 @@ class NavigationMixin(PitStopBase):
       body = await request.json()
     except Exception:
       raise web.HTTPBadRequest(text="Invalid JSON") from None
+    online_map = body.get("online_map")
+    if online_map is not None:
+      if online_map not in ONLINE_MAP_CHOICES:
+        raise web.HTTPBadRequest(text=f"online_map must be one of {', '.join(ONLINE_MAP_CHOICES)}")
+      with self._nav_lock:
+        places = self._nav_load_places()
+        places["online_map"] = online_map
+        self._nav_save_places(places)
     choice = body.get("routing")
-    if choice not in ROUTING_CHOICES:
-      raise web.HTTPBadRequest(text=f"routing must be one of {', '.join(ROUTING_CHOICES)}")
-    self.params.put("NavRouting", choice)
-    logger.info(f"[NAV] routing set to {choice}")
-    return web.json_response({"success": 1, "routing_choice": choice, "routing": self._nav_routing(choice)})
+    if choice is not None:
+      if choice not in ROUTING_CHOICES:
+        raise web.HTTPBadRequest(text=f"routing must be one of {', '.join(ROUTING_CHOICES)}")
+      self.params.put("NavRouting", choice)
+      logger.info(f"[NAV] routing set to {choice}")
+    elif online_map is None:
+      raise web.HTTPBadRequest(text="nothing to change: give routing or online_map")
+    return web.json_response({"success": 1, "routing_choice": self._nav_routing_choice(), "routing": self._nav_routing(),
+                              "online_map": self._nav_online_map()})
+
+  def _nav_online_map(self) -> str:
+    mode = self._nav_load_places().get("online_map")
+    return mode if mode in ONLINE_MAP_CHOICES else "outside"
 
   async def handle_nav_status(self, request):
     destination = self._nav_current_destination()
@@ -184,6 +201,8 @@ class NavigationMixin(PitStopBase):
       "metric": self.params.get_bool("IsMetric"),
       "routing": self._nav_routing(),
       "routing_choice": self._nav_routing_choice(),
+      "online_map": places.get("online_map") if places.get("online_map") in ONLINE_MAP_CHOICES else "outside",
+      "prime": (self.params.get("PrimeType") or 0) > 0,
       "mapbox_token_set": bool(self.params.get("NavMapboxToken")),
       "mapbox_token_masked": self._nav_mask_token(),
       "destination": destination,

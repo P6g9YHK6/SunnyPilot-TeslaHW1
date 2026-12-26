@@ -126,6 +126,19 @@ class TestHandlers(unittest.TestCase):
     with self.assertRaises(web.HTTPNotFound):
       asyncio.run(self.server.handle_nav_place(request("PUT", "/", place, {"slot": "garage"})))
 
+  def test_routing_and_online_map_are_kept_on_the_comma(self):
+    status = run(self.server.handle_nav_status(request("GET", "/api/nav/status")))
+    self.assertEqual("outside", status["online_map"])
+    result = run(self.server.handle_nav_routing(request("POST", "/", {"online_map": "never"})))
+    self.assertEqual("never", result["online_map"])
+    self.assertEqual("auto", result["routing_choice"])  # routing untouched
+    self.assertEqual("never", run(self.server.handle_nav_status(request("GET", "/")))["online_map"])
+    result = run(self.server.handle_nav_routing(request("POST", "/", {"routing": "offline"})))
+    self.assertEqual(("offline", "never"), (result["routing"], result["online_map"]))
+    for bad in ({}, {"online_map": "sometimes"}, {"routing": "carrier pigeon"}):
+      with self.assertRaises(web.HTTPBadRequest):
+        run(self.server.handle_nav_routing(request("POST", "/", bad)))
+
   def test_search_coordinates_skip_the_network(self):
     with mock.patch("urllib.request.urlopen") as urlopen:
       res = run(self.server.handle_nav_search(make_mocked_request("GET", "/api/nav/search?q=47.1,8.2")))
