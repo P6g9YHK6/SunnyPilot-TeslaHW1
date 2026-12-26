@@ -12,49 +12,36 @@ async function loadLogs() {
   if (logProc && (logSource === 'swaglog' || logSource === 'journal')) params.set('process', logProc);
   const container = document.getElementById('logs-list');
   if (!container) return;
-  container.innerHTML = '<p style="color:var(--text-muted)">Loading…</p>';
+  container.innerHTML = skeleton(8);
   try {
     logsData = await api('/api/logs?' + params.toString(), { silent: true });
     renderLogs(logsData);
   } catch (e) {
-    container.innerHTML = `<p style="color:var(--red)">Failed to load logs: ${escHtml(e.message || String(e))}</p>`;
+    container.innerHTML = emptyError(`Could not load this log: ${e.message || e}`, 'loadLogs()');
   }
 }
 
+const LOG_TONE = { DEBUG: ['idle', 'Debug'], INFO: ['info', 'Info'], WARNING: ['warn', 'Warning'], ERROR: ['bad', 'Error'], CRITICAL: ['bad', 'Critical'] };
+
+// every row opens to the whole message; the closed row shows its first line
 function renderLogs(entries) {
   const container = document.getElementById('logs-list');
   if (!container) return;
-  document.getElementById('log-count').textContent = `${entries.length} entries`;
-  if (!entries.length) {
-    container.innerHTML = '<p style="color:var(--text-muted)">No entries found.</p>';
-    updateProcSelect([]);
-    return;
-  }
+  document.getElementById('log-count').textContent = `${entries.length} line${entries.length === 1 ? '' : 's'}`;
   updateProcSelect(entries);
+  if (!entries.length) { container.innerHTML = emptyNone('Nothing in this log for these filters.'); return; }
   container.innerHTML = entries.map(e => {
-    const dt = e.ts ? new Date(e.ts * 1000).toLocaleTimeString() : '—';
-    const lvl = (e.level || 'INFO').toUpperCase();
-    const lvlCls = { DEBUG:'debug', INFO:'info', WARNING:'warn', ERROR:'error', CRITICAL:'crit' }[lvl] || 'info';
-    const proc = escHtml(e.process || '');
-    if (e.source === 'crash') {
-      const msgShort = escHtml((e.msg || '').split('\n').slice(0, 3).join(' ↵ ').slice(0, 200));
-      return `<div class="log-row log-crash" onclick="this.classList.toggle('expanded')">
-        <div class="log-row-head">
-          <span class="log-ts">${dt}</span>
-          <span class="log-badge log-badge-crit">CRASH</span>
-          <span class="log-proc">${escHtml(e.filename || '')}</span>
-          <span class="log-msg">${msgShort}</span>
-        </div>
-        <pre class="log-crash-body">${escHtml(e.msg || '')}</pre>
-      </div>`;
-    }
-    const msgShort = escHtml((e.msg || '').slice(0, 300));
-    return `<div class="log-row">
-      <span class="log-ts">${dt}</span>
-      <span class="log-badge log-badge-${lvlCls}">${lvl}</span>
-      <span class="log-proc">${proc}</span>
-      <span class="log-msg">${msgShort}</span>
-    </div>`;
+    const when = e.ts ? new Date(e.ts * 1000).toLocaleTimeString() : NA;
+    const crash = e.source === 'crash';
+    const [tone, word] = crash ? ['bad', 'Crash'] : (LOG_TONE[(e.level || 'INFO').toUpperCase()] || LOG_TONE.INFO);
+    const who = crash ? e.filename : e.process;
+    const msg = e.msg || '';
+    const first = msg.split('\n')[0];
+    return `<details class="log-row${crash ? ' log-crash' : ''}"><summary>
+        <span class="log-ts">${when}</span>${pill(tone, word)}
+        <span class="log-proc">${escHtml(who || '')}</span>
+        <span class="log-msg">${escHtml(first)}</span>
+      </summary><pre class="log-full">${escHtml(msg)}</pre></details>`;
   }).join('');
 }
 
@@ -63,7 +50,7 @@ function updateProcSelect(entries) {
   if (!sel) return;
   const cur = sel.value;
   const procs = [...new Set(entries.map(e => e.process).filter(Boolean))].sort();
-  sel.innerHTML = '<option value="">All services</option>' +
+  sel.innerHTML = '<option value="">All processes</option>' +
     procs.map(p => `<option value="${escHtml(p)}"${p === cur ? ' selected' : ''}>${escHtml(p)}</option>`).join('');
 }
 

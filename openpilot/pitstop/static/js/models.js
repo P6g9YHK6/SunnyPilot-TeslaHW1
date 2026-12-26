@@ -89,23 +89,22 @@ function stopModelsStatusPoll() {
   modelsStatusInterval = null;
 }
 
+// a notice only when something is unusual: driving (changes locked) or force offroad left on
 function renderModelsOffroadBanner() {
   const el = document.getElementById('models-offroad-banner');
   if (!el) return;
   const s = modelsStatus;
-  let cls, text, btn = '';
-  if (s.offroad_mode) {
-    cls = 'offroad-banner-on'; text = '&#9989; Force offroad is on: model changes unlocked';
-    btn = '<button class="btn btn-sm" onclick="setForceOffroad(false)">Turn off</button>';
-  } else if (s.is_offroad) {
-    cls = 'offroad-banner-on'; text = '&#9989; Parked: model changes unlocked';
-  } else {
-    cls = 'offroad-banner-off';
-    text = s.engaged ? '&#128664; Engaged: model changes are locked' : '&#128664; Onroad: model changes are locked until offroad';
-    if (!s.engaged) btn = '<button class="btn btn-sm btn-primary" onclick="confirmForceOffroad()">Force offroad</button>';
-  }
-  el.className = `offroad-banner models-offroad-banner ${cls}`;
-  el.innerHTML = `<span>${text}</span>${btn}`;
+  el.innerHTML = s.offroad_mode
+    ? notice('warn', 'Force offroad', 'openpilot will not drive until it is turned off.', ['Turn off', 'setForceOffroad(false)'])
+    : s.is_offroad ? ''
+    : notice('info', 'Driving', s.engaged ? 'Models can be changed once the car is parked.'
+      : 'Models can be changed once the car is parked, or with Force offroad in More.');
+  const more = document.getElementById('models-more');
+  if (more) more.innerHTML = menu('More', [
+    ['Refresh the list', 'refreshModelList()'],
+    modelsLocked() ? null : ['Delete unused downloads', 'clearModelCache()', 'bad'],
+    s.offroad_mode ? ['Turn off force offroad', 'setForceOffroad(false)'] : !s.is_offroad && !s.engaged ? ['Force offroad', 'confirmForceOffroad()'] : null,
+  ], { right: true });
 }
 
 function confirmForceOffroad() {
@@ -153,10 +152,10 @@ function renderModelSlots() {
     const b = (a.slots || {})[slot];
     const large = slot === 'chestnut';
     const name = b ? splitModelName(b) : { title: large ? 'None selected' : 'Built-in', date: '' };
-    const badge = slot === driver.slot ? `<span class="slot-badge slot-badge-on">${modelsStatus.is_offroad ? 'Will drive' : 'Driving'}</span>`
-      : large && !a.chestnutPresent ? '<span class="slot-badge slot-badge-warn">GPU not connected</span>'
-      : !b ? '' : large ? '<span class="slot-badge slot-badge-warn">GPU not ready</span>'
-      : `<span class="slot-badge">${driver.slot ? 'Backup' : 'Not used'}</span>`;
+    const badge = slot === driver.slot ? pill('ok', modelsStatus.is_offroad ? 'Will drive' : 'Driving')
+      : large && !a.chestnutPresent ? pill('idle', 'GPU not connected')
+      : !b ? '' : large ? pill('warn', 'GPU not ready')
+      : pill('idle', driver.slot ? 'Backup' : 'Not used');
     const shown = slot === modelsData.slot;
     return `<button class="model-slot${shown ? ' shown' : ''}" role="tab" aria-selected="${shown}" onclick="switchModelSlot('${slot}')">
       <div class="model-slot-head"><span class="model-slot-label">${MODEL_SLOTS[slot].label}</span>${badge}</div>
@@ -229,15 +228,11 @@ function modelChip(label, on, action, attrs = '') {
 }
 
 function updateModelsToolbar() {
-  const locked = modelsLocked();
-  const clear = document.getElementById('model-clear-cache-btn');
-  clear.disabled = locked;
-  clear.title = locked ? 'Requires offroad' : '';
   const f = modelsFilters[modelsData.slot];
   const picks = modelFacetPicks();
   const favs = modelsData.bundles.filter(b => modelsData.favorites.includes(b.ref)).length;
   const cached = modelsData.bundles.filter(b => b.isCached).length;
-  document.getElementById('model-search').placeholder = `Search ${MODEL_SLOTS[modelsData.slot].plural}…`;
+  document.getElementById('model-search').placeholder = `Search ${MODEL_SLOTS[modelsData.slot].plural}`;
   document.getElementById('model-bar').innerHTML =
     modelChip(`&#9733; Favorites <i>${favs}</i>`, f.fav, "toggleModelFlag('fav')") +
     modelChip(`&#10003; Downloaded <i>${cached}</i>`, f.cached, "toggleModelFlag('cached')") +
@@ -358,14 +353,14 @@ function renderModelList() {
   const f = modelsFilters[slot];
   const narrowed = f.fav || f.cached || modelFacetPicks().length > 0 || !!document.getElementById('model-search').value.trim();
   if (!modelsData.bundles.length) {
-    container.innerHTML = '<p style="color:var(--text-dim)">No models available. Try refreshing the list.</p>';
+    container.innerHTML = emptyNone('No model list yet. Refresh the list in More.');
     return;
   }
   const found = sortModels(modelsData.bundles.filter(b => modelMatches(b)));
   const count = `<div class="mdl-count"><span>${narrowed ? `${found.length} of ${modelsData.bundles.length}` : found.length} ${MODEL_SLOTS[slot].plural}</span>${
     narrowed ? '<button class="btn" onclick="clearModelFilters()">Clear filters</button>' : ''}</div>`;
   if (!found.length) {
-    container.innerHTML = `${count}<p style="color:var(--text-dim)">No model matches these filters.</p>`;
+    container.innerHTML = count + emptyNone('No model matches these filters.');
     return;
   }
   const selected = (modelsData.active.slots || {})[slot];
@@ -388,8 +383,8 @@ function renderModelList() {
 function defaultModelCard(slot, selected) {
   const large = slot === 'chestnut';
   const action = selected
-    ? `<button class="btn" ${modelsLocked() ? 'disabled title="Requires offroad"' : ''} onclick="selectDefaultModel()">${large ? 'Use none' : 'Use built-in'}</button>`
-    : '<span class="model-badge active-model">Selected</span>';
+    ? `<button class="btn" ${modelsLocked() ? 'disabled title="Only while parked"' : ''} onclick="selectDefaultModel()">${large ? 'Use none' : 'Use built-in'}</button>`
+    : pill('ok', 'Selected');
   return `<div class="model-item mdl-default${selected ? '' : ' model-item-active'}">
     <div class="model-item-info">
       <div class="model-item-name">${large ? 'No large model' : 'Built-in small model'}</div>
@@ -402,7 +397,7 @@ function modelCard(b, selected, usual) {
   const isFav = modelsData.favorites.includes(b.ref);
   const isCached = !!b.isCached;
   const locked = modelsLocked();
-  const lockedAttr = locked ? 'disabled title="Requires offroad"' : '';
+  const lockedAttr = locked ? 'disabled title="Only while parked"' : '';
   const { title, date } = splitModelName(b);
   // only what sets this model apart from the rest of the list
   const tags = modelTags(b).filter(t => !usual.has(t));
@@ -411,7 +406,7 @@ function modelCard(b, selected, usual) {
   const files = (b.models || []).map(m => m.artifact && m.artifact.fileName).filter(Boolean)
     .map(f => `<div class="model-file">${(b.cachedFiles || []).includes(f) ? '&#10003;' : '&middot;'} ${escHtml(f)}</div>`).join('');
   const primary = isActive
-    ? '<span class="model-badge active-model">Selected</span>'
+    ? pill('ok', 'Selected')
     : `<button class="btn ${isCached ? 'btn-primary' : 'btn-download'}" ${lockedAttr} onclick="selectModel(${b.index})">${isCached ? 'Use' : 'Download'}</button>`;
   const del = isCached && !isActive
     ? `<button class="btn btn-danger" ${lockedAttr} onclick="deleteModel(${b.index})">Delete</button>` : '';
@@ -423,7 +418,7 @@ function modelCard(b, selected, usual) {
       </div>
       <button class="fav-btn ${isFav ? 'active' : ''}" onclick="toggleFav(${b.index}, this)" aria-pressed="${isFav}" aria-label="Favorite">${isFav ? '★' : '☆'}</button>
     </div>
-    <div class="model-tags">${tags.map(t => `<span class="model-tag">${escHtml(t)}</span>`).join('')}${isCached ? '<span class="model-tag model-tag-ok">Downloaded</span>' : ''}</div>
+    <div class="model-tags">${tags.map(t => `<span class="model-tag">${escHtml(t)}</span>`).join('')}${isCached ? pill('ok', 'Downloaded') : ''}</div>
     <details class="model-details"><summary>Details</summary>
       <div class="model-detail-row"><span>Short name</span><span>${escHtml(b.internalName || '')}</span></div>
       <div class="model-detail-row"><span>Type</span><span>${modelTags(b).map(escHtml).join(', ')}</span></div>

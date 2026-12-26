@@ -5,35 +5,27 @@ const backupName = i => (backupList[i] || {}).name;
 
 async function loadBackups() {
   const container = document.getElementById('backup-list');
+  if (!backupList.length) container.innerHTML = skeleton(3);
   try {
-    const backups = await api('/api/backup');
-    backupList = backups;
-    if (!backups.length) {
-      container.innerHTML = '<p style="color:var(--text-dim)">No backups found.</p>';
+    backupList = await api('/api/backup', { silent: true });
+    if (!backupList.length) {
+      container.innerHTML = emptyNone('No backup yet. Create backup saves every setting to a file on the comma.');
       return;
     }
-    let html = '';
-    backups.forEach((b, i) => {
-      const date = new Date(b.mtime * 1000).toLocaleString();
-      const size = fmtSize(b.size);
-      const label = b.label || '';
-      html += `
-        <div class="backup-item${label ? ' has-label' : ''}">
-          <div class="info">
-            <div class="name">${label ? `${escHtml(label)} <span class="backup-fname">${escHtml(b.name)}</span>` : escHtml(b.name)}</div>
-            <div class="meta">${date} &middot; ${size}</div>
+    container.innerHTML = '<div class="c bk-list">' + backupList.map((b, i) => `
+        <div class="bk-row">
+          <div class="bk-info">
+            <div class="bk-name">${b.label ? escHtml(b.label) : `<code>${escHtml(b.name)}</code>`}</div>
+            <div class="bk-meta">${b.label ? `<code>${escHtml(b.name)}</code> · ` : ''}${new Date(b.mtime * 1000).toLocaleString()} · ${fmtSize(b.size)}</div>
           </div>
-          <div class="backup-actions-row">
-            <button class="btn btn-sm" onclick="setBackupLabel(${i})">Label</button>
-            <button class="btn btn-download btn-sm" onclick="downloadBackup(${i})">Download</button>
-            <button class="btn btn-primary btn-sm" onclick="restoreBackup(${i})">Restore</button>
-            <button class="btn btn-danger btn-sm" onclick="deleteBackup(${i})">Delete</button>
+          <div class="bk-actions">
+            <button class="btn btn-sm" onclick="downloadBackup(${i})">Download</button>
+            <button class="btn btn-sm" onclick="restoreBackup(${i})">Restore</button>
+            ${menu('More', [[b.label ? 'Change label' : 'Add a label', `setBackupLabel(${i})`], ['Delete', `deleteBackup(${i})`, 'bad']], { right: true, small: true, aria: 'More actions' })}
           </div>
-        </div>`;
-    });
-    container.innerHTML = html;
+        </div>`).join('') + '</div>';
   } catch (e) {
-    container.innerHTML = '<p style="color:var(--text-dim)">Could not load backups.</p>';
+    container.innerHTML = emptyError('Could not load the backups.', 'loadBackups()');
   }
 }
 
@@ -51,7 +43,7 @@ async function onBackupFileSelected(event) {
     toast('Backup uploaded: ' + res.name, 'success');
     loadBackups();
   } catch (e) {
-    toast('Upload failed: ' + (e.message || e), 'error');
+    toast('Upload did not work: ' + (e.message || e), 'error');
   }
   event.target.value = '';
 }
@@ -61,14 +53,14 @@ async function createBackup() {
     const res = await api('/api/backup/create', { method: 'POST' });
     toast('Backup created: ' + res.name, 'success');
     loadBackups();
-  } catch (e) { toast('Backup failed: ' + (e.message || e), 'error'); }
+  } catch (e) { toast('Backup not created: ' + (e.message || e), 'error'); }
 }
 
 async function setBackupLabel(i) {
   const name = backupName(i);
-  showModal('Label Backup', `
-    <p>Set a label for <b>${escHtml(name)}</b></p>
-    <input type="text" id="backup-label-input" class="param-edit-input" placeholder="My backup label" style="margin-top:0.5rem">
+  showModal('Backup label', `
+    <p>A name to recognize <code>${escHtml(name)}</code> by. Leave empty to remove it.</p>
+    <input type="text" id="backup-label-input" class="param-edit-input" placeholder="Before the winter tyres" value="${escHtml((backupList[i] || {}).label || '')}" style="margin-top:0.5rem">
   `, [
     { label: 'Cancel', cls: '' },
     { label: 'Save', action: `doSetBackupLabel(${i})`, cls: 'btn-primary' },
@@ -87,7 +79,7 @@ async function doSetBackupLabel(i) {
     });
     toast(label ? 'Label saved' : 'Label removed', 'success');
     loadBackups();
-  } catch (e) { toast('Failed to save label', 'error'); }
+  } catch (e) { toast('Label not saved', 'error'); }
 }
 
 async function downloadBackup(i) {
@@ -102,7 +94,7 @@ async function downloadBackup(i) {
 }
 
 async function restoreBackup(i) {
-  showModal('Restore Backup', `<p>Restore "<b>${escHtml(backupName(i))}</b>"?<br>This will overwrite current settings.</p>`, [
+  showModal('Restore this backup?', `<p><b>${escHtml(backupName(i))}</b> replaces the settings on the comma now.</p>`, [
     { label: 'Cancel', cls: '' },
     { label: 'Restore', action: `doRestoreBackup(${i})`, cls: 'btn-primary' },
   ]);
@@ -114,11 +106,11 @@ async function doRestoreBackup(i) {
     const res = await api('/api/backup/restore', { method: 'POST', body: JSON.stringify({ name }) });
     toast(`Restored ${res.restored} params`, 'success');
     loadBackups();
-  } catch (e) { if (!e.cancelled) toast('Restore failed', 'error'); }
+  } catch (e) { if (!e.cancelled) toast('Restore did not work', 'error'); }
 }
 
 async function deleteBackup(i) {
-  showModal('Delete Backup', `<p>Delete "<b>${escHtml(backupName(i))}</b>"? This cannot be undone.</p>`, [
+  showModal('Delete this backup?', `<p><b>${escHtml(backupName(i))}</b> is removed from the comma. This cannot be undone.</p>`, [
     { label: 'Cancel', cls: '' },
     { label: 'Delete', action: `doDeleteBackup(${i})`, cls: 'btn-danger' },
   ]);
@@ -130,5 +122,5 @@ async function doDeleteBackup(i) {
     await api(`/api/backup/${encodeURIComponent(name)}`, { method: 'DELETE' });
     toast(`Deleted ${name}`, 'success');
     loadBackups();
-  } catch (e) { toast('Delete failed', 'error'); }
+  } catch (e) { toast('Backup not deleted', 'error'); }
 }

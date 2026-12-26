@@ -36,13 +36,10 @@ function vhbAge(g) {
   return h < 48 ? `${h} h ago` : `${Math.floor(h / 24)} days ago`;
 }
 
-function vhbTemp(c) {
-  if (c == null) return '—';
-  return vehicleBody.isMetric ? `${c.toFixed(1)}°C` : `${(c * 9 / 5 + 32).toFixed(0)}°F`;
-}
+function vhbTemp(c) { return fmtTemp(c, APP.metric ? 1 : 0); }
 
 function vhbCard(id, ico, title, main, body, g, extraCls = '') {
-  const stamp = g == null ? '' : g.live ? '<span class="vhb-stamp live">live</span>' : `<span class="vhb-stamp">last seen ${vhbAge(g)}</span>`;
+  const stamp = g == null ? '' : g.live ? '<span class="c-stamp"><span class="stamp-live">Live</span></span>' : `<span class="c-stamp">Last seen ${vhbAge(g)}</span>`;
   return `<div class="vh-cap-head">${vhIcon(ico)}<div class="vhb-head-text"><div class="vh-cap-title">${title}</div>
     <div class="vh-cap-main">${main}</div></div>${stamp}</div><div class="vhb-body ${extraCls}">${body}</div>`;
 }
@@ -58,8 +55,7 @@ function renderVehicleBody() {
   sec.style.display = sup.body || vehicleBody.body.seen ? '' : 'none';
   if (sec.style.display === 'none') return;
   const live = document.getElementById('vh-body-live');
-  live.innerHTML = vehicleBody.onroad ? '<span class="vh-pulse"></span>Live' : 'Last known';
-  live.className = 'vh-live' + (vehicleBody.onroad ? ' on' : '');
+  live.innerHTML = vehicleBody.onroad ? '<span class="stamp-live">Live</span>' : 'Last known values';
   const grid = document.getElementById('vh-body');
   if (!grid.children.length) grid.innerHTML = VHB_CARDS.map(c => `<div class="vh-cap vhb-card" id="vhb-${c}"></div>`).join('');
   const b = vehicleBody.body;
@@ -82,11 +78,11 @@ function vhbThermo(label, c) {
 
 function vhbClimate(g) {
   if (!g || (g.cabin == null && g.outside == null)) {
-    return vhbCard('climate', 'thermo', 'Climate', '—', vhbWaiting('The cabin and outside temperatures show up once the car has been on.'), null);
+    return vhbCard('climate', 'thermo', 'Climate', NA, vhbWaiting('The cabin and outside temperatures show up once the car has been on.'), null);
   }
   const diff = g.cabin != null && g.outside != null ? g.cabin - g.outside : null;
   const note = diff == null ? '' : `<div class="vhb-note">${Math.abs(diff) < 1 ? 'Cabin at the outside temperature'
-    : `Cabin ${vehicleBody.isMetric ? Math.abs(diff).toFixed(1) + '°C' : (Math.abs(diff) * 9 / 5).toFixed(0) + '°F'} ${diff > 0 ? 'warmer' : 'cooler'} than outside`}</div>`;
+    : `Cabin ${APP.metric ? Math.abs(diff).toFixed(1) + ' °C' : (Math.abs(diff) * 9 / 5).toFixed(0) + ' °F'} ${diff > 0 ? 'warmer' : 'cooler'} than outside`}</div>`;
   return vhbCard('climate', 'thermo', 'Climate', `${vhbTemp(g.cabin)} inside`,
     vhbThermo('Inside', g.cabin) + vhbThermo('Outside', g.outside) + note, g);
 }
@@ -99,7 +95,7 @@ function vhbBar(label, frac, text, cls) {
 }
 
 function vhbDrive(g) {
-  if (!g) return vhbCard('drive', 'pedal', 'Pedals and motor', '—', vhbWaiting('Live while the car is on.'), null);
+  if (!g) return vhbCard('drive', 'pedal', 'Pedals and motor', NA, vhbWaiting('Live while the car is on.'), null);
   const gear = g.gear || 'unknown';
   const gears = ['park', 'reverse', 'neutral', 'drive'].map(x => `<span class="${gear === x ? 'on' : ''}">${x[0].toUpperCase()}</span>`).join('');
   const BRAKE_FULL_MM = 17;
@@ -108,17 +104,17 @@ function vhbDrive(g) {
   const tq = torque == null ? 0 : Math.max(-1, Math.min(1, torque / 400));
   const tqBar = `<div class="vhb-torque"><div class="vhb-torque-track"><i class="${tq < 0 ? 'regen' : ''}"
       style="left:${50 + Math.min(0, tq) * 50}%;width:${Math.abs(tq) * 50}%"></i><em></em></div>
-    <div class="vhb-torque-scale"><span>regen</span><b>${torque == null ? '—' : `${torque.toFixed(0)} Nm`}</b><span>drive</span></div></div>`;
+    <div class="vhb-torque-scale"><span>regen</span><b>${torque == null ? NA : `${torque.toFixed(0)} Nm`}</b><span>drive</span></div></div>`;
   const body = `<div class="vhb-drive">
-      ${vhbBar('Accelerator', g.accelPedal, g.accelPedal == null ? '—' : `${(g.accelPedal * 100).toFixed(0)}%`, 'accel')}
-      ${vhbBar('Brake', g.brakeStroke == null ? null : g.brakeStroke / BRAKE_FULL_MM, g.brakeStroke == null ? '—' : `${g.brakeStroke.toFixed(1)} mm`, 'brake' + (g.brakePressed ? ' pressed' : ''))}
+      ${vhbBar('Accelerator', g.accelPedal, g.accelPedal == null ? NA : `${(g.accelPedal * 100).toFixed(0)}%`, 'accel')}
+      ${vhbBar('Brake', g.brakeStroke == null ? null : g.brakeStroke / BRAKE_FULL_MM, g.brakeStroke == null ? NA : `${g.brakeStroke.toFixed(1)} mm`, 'brake' + (g.brakePressed ? ' pressed' : ''))}
       <div class="vhb-motor">
         <div class="vhb-gears">${gears}</div>
         ${tqBar}
-        <div class="vh-cap-row"><span>Motor</span><b>${g.motorRpm == null ? '—' : `${Math.round(g.motorRpm).toLocaleString()} rpm`}</b></div>
+        <div class="vh-cap-row"><span>Motor</span><b>${g.motorRpm == null ? NA : `${Math.round(g.motorRpm).toLocaleString()} rpm`}</b></div>
         <div class="vh-cap-row"><span>Speed</span><b>${vhSpeed(g.vEgo)}</b></div>
       </div></div>`;
-  return vhbCard('drive', 'pedal', 'Pedals and motor', gear === 'unknown' ? '—' : humanizeJs(gear), body, g);
+  return vhbCard('drive', 'pedal', 'Pedals and motor', gear === 'unknown' ? NA : humanizeJs(gear), body, g);
 }
 
 /* ---- parking sensors: a fan of six wedges per bumper, wrapping round the corners ---- */
@@ -159,7 +155,7 @@ function vhbNearest(list) {
 
 function vhbParking(g) {
   if (!g || (!g.front.length && !g.rear.length)) {
-    return vhbCard('parking', 'sonar', 'Parking sensors', '—', vhbWaiting('Live while the car is on.'), null);
+    return vhbCard('parking', 'sonar', 'Parking sensors', NA, vhbWaiting('Live while the car is on.'), null);
   }
   const svg = `<svg class="vhb-fan" viewBox="0 0 348 250" aria-hidden="true">
     ${vhbFan(g.front, true)}${vhbFan(g.rear, false)}
@@ -178,7 +174,7 @@ function vhbParking(g) {
 /* ---- blind spots: the side corner sensors, red when the blinker points at an occupied lane ---- */
 function vhbBlind(g) {
   if (!g || g.blindLeft == null) {
-    return vhbCard('blind', 'lanes', 'Blind spots', '--', vhbWaiting('Live while the car is on.'), null);
+    return vhbCard('blind', 'lanes', 'Blind spots', NA, vhbWaiting('Live while the car is on.'), null);
   }
   const side = (name, occ, blink) => {
     const cls = occ && blink ? 'near' : occ ? 'mid' : 'clear';
@@ -202,7 +198,7 @@ function vhbHeightButtons(key, value, enabled) {
 
 function vhbRide(g, config, ah, supported) {
   const noAir = config && config.valid && !config.airSuspension;
-  if (!supported && !g) return vhbCard('ride', 'height', 'Air suspension', '—', vhbWaiting('Auto Height is for the Tesla HW1 cars.'), null);
+  if (!supported && !g) return vhbCard('ride', 'height', 'Air suspension', NA, vhbWaiting('Auto Height is for the Tesla HW1 cars.'), null);
   if (noAir) return vhbCard('ride', 'height', 'Air suspension', 'Coil springs', vhbWaiting('This car has no air suspension, so Auto Height has nothing to do.'), config);
   const picked = g && g.screen ? VHB_HEIGHT_NAME[g.screen] : null;
   // where the body sits: the last height asked for, by the driver or by Auto Height
@@ -251,7 +247,7 @@ async function vhbSetHeight(key, value) {
 
 /* ---- car GPS ---- */
 function vhbGps(g) {
-  if (!g || !g.valid) return vhbCard('gps', 'pin', "Car's GPS", '—', vhbWaiting("The car's own position shows up once it has a fix."), null);
+  if (!g || !g.valid) return vhbCard('gps', 'pin', "Car's GPS", NA, vhbWaiting("The car's own position shows up once it has a fix."), null);
   const b = g.bearing;
   const compass = `<svg class="vhb-compass" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34"/>
     <text x="40" y="15">N</text><text x="68" y="44">E</text><text x="40" y="74">S</text><text x="12" y="44">W</text>
@@ -261,24 +257,19 @@ function vhbGps(g) {
   const body = `<div class="vhb-gps">${compass}<div class="vhb-gps-rows">
     <div class="vh-cap-row"><span>Latitude</span><b>${lat}</b></div>
     <div class="vh-cap-row"><span>Longitude</span><b>${lon}</b></div>
-    <div class="vh-cap-row"><span>Heading</span><b>${b == null ? '—' : `${Math.round(b)}°`}</b></div>
-    <div class="vh-cap-row"><span>Accuracy</span><b>${g.accuracy == null ? '—' : `± ${g.accuracy.toFixed(0)} m`}</b></div>
+    <div class="vh-cap-row"><span>Heading</span><b>${b == null ? NA : `${Math.round(b)}°`}</b></div>
+    <div class="vh-cap-row"><span>Accuracy</span><b>${g.accuracy == null ? NA : `± ${fmtLen(g.accuracy)}`}</b></div>
     <a class="btn btn-sm" target="_blank" rel="noopener noreferrer"
       href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}">Open on a map</a></div></div>`;
   return vhbCard('gps', 'pin', "Car's GPS", g.live ? 'Fix' : 'Last position', body, g);
 }
 
 /* ---- the car's build ---- */
-function vhbFlag(cc) {
-  if (!/^[A-Z]{2}$/.test(cc || '')) return '';
-  return String.fromCodePoint(...[...cc].map(c => 0x1F1E6 + c.charCodeAt(0) - 65));
-}
-
 function vhbConfig(g) {
-  if (!g || !g.valid) return vhbCard('config', 'build', 'Build', '—', vhbWaiting("The car's configuration shows up once it has been on."), null);
+  if (!g || !g.valid) return vhbCard('config', 'build', 'Build', NA, vhbWaiting("The car's configuration shows up once it has been on."), null);
   const body = `<div class="vh-cap-row"><span>Drivetrain</span><b>${g.dualMotor ? 'Dual motor, all wheel drive' : 'Rear motor, rear wheel drive'}</b></div>
     <div class="vh-cap-row"><span>Suspension</span><b>${g.airSuspension ? 'Air (adjustable height)' : 'Coil springs'}</b></div>
     <div class="vh-cap-row"><span>Steering wheel</span><b>${g.rightHandDrive ? 'Right' : 'Left'}</b></div>
-    <div class="vh-cap-row"><span>Market</span><b>${g.country ? `${vhbFlag(g.country)} ${escHtml(g.country)}` : '—'}</b></div>`;
+    <div class="vh-cap-row"><span>Market</span><b>${g.country ? escHtml(g.country) : NA}</b></div>`;
   return vhbCard('config', 'build', 'Build', g.dualMotor ? 'Dual motor' : 'Rear motor', body, g);
 }

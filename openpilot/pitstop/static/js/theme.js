@@ -1,24 +1,21 @@
 /* ============ THEME ============ */
 const THEMES = ['dark', 'light', 'hc'];
-const THEME_ICONS = { dark: '☾', light: '☀', hc: '◈' };
-const THEME_LABELS = { dark: 'Dark', light: 'Light', hc: 'High Contrast' };
 
 function applyTheme(t) {
+  if (!THEMES.includes(t)) t = 'dark';
   document.documentElement.dataset.theme = t;
-  const btn = document.getElementById('theme-cycle-btn');
-  if (btn) {
-    btn.textContent = THEME_ICONS[t];
-    btn.title = `Theme: ${THEME_LABELS[t]} — tap to cycle`;
-  }
+  document.querySelectorAll('[data-theme-pick]').forEach(b => {
+    const on = b.dataset.themePick === t;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-checked', on);
+    b.setAttribute('role', 'radio');
+  });
 }
 
-function cycleTheme() {
-  const current = document.documentElement.dataset.theme || 'dark';
-  const next = THEMES[(THEMES.indexOf(current) + 1) % THEMES.length];
-  localStorage.setItem('pitstop_theme', next);
-  applyTheme(next);
+function setTheme(t) {
+  localStorage.setItem('pitstop_theme', t);
+  applyTheme(t);
 }
-
 /* ---------- Init ---------- */
 (function restoreSettings() {
   const theme = localStorage.getItem('pitstop_theme') || 'dark';

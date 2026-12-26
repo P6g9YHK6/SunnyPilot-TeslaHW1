@@ -9,188 +9,154 @@
 <body>
   <nav id="nav">
     <div class="nav-brand">PitStop</div>
-    <button class="nav-hamburger" id="nav-hamburger" onclick="toggleNavMenu()" aria-label="Menu">&#9776;</button>
+    <button class="nav-hamburger" id="nav-hamburger" onclick="toggleNavMenu()" aria-label="Menu" aria-controls="nav-links">&#9776;</button>
     <div class="nav-links" id="nav-links">
-      <button class="nav-btn" data-page="dashboard">Dashboard</button>
+      <span class="nav-grp">Car</span>
       <button class="nav-btn" data-page="cockpit">Cockpit</button>
-      <button class="nav-btn" data-page="settings">Settings</button>
-      <button class="nav-btn" data-page="models">Models</button>
       <button class="nav-btn" data-page="vehicle">Vehicle</button>
       <button class="nav-btn" data-page="navigate">Navigate</button>
+      <span class="nav-sep" aria-hidden="true"></span>
+      <span class="nav-grp">Device</span>
+      <button class="nav-btn" data-page="dashboard">Dashboard</button>
+      <button class="nav-btn" data-page="settings">Settings</button>
+      <button class="nav-btn" data-page="models">Models</button>
       <button class="nav-btn" data-page="maps">Maps</button>
-      <button class="nav-btn" data-page="backup">Backups</button>
-      <button class="nav-btn" data-page="params">Params</button>
-      <button class="nav-btn" data-page="logs">Log <span id="nav-logs-badge" class="nav-err-badge hidden"></span></button>
-      <a class="nav-btn" href="/docs" target="_blank">API</a>
-      <div class="nav-menu-tools">
-        <button class="nav-refresh-btn font-scale-btn" onclick="adjFont(-0.1)" title="Decrease font size">A−</button>
-        <button class="nav-refresh-btn font-scale-btn" onclick="adjFont(0.1)" title="Increase font size">A+</button>
-        <button class="nav-refresh-btn" onclick="resetWebUI()" title="Reset Web UI">&#128465;</button>
-      </div>
+      <span class="nav-sep" aria-hidden="true"></span>
+      <details class="menu nav-tools" id="nav-tools">
+        <summary class="nav-btn" id="nav-tools-btn">Tools <span id="nav-tools-badge" class="nav-err-badge hidden"></span> <span aria-hidden="true">&#9662;</span></summary>
+        <div class="menu-list" role="menu">
+          <button type="button" role="menuitem" class="menu-i" data-page="backup">Backups</button>
+          <button type="button" role="menuitem" class="menu-i" data-page="params">Params</button>
+          <button type="button" role="menuitem" class="menu-i" data-page="logs">Logs <span id="nav-logs-badge" class="nav-err-badge hidden"></span></button>
+          <a role="menuitem" class="menu-i" href="/docs" target="_blank" rel="noopener">API docs</a>
+        </div>
+      </details>
     </div>
-    <div class="nav-refresh">
-      <button class="nav-refresh-btn font-scale-btn" id="font-dec-btn" onclick="adjFont(-0.1)" title="Decrease font size">A−</button>
-      <button class="nav-refresh-btn font-scale-btn" id="font-inc-btn" onclick="adjFont(0.1)" title="Increase font size">A+</button>
-      <button class="nav-refresh-btn" id="theme-cycle-btn" onclick="cycleTheme()" title="Toggle theme">&#9775;</button>
-      <button class="nav-refresh-btn" id="refresh-now-btn" onclick="refreshNow()" title="Refresh now">&#8635;</button>
-      <button class="nav-refresh-btn" id="reset-ui-btn" onclick="resetWebUI()" title="Reset Web UI">&#128465;</button>
+    <div class="nav-right">
+      <span id="nav-drive" class="nav-drive" aria-live="polite"></span>
+      <details class="menu menu-r" id="nav-view">
+        <summary class="nav-btn nav-aa" aria-label="View options">Aa <span aria-hidden="true">&#9662;</span></summary>
+        <div class="menu-list" role="menu">
+          <div class="menu-row"><span>Text size</span>
+            <button type="button" class="btn btn-sm" onclick="adjFont(-0.1)" aria-label="Smaller text">A&minus;</button>
+            <button type="button" class="btn btn-sm" onclick="adjFont(0.1)" aria-label="Larger text">A+</button></div>
+          <div class="menu-row"><span>Theme</span>
+            <div class="seg seg-sm" role="radiogroup" aria-label="Theme" id="theme-seg">
+              <button type="button" class="seg-btn" data-theme-pick="dark" onclick="setTheme('dark')">Dark</button>
+              <button type="button" class="seg-btn" data-theme-pick="light" onclick="setTheme('light')">Light</button>
+              <button type="button" class="seg-btn" data-theme-pick="hc" onclick="setTheme('hc')">High contrast</button>
+            </div></div>
+          <button type="button" role="menuitem" class="menu-i menu-bad" onclick="this.closest('details').open=false;resetWebUI()">Reset web UI</button>
+        </div>
+      </details>
     </div>
   </nav>
   <div id="conn-banner" class="conn-banner hidden" role="status" aria-live="polite"></div>
 
-  <div id="web-version-banner" onclick="location.reload(true)" style="
-    cursor:pointer;text-align:center;padding:6px 12px;font-size:0.8rem;font-weight:600;
-    background:var(--warn,#b8860b);color:#fff;display:none;
-  ">&#9888; New UI version available — click to reload</div>
+  <button type="button" id="web-version-banner" class="web-version-banner" onclick="location.reload()" hidden>A new version of PitStop is on the comma: reload the page</button>
 
   <main id="main">
     <div id="page-dashboard" class="page active">
-      <h1>Dashboard</h1>
+      <header class="ph">
+        <div><h1>Dashboard</h1><p class="ph-sub">The comma itself: software, driving model, hardware and connection</p></div>
+        <div class="ph-side"><span class="ph-stamp" id="dash-stamp"></span><span id="dash-power"></span></div>
+      </header>
+      <div class="notices" id="dash-attention"></div>
       <div class="dash-strip" id="dash-strip"></div>
-      <div class="cards dash-masonry">
-        <div class="card" id="card-device">
-          <h3>Interceptor</h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card" id="card-capabilities">
-          <h3>Capabilities</h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card" id="card-model">
-          <h3>Active Model</h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card" id="card-telemetry">
-          <h3>Vehicle</h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card" id="card-system">
-          <h3>Device</h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card" id="card-gpu">
-          <h3>GPU</h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card" id="card-gps">
-          <h3>GPS</h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card" id="card-calibration">
-          <h3>Calibration</h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card" id="card-network">
-          <h3>Network</h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card" id="card-sunnylink">
-          <h3>Sunnylink</h3>
-          <div class="card-body">Loading...</div>
+
+      <div class="sect-h"><h2>Software and model</h2></div>
+      <div class="grid">
+        <div id="dc-software"></div>
+        <div id="dc-model"></div>
+      </div>
+
+      <div class="sect-h"><h2>Hardware</h2></div>
+      <div class="grid">
+        <div id="dc-compute" class="span2"></div>
+        <div id="dc-storage"></div>
+        <div id="dc-gps"></div>
+        <div class="span2">
+          <article class="c" id="dc-cameras">
+            <header class="c-head"><span class="c-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3z"/></svg></span>
+              <h3>Cameras</h3><span id="dc-cam-pill"></span>
+              <button type="button" class="btn btn-sm" id="ck-cam-toggle" onclick="ckCamToggle()">Show cameras</button></header>
+            <p class="c-text" id="ck-cam-note">Off. Show cameras to see the front, wide and inside cameras.</p>
+            <div class="ck-cam-grid" id="ck-cam-grid" hidden>
+              <figure class="ck-cam" data-cam="road">
+                <img alt="Front camera">
+                <span class="ck-cam-msg">Loading</span>
+                <figcaption><span>Front</span><button type="button" class="btn btn-sm" onclick="ckCamFull(this)">Full screen</button></figcaption>
+              </figure>
+              <figure class="ck-cam" data-cam="wide">
+                <img alt="Wide camera">
+                <span class="ck-cam-msg">Loading</span>
+                <figcaption><span>Wide</span><button type="button" class="btn btn-sm" onclick="ckCamFull(this)">Full screen</button></figcaption>
+              </figure>
+              <figure class="ck-cam" data-cam="driver">
+                <img alt="Inside camera">
+                <span class="ck-cam-msg">Loading</span>
+                <figcaption><span>Inside</span><button type="button" class="btn btn-sm" onclick="ckCamFull(this)">Full screen</button></figcaption>
+              </figure>
+            </div>
+          </article>
         </div>
       </div>
-      <div class="cards">
-        <div class="card card-wide" id="card-health">
-          <h3>System Health <span id="health-summary-badge"></span></h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card card-wide" id="card-diag">
-          <h3>Services <span id="diag-summary-badge"></span></h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card card-wide" id="card-storage">
-          <h3>Storage</h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card card-wide" id="card-processes">
-          <h3>Processes</h3>
-          <div class="card-body">Loading...</div>
-        </div>
+
+      <div class="sect-h"><h2>Connection</h2></div>
+      <div class="grid">
+        <div id="dc-net"></div>
+        <div id="dc-hotspot"></div>
+      </div>
+
+      <div class="sect-h"><h2>Processes</h2></div>
+      <div class="grid">
+        <div id="dc-proc" class="span-all"></div>
       </div>
     </div>
 
     <div id="page-vehicle" class="page">
-      <h1>Vehicle</h1>
-      <p class="page-desc">What car this is, what openpilot can do with it, and whether the driving side is ready</p>
+      <header class="ph">
+        <div><h1>Vehicle</h1><p class="ph-sub">The car: what it is, whether openpilot is ready to engage, and what it reports about itself</p></div>
+      </header>
       <div id="vehicle-content">
-        <div id="vehicle-current">
-          <div class="vh-hero" id="vh-hero"><div class="vh-loading">Loading...</div></div>
-        </div>
-        <div class="vehicle-selector" id="vehicle-selector" style="display:none">
-          <div class="vehicle-selector-header">
-            <h3>Select Vehicle</h3>
-            <button class="btn btn-sm" onclick="closeVehicleSelector()">Cancel</button>
-          </div>
-          <div class="search-wrap">
-            <input type="text" id="vehicle-search" placeholder="Search vehicles..." oninput="filterVehicles()">
-            <button class="search-clear" id="vehicle-search-clear" onclick="clearVehicleSearch()">&#10005;</button>
-          </div>
-          <div class="vehicle-list" id="vehicle-list"></div>
-        </div>
+        <div class="vh-hero" id="vh-hero"><div class="skel"><span></span><span></span><span></span></div></div>
 
-        <div class="vh-section-head">
-          <h2>Drive-side diagnostics</h2>
-          <span class="vh-live" id="vh-live"></span>
-        </div>
+        <div class="sect-h"><h2>Ready to engage?</h2><span id="vh-live"></span></div>
         <div class="vh-ready" id="vh-ready"></div>
 
         <div id="vh-body-section" style="display:none">
-          <div class="vh-section-head">
-            <h2>From the car</h2>
-            <span class="vh-live" id="vh-body-live"></span>
-          </div>
+          <div class="sect-h"><h2>From the car</h2><span id="vh-body-live"></span></div>
           <div class="vh-caps vhb-grid" id="vh-body"></div>
         </div>
 
-        <div class="vh-section-head"><h2>Capabilities</h2></div>
+        <div class="sect-h"><h2>Capabilities</h2><span>What openpilot can do with this car</span></div>
         <div class="vh-caps" id="vh-caps"></div>
 
-        <div class="vh-section-head"><h2>Fingerprint</h2></div>
+        <div class="sect-h"><h2>How the car was recognized</h2></div>
         <div class="vh-fp" id="vh-fp"></div>
-
-        <details class="vh-ign">
-          <summary>Ignition troubleshooting</summary>
-          <div class="fp-tree" id="ignition-tree"></div>
-          <div class="ignition-workflow" id="ignition-workflow"></div>
-        </details>
       </div>
     </div>
 
     <div id="page-maps" class="page">
-      <h1>Maps</h1>
-      <p class="page-desc">Offline map data for navigation</p>
-      <div id="maps-content">
-        <div class="map-version">
-          <span class="label">Mapd Version</span>
-          <span class="value" id="map-version">Loading...</span>
+      <header class="ph">
+        <div><h1>Maps</h1><p class="ph-sub">The offline map on the comma: speed limits, curves, offline routing and the onroad map. Navigation itself is on Navigate.</p></div>
+      </header>
+      <div class="grid"><div id="map-installed" class="span2"></div></div>
+
+      <div class="sect-h"><h2>Countries</h2><span>One region at a time; a new download replaces the old one</span></div>
+      <div class="search-wrap search-wrap--full">
+        <input type="text" id="map-country-search" placeholder="Search countries" oninput="filterMapCountries()" aria-label="Search countries">
+        <button class="search-clear" id="map-country-search-clear" onclick="clearMapCountrySearch()" title="Clear the search" aria-label="Clear the search">&#10005;</button>
+      </div>
+      <div class="c map-list" id="map-country-list"></div>
+
+      <div id="map-state-section" hidden>
+        <div class="sect-h"><h2>United States</h2><span>The US is loaded one state at a time</span></div>
+        <div class="search-wrap search-wrap--full">
+          <input type="text" id="map-state-search" placeholder="Search states" oninput="filterMapStates()" aria-label="Search states">
+          <button class="search-clear" id="map-state-search-clear" onclick="clearMapStateSearch()" title="Clear the search" aria-label="Clear the search">&#10005;</button>
         </div>
-        <div class="map-section" id="map-download-section">
-          <h3>Offline Maps</h3>
-          <div class="map-size-row" style="margin-bottom:0.75rem">
-            <span id="map-size">Calculating...</span>
-          </div>
-          <div class="search-wrap search-wrap--full" style="margin-bottom:0.5rem">
-            <input type="text" id="map-country-search" placeholder="Search countries…" oninput="filterMapCountries()">
-            <button class="search-clear" id="map-country-search-clear" onclick="clearMapCountrySearch()" title="Clear search">&#10005;</button>
-          </div>
-          <div id="map-country-list"></div>
-          <div id="map-state-section" style="display:none">
-            <h4 style="margin:1rem 0 0.5rem;font-size:0.85rem">State / Region</h4>
-            <div class="search-wrap search-wrap--full" style="margin-bottom:0.5rem">
-              <input type="text" id="map-state-search" placeholder="Search states…" oninput="filterMapStates()">
-              <button class="search-clear" id="map-state-search-clear" onclick="clearMapStateSearch()" title="Clear search">&#10005;</button>
-            </div>
-            <div id="map-state-list"></div>
-          </div>
-        </div>
-        <div class="map-progress" id="map-progress" style="display:none">
-          <h3>Downloading Map</h3>
-          <div class="progress-bar"><div class="progress-fill" id="map-progress-fill"></div></div>
-          <div class="progress-text" id="map-progress-text">0%</div>
-        </div>
-        <div class="map-last-checked">
-          <span>Last checked: </span><span id="map-last-checked">Never</span>
-        </div>
+        <div class="c map-list" id="map-state-list"></div>
       </div>
     </div>
 
@@ -198,25 +164,33 @@
       <div class="nv" id="nv">
         <div class="nv-map" id="nav-map"></div>
         <div class="nv-map-msg" id="nv-map-msg" hidden></div>
-        <div class="nv-map-loading" id="nv-map-loading" hidden><span class="nv-spin"></span>Loading map…</div>
-        <div class="nv-top">
-          <button class="nv-pill" id="nv-tesla-pill" onclick="nvOpen('settings')">Tesla</button>
-          <div class="nv-top-gap"></div>
-          <button class="nv-fab" id="nv-recenter" onclick="nvRecenter()" aria-label="Show the car" title="Show the car">&#10148;</button>
+        <div class="nv-map-loading" id="nv-map-loading" hidden><span class="spin"></span>Loading the map</div>
+        <div class="nv-mapbtns">
+          <button class="nv-fab" id="nv-recenter" onclick="nvRecenter()" aria-label="Show the car" title="Show the car"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 2l7 19-7-4-7 4z"/></svg></button>
+          <button class="nv-fab" onclick="nvZoom(1)" aria-label="Zoom in" title="Zoom in">+</button>
+          <button class="nv-fab" onclick="nvZoom(-1)" aria-label="Zoom out" title="Zoom out">&minus;</button>
         </div>
         <section class="nv-panel" id="nv-panel" data-snap="mid" aria-label="Navigation">
           <div class="nv-grip" id="nv-grip" role="button" tabindex="0" aria-label="Resize the panel"><span></span></div>
+          <header class="nv-head">
+            <div class="nv-grow">
+              <div class="nv-head-line"><h1>Navigate</h1><span id="nv-tesla-pill"></span></div>
+              <div class="nv-head-sub" id="nv-source"></div>
+            </div>
+            <button class="btn btn-icon" onclick="nvOpen('settings')" aria-label="Navigation settings" title="Navigation settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
+          </header>
           <div class="nv-scroll" id="nv-scroll">
-            <div id="nv-notice"></div>
+            <div id="nv-notice" class="notices"></div>
             <div class="nv-view" id="nv-view-home">
               <div id="nv-trip"></div>
-              <div id="nv-car"></div>
-              <div class="nv-search">
-                <span class="nv-search-icon" aria-hidden="true">&#9906;</span>
-                <input type="search" id="nav-search" placeholder="Street, coordinates or a map link" enterkeyhint="search" autocomplete="off"
+              <div class="srch nv-srch">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                <input type="search" id="nav-search" placeholder="Street, coordinates or a map link" enterkeyhint="search" autocomplete="off" aria-label="Search for a place"
                        oninput="nvSearchSoon()" onkeydown="if(event.key==='Enter')nvSearch(false)">
-                <button class="nv-search-clear" id="nv-search-clear" onclick="nvClearSearch()" aria-label="Clear the search" hidden>&#10005;</button>
+                <button class="btn btn-icon" id="nv-search-clear" onclick="nvClearSearch()" aria-label="Clear the search" hidden>&#10005;</button>
               </div>
+              <div class="chips" id="nv-chips"></div>
+              <div id="nv-car"></div>
               <div id="nv-results"></div>
               <div id="nv-places"></div>
             </div>
@@ -228,7 +202,9 @@
     </div>
 
     <div id="page-cockpit" class="page">
-      <h1 class="ck-title">Cockpit</h1>
+      <header class="ph">
+        <div><h1>Cockpit</h1><p class="ph-sub">Live driving: instruments, drive graphs and what openpilot is doing</p></div>
+      </header>
 
       <section class="ck-bezel">
         <i class="ck-screw tl"></i><i class="ck-screw tr"></i><i class="ck-screw bl"></i><i class="ck-screw br"></i>
@@ -264,74 +240,38 @@
 
       <section class="ck-summary" id="ck-summary"></section>
 
-      <h2 class="ck-systems-title">Systems</h2>
-      <div class="cards">
-        <div class="card ck-cam-card" id="card-cockpit-cameras">
-          <h3>Cameras <button class="btn btn-sm" id="ck-cam-toggle" onclick="ckCamToggle()">Show cameras</button></h3>
-          <div class="card-body">
-            <p class="ck-cam-note" id="ck-cam-note">Off. Tap Show cameras to see the front, wide and inside cameras.</p>
-            <div class="ck-cam-grid" id="ck-cam-grid" hidden>
-            <figure class="ck-cam" data-cam="road">
-              <img alt="Front camera">
-              <span class="ck-cam-msg">Loading</span>
-              <figcaption><span>Front</span><button class="btn btn-sm" onclick="ckCamFull(this)">Full screen</button></figcaption>
-            </figure>
-            <figure class="ck-cam" data-cam="wide">
-              <img alt="Wide camera">
-              <span class="ck-cam-msg">Loading</span>
-              <figcaption><span>Wide</span><button class="btn btn-sm" onclick="ckCamFull(this)">Full screen</button></figcaption>
-            </figure>
-            <figure class="ck-cam" data-cam="driver">
-              <img alt="Inside camera">
-              <span class="ck-cam-msg">Loading</span>
-              <figcaption><span>Inside</span><button class="btn btn-sm" onclick="ckCamFull(this)">Full screen</button></figcaption>
-            </figure>
-            </div>
-          </div>
-        </div>
-        <div class="card" id="card-cockpit-speeds">
-          <h3>Speeds</h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card" id="card-cockpit-speed-limits">
-          <h3>Speed Limits</h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card" id="card-cockpit-params">
-          <h3>Live Parameters</h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card" id="card-cockpit-pose">
-          <h3>Pose / Velocity</h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card" id="card-cockpit-driver">
-          <h3>Driver</h3>
-          <div class="card-body">Loading...</div>
-        </div>
-        <div class="card" id="card-cockpit-state">
-          <h3>System State</h3>
-          <div class="card-body">Loading...</div>
-        </div>
+      <div class="sect-h"><h2>Systems</h2><span>What openpilot plans, decides and has learned while driving</span></div>
+      <div class="grid">
+        <div id="ck-planner"></div>
+        <div id="ck-state"></div>
+        <div id="ck-learned"></div>
+        <div id="ck-driver"></div>
       </div>
     </div>
 
     <div id="page-settings" class="page">
-      <h1>Settings</h1>
-      <div class="settings-toolbar">
-        <div class="search-wrap">
-          <input type="text" id="settings-search" placeholder="Search settings…" oninput="onSettingsSearchInput()">
-          <button class="search-clear" id="settings-search-clear" onclick="clearSettingsSearch()" title="Clear search">&#10005;</button>
+      <header class="ph">
+        <div><h1>Settings</h1><p class="ph-sub">The sunnypilot settings, the same ones as on the comma screen</p></div>
+        <div class="ph-side">
+          <div class="search-wrap">
+            <input type="text" id="settings-search" placeholder="Search settings" oninput="onSettingsSearchInput()" aria-label="Search settings">
+            <button class="search-clear" id="settings-search-clear" onclick="clearSettingsSearch()" title="Clear the search" aria-label="Clear the search">&#10005;</button>
+          </div>
+          <span id="settings-search-count" class="ph-stamp"></span>
         </div>
-        <span id="settings-search-count"></span>
+      </header>
+      <div id="settings-lock"></div>
+      <div class="settings-layout">
+        <nav id="settings-nav" class="settings-nav" aria-label="Settings sections"></nav>
+        <div id="settings-panels"><div class="skel"><span></span><span></span><span></span><span></span></div></div>
       </div>
-      <nav id="settings-nav" class="settings-nav" aria-label="Settings sections"></nav>
-      <div id="settings-panels">Loading settings...</div>
     </div>
 
     <div id="page-models" class="page">
-      <h1>Driving models</h1>
-
+      <header class="ph">
+        <div><h1>Models</h1><p class="ph-sub">The driving model openpilot uses: a small one on the comma and a large one on an external GPU</p></div>
+        <div class="ph-side" id="models-more"></div>
+      </header>
       <div id="models-offroad-banner"></div>
       <p class="mdl-driver" id="model-driver"></p>
       <div class="model-slots" id="model-slots" role="tablist" aria-label="Model size"></div>
@@ -355,58 +295,56 @@
 
       <div id="model-list"></div>
 
-      <div class="model-toolbar">
-        <button class="btn" onclick="refreshModelList()">Refresh list</button>
-        <button class="btn btn-danger" id="model-clear-cache-btn" onclick="clearModelCache()">Delete unused downloads</button>
-      </div>
     </div>
 
     <div id="page-params" class="page">
-      <h1>Parameter Explorer</h1>
-      <div class="param-toolbar">
-        <input type="text" id="param-search" placeholder="Search params..." oninput="filterParams()">
-        <span id="param-count"></span>
-      </div>
-      <div id="params-list">Loading params...</div>
+      <header class="ph">
+        <div><h1>Params</h1><p class="ph-sub">Every value openpilot keeps on the comma. Tap a row to edit it; settings are safer changed on Settings.</p></div>
+        <div class="ph-side">
+          <div class="search-wrap"><input type="text" id="param-search" placeholder="Search params" oninput="filterParams()" aria-label="Search params"></div>
+          <span id="param-count" class="ph-stamp"></span>
+        </div>
+      </header>
+      <div id="params-list"></div>
     </div>
 
     <div id="page-backup" class="page">
-      <h1>Backup & Restore</h1>
-      <div class="backup-actions">
-        <button class="btn btn-primary" onclick="createBackup()">Create Backup</button>
-        <button class="btn btn-sm" onclick="uploadBackup()">Upload Backup</button>
-        <input type="file" id="backup-file-input" accept=".json" style="display:none" onchange="onBackupFileSelected(event)">
-      </div>
-      <div id="backup-list">Loading backups...</div>
+      <header class="ph">
+        <div><h1>Backups</h1><p class="ph-sub">Saved copies of every setting, to restore after a reset or move to another comma</p></div>
+        <div class="ph-side">
+          <button class="btn" onclick="uploadBackup()">Upload</button>
+          <button class="btn btn-primary" onclick="createBackup()">Create backup</button>
+          <input type="file" id="backup-file-input" accept=".json" hidden onchange="onBackupFileSelected(event)">
+        </div>
+      </header>
+      <div id="backup-list"></div>
     </div>
 
     <div id="page-logs" class="page">
-      <h1>Logs</h1>
+      <header class="ph">
+        <div><h1>Logs</h1><p class="ph-sub">What the comma wrote down, newest first. Tap a line to read all of it.</p></div>
+        <div class="ph-side"><span id="log-count" class="ph-stamp"></span><button class="btn btn-sm" onclick="loadLogs()">Refresh</button></div>
+      </header>
       <div class="log-toolbar">
-        <div class="log-sources" id="log-sources">
-          <button class="log-src-btn active" data-src="swaglog">Swaglog</button>
-          <button class="log-src-btn" data-src="journal">Services</button>
-          <button class="log-src-btn" data-src="kernel">Kernel</button>
-          <button class="log-src-btn" data-src="crash">Crashes</button>
-          <button class="log-src-btn" data-src="pitstop">Pitstop</button>
+        <div class="seg" id="log-sources" role="tablist" aria-label="Which log">
+          <button class="seg-btn log-src-btn active" data-src="swaglog" title="swaglog">openpilot</button>
+          <button class="seg-btn log-src-btn" data-src="journal" title="journal">System services</button>
+          <button class="seg-btn log-src-btn" data-src="kernel" title="kernel">Linux</button>
+          <button class="seg-btn log-src-btn" data-src="crash" title="crash">Crashes</button>
+          <button class="seg-btn log-src-btn" data-src="pitstop" title="pitstop">PitStop</button>
         </div>
-        <div class="log-levels" id="log-levels">
-          <button class="log-lvl-btn active" data-level="0">All</button>
-          <button class="log-lvl-btn" data-level="10">Debug</button>
-          <button class="log-lvl-btn" data-level="20">Info</button>
-          <button class="log-lvl-btn" data-level="30">Warn</button>
-          <button class="log-lvl-btn" data-level="40">Error</button>
+        <div class="seg" id="log-levels" role="tablist" aria-label="Lowest level shown">
+          <button class="seg-btn log-lvl-btn active" data-level="0">All</button>
+          <button class="seg-btn log-lvl-btn" data-level="20">Info and up</button>
+          <button class="seg-btn log-lvl-btn" data-level="30">Warnings and up</button>
+          <button class="seg-btn log-lvl-btn" data-level="40">Errors</button>
         </div>
         <div id="log-proc-wrap">
-          <select id="log-proc-select" onchange="onLogProcChange()">
-            <option value="">All services</option>
+          <select id="log-proc-select" onchange="onLogProcChange()" aria-label="Process">
+            <option value="">All processes</option>
           </select>
         </div>
-        <input type="text" id="log-search" placeholder="Search logs…" oninput="onLogSearch()">
-        <div class="log-toolbar-right">
-          <span id="log-count"></span>
-          <button class="btn btn-sm" onclick="loadLogs()" title="Refresh">&#8635;</button>
-        </div>
+        <div class="search-wrap"><input type="text" id="log-search" placeholder="Search the log" oninput="onLogSearch()" aria-label="Search the log"></div>
       </div>
       <div id="logs-list" class="logs-list"></div>
     </div>
@@ -418,11 +356,12 @@
 
   <!-- order matters: core first, main last -->
   <script src="js/core.js"></script>
+  <script src="js/ui.js"></script>
   <script src="js/live.js"></script>
   <script src="js/dashboard.js"></script>
   <script src="js/cockpit.js"></script>
   <script src="js/cockpit_live.js"></script>
-  <script src="js/cockpit_cameras.js"></script>
+  <script src="js/cameras.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/models.js"></script>
   <script src="js/vehicle.js"></script>

@@ -48,8 +48,11 @@ async function loadVehicle() {
   api('/api/vehicle/platforms').then(p => { vehiclePlatforms = p; renderVehicleList(); }).catch(() => {});
   await refreshVehicleOverview();
   loadFingerprintDiagnostics();
-  loadIgnitionDiagnostics();
   loadVehicleBody();
+  // details inside the readiness groups: panda and ignition in Car link, calibration in Steering
+  liveWatch('vh:health', '/api/health', 2000, (h, st) => { vhExtra.health = st === 200 ? h : null; vhRenderReadinessSoon(); });
+  liveWatch('vh:cal', '/api/calibration', 2000, (c, st) => { vhExtra.cal = st === 200 ? c : null; vhRenderReadinessSoon(); });
+  liveWatch('vh:ign', '/api/vehicle/ignition_diagnostics', 3000, (d, st) => { vhExtra.ign = st === 200 ? d : null; vhRenderReadinessSoon(); });
   liveWatch('vh:overview', '/api/vehicle/overview', 1500, (v, st) => {
     if (st !== 200 || !v) return;
     vehicleOverview = v;
@@ -62,6 +65,12 @@ async function loadVehicle() {
 
 function stopVehiclePoll() {
   liveUnwatchPrefix('vh:');
+}
+
+const vhExtra = { health: null, cal: null, ign: null, timer: null };
+function vhRenderReadinessSoon() {
+  if (vhExtra.timer || !vehicleOverview) return;
+  vhExtra.timer = setTimeout(() => { vhExtra.timer = null; renderReadiness(); }, 80);
 }
 
 async function refreshVehicleOverview() {
@@ -78,11 +87,7 @@ async function refreshVehicleOverview() {
   renderFingerprint();
 }
 
-function vhSpeed(ms) {
-  if (ms == null) return '—';
-  const metric = !vehicleOverview || vehicleOverview.isMetric;
-  return metric ? `${(ms * 3.6).toFixed(0)} km/h` : `${(ms * 2.237).toFixed(0)} mph`;
-}
+function vhSpeed(ms) { return fmtSpeed(ms); }
 
 const VH_SOURCE = { fw: 'firmware', can: 'CAN fingerprint', fixed: 'manual selection' };
 
@@ -92,21 +97,21 @@ function renderVehicleHero() {
   const names = p.names || [];
   const title = p.known ? (names[0] || prettyFingerprint(p.platform)) : (p.manual ? (p.bundle && p.bundle.name) || 'Manual selection' : 'No car recognized yet');
   const badges = [];
-  if (p.manual) badges.push('<span class="vh-badge accent">Manual selection</span>');
-  else if (p.known) badges.push(`<span class="vh-badge ok">Auto-detected${p.source ? ' via ' + (VH_SOURCE[p.source] || escHtml(p.source)) : ''}</span>`);
-  else badges.push('<span class="vh-badge warn">Not recognized</span>');
-  if (p.fuzzy) badges.push('<span class="vh-badge warn" title="Matched on part of the firmware only">Fuzzy match</span>');
-  if (p.dashcamOnly) badges.push('<span class="vh-badge bad">Dashcam only</span>');
+  if (p.manual) badges.push(pill('info', 'Chosen by hand'));
+  else if (p.known) badges.push(pill('ok', `Recognized${p.source ? ' from its ' + (VH_SOURCE[p.source] || p.source) : ''}`));
+  else badges.push(pill('warn', 'Not recognized'));
+  if (p.fuzzy) badges.push(pill('warn', 'Close match', 'Matched on part of the firmware only'));
+  if (p.dashcamOnly) badges.push(pill('bad', 'Dashcam only'));
   const facts = [];
   if (p.known) facts.push(['Platform', `<code>${escHtml(p.platform)}</code>`]);
-  facts.push(['VIN', p.vin ? `<code>${escHtml(p.vin)}</code>` : '<span class="dim">not reported by this car</span>']);
+  facts.push(['VIN', p.vin && !/^0+$/.test(p.vin) ? `<code>${escHtml(p.vin)}</code>` : '<span class="dim">not reported by this car</span>']);
   if (p.ecus) facts.push(['ECUs', `${p.ecus.length} answered`]);
   if (log && log.fw_query_time_ms) facts.push(['Query time', `${log.fw_query_time_ms} ms`]);
   if (names.length > 1) facts.push(['Also covers', names.slice(1).map(escHtml).join('<br>')]);
 
   const verdict = {
     ready: ['Ready to engage', 'ok'], parked: ['Parked', 'idle'], attention: ['Needs attention', 'warn'], blocked: ['Blocked', 'bad'],
-  }[r.verdict] || ['—', 'idle'];
+  }[r.verdict] || [NA, 'idle'];
   const c = r.counts;
   const total = Math.max(1, c.ok + c.warn + c.bad);
   const circ = 2 * Math.PI * 40;
@@ -115,8 +120,8 @@ function renderVehicleHero() {
     ${seg(c.ok, 0, 'ok')}${seg(c.warn, c.ok, 'warn')}${seg(c.bad, c.ok + c.warn, 'bad')}</svg>`;
 
   const buttons = (p.manual
-    ? '<button class="btn btn-sm" onclick="openVehicleSelector()">Change</button><button class="btn btn-sm btn-danger" onclick="removeVehicleSelection()">Back to auto-detect</button>'
-    : `<button class="btn btn-sm" onclick="openVehicleSelector()">${p.known ? 'Choose manually' : 'Select vehicle'}</button>`);
+    ? '<button type="button" class="btn btn-sm" onclick="openVehicleSelector()">Change</button><button type="button" class="btn btn-sm" onclick="removeVehicleSelection()">Back to recognizing it</button>'
+    : `<button type="button" class="btn btn-sm" onclick="openVehicleSelector()">${p.known ? 'Choose by hand' : 'Choose the car'}</button>`);
 
   el.className = 'vh-hero' + (r.onroad ? ' driving' : '');
   vhSet(el, `
@@ -137,25 +142,71 @@ function renderVehicleHero() {
 
 function renderReadiness() {
   const r = vehicleOverview.readiness;
-  document.getElementById('vh-live').innerHTML = r.onroad ? '<span class="vh-pulse"></span>Live' : 'Parked';
-  document.getElementById('vh-live').className = 'vh-live' + (r.onroad ? ' on' : '');
+  const live = document.getElementById('vh-live');
+  live.innerHTML = r.onroad ? '<span class="stamp-live">Live</span>' : 'Live checks start with the car';
   const order = { bad: 0, warn: 1, info: 2, ok: 3, idle: 4 };
-  vhSet(document.getElementById('vh-ready'), r.groups.map(g => {
+  const extra = { link: vhLinkDetails(), steering: vhCalDetails() };
+  const box = document.getElementById('vh-ready');
+  const open = new Set([...box.querySelectorAll('details[open]')].map(d => d.dataset.key));
+  vhSet(box, r.groups.map(g => {
     const worst = g.checks.reduce((w, c) => (order[c.status] < order[w] ? c.status : w), 'idle');
     const head = worst === 'idle' && g.checks.some(c => c.status === 'ok') ? 'ok' : worst;
+    const word = { ok: 'Ready', warn: 'Check', bad: 'Blocking', info: 'Info', idle: 'Waits for the car' }[head];
+    const more = extra[g.id];
     return `<div class="vh-group ${head}">
-      <div class="vh-group-head">${vhIcon(VH_GROUP_ICON[g.id] || 'op')}<span>${escHtml(g.title)}</span><i class="vh-dot ${head}"></i></div>
+      <div class="vh-group-head">${vhIcon(VH_GROUP_ICON[g.id] || 'op')}<span>${escHtml(g.title)}</span>${pill(head, word)}</div>
       ${g.checks.map(c => `<div class="vh-check ${c.status}">
         <i class="vh-dot ${c.status}"></i><span class="vh-check-label">${escHtml(c.label)}</span>
         <span class="vh-check-value">${escHtml(c.value || '')}</span>
         ${c.hint && c.status !== 'ok' ? `<div class="vh-check-hint">${escHtml(c.hint)}</div>` : ''}
       </div>`).join('')}
+      ${more ? `<details class="c-more" data-key="${g.id}"><summary>${more[0]}</summary><div class="c-more-body">${more[1]}</div></details>` : ''}
     </div>`;
   }).join(''));
+  box.querySelectorAll('details[data-key]').forEach(d => { if (open.has(d.dataset.key)) d.open = true; });
+}
+
+// Car link details: the panda, and how openpilot decides the car is on (ignition)
+function vhLinkDetails() {
+  const h = vhExtra.health, ig = vhExtra.ign;
+  if (!h && !ig) return null;
+  let html = '';
+  (h?.pandas || []).forEach((p, i) => {
+    html += `<div class="kv-h">${h.pandas.length > 1 ? `Panda ${i + 1}` : 'Panda'}</div>`
+      + kvText('Type', p.type) + kvText('Harness', p.harness)
+      + kv('Safety mode', `<code>${escHtml(p.safety_model)}</code> <span class="muted">param ${escHtml(p.safety_param)}</span>`)
+      + kv('Controls allowed', `${p.controls_allowed ? pill('ok', 'Yes') : pill('idle', 'No')} <span class="muted">steering ${fmtYesNo(p.controls_allowed_lateral)}, speed ${fmtYesNo(p.controls_allowed_longitudinal)}</span>`)
+      + kvText('Ignition', `wire ${fmtYesNo(p.ignition_line)}, CAN ${fmtYesNo(p.ignition_can)}`)
+      + kvText('Power', `${p.voltage_v} V, ${p.current_a} A`)
+      + kvText('Fan', `${p.fan_power}%`) + kvText('Up for', fmtDuration(p.uptime_s))
+      + kv('Blocked by safety', `${p.safety_tx_blocked} sent, ${p.safety_rx_invalid} received`)
+      + kv('Faults', p.faults.length ? p.faults.map(f => pill('bad', f)).join(' ') : 'None')
+      + kvText('Other behaviour', p.alternative_experience_flags.join(', ') || 'None');
+  });
+  if (h?.mads) {
+    const m = h.mads;
+    html += '<div class="kv-h">Steering engagement (MADS)</div>'
+      + kvText('Setting', m.setting_on ? 'On' : 'Off') + kvText('Engage with cruise', fmtYesNo(m.unified_engagement))
+      + kvText('Stalk button', fmtYesNo(m.stalk_toggle))
+      + kvText('On the brake', ['Stay active', 'Pause', 'Turn off'][m.steering_mode] ?? m.steering_mode);
+  }
+  if (ig) html += '<div class="kv-h">How openpilot sees the car on</div>' + vhIgnitionStepper(ig);
+  return ['Panda and ignition', html];
+}
+
+// Steering details: the camera calibration
+function vhCalDetails() {
+  const c = vhExtra.cal;
+  if (!c || c.error) return ['Calibration', '<div class="c-text">Calibration shows up once openpilot has run with the car on.</div>'];
+  const tone = c.status === 'calibrated' ? 'ok' : 'warn';
+  return ['Calibration', kv('State', pill(tone, humanizeJs(c.status || 'unknown')))
+    + (c.percent != null && c.status !== 'calibrated' ? kv('Progress', `${fmtPct(c.percent)} <span class="bar" style="width:90px"><i style="width:${c.percent}%"></i></span>`) : '')
+    + kvText('Pitch', fmtDeg(c.pitch, { rad: true, digits: 2 })) + kvText('Roll', fmtDeg(c.roll, { rad: true, digits: 2 }))
+    + kvText('Yaw', fmtDeg(c.yaw, { rad: true, digits: 2 })) + kvText('Valid blocks', c.valid_blocks)];
 }
 
 function vhChips(list, cls = '') {
-  return list && list.length ? list.map(f => `<span class="vh-chip ${cls}">${escHtml(f)}</span>`).join('') : '<span class="dim">none</span>';
+  return list && list.length ? list.map(f => `<span class="vh-chip ${cls}">${escHtml(f)}</span>`).join('') : '<span class="dim">None</span>';
 }
 
 function renderCapabilities() {
@@ -184,17 +235,17 @@ function renderCapabilities() {
       row('Radar', lg.radarUnavailable ? 'not used' : 'yes'),
       row('Cruise buttons by openpilot', yes(lg.icbmAvailable)),
     ]],
-    ['shield', 'Safety', (sf.models || []).map(humanizeJs).join(' + ') || '—', [
-      row('Safety param', sf.param != null ? sf.param : '—'),
-      row('sunnypilot param', sf.spParam != null ? sf.spParam : '—'),
+    ['shield', 'Safety', (sf.models || []).map(humanizeJs).join(' + ') || NA, [
+      row('Safety param', sf.param != null ? sf.param : NA),
+      row('sunnypilot param', sf.spParam != null ? sf.spParam : NA),
       `<div class="vh-cap-chips">${vhChips(p.flags.safety, 'shield')}</div>`,
     ]],
-    ['body', 'Vehicle', b.mass ? `${Math.round(b.mass)} kg` : (b.wheelbase ? `${b.wheelbase.toFixed(2)} m wheelbase` : '—'), [
-      b.mass ? row('Wheelbase', b.wheelbase ? `${b.wheelbase.toFixed(2)} m` : '—') : '',
-      row('Steer ratio', b.steerRatio ? b.steerRatio.toFixed(1) : '—'),
-      row('Centre of mass', b.centerToFront && b.wheelbase ? `${Math.round(b.centerToFront / b.wheelbase * 100)}% back` : '—'),
-      row('Transmission', escHtml(humanizeJs(b.transmission) || '—')),
-      row('Device connects at', escHtml(({ fwdCamera: 'Forward camera', gateway: 'Gateway' })[b.network] || humanizeJs(b.network) || '—')),
+    ['body', 'Vehicle', b.mass ? `${Math.round(b.mass)} kg` : (b.wheelbase ? `${b.wheelbase.toFixed(2)} m wheelbase` : NA), [
+      b.mass ? row('Wheelbase', b.wheelbase ? `${b.wheelbase.toFixed(2)} m` : NA) : '',
+      row('Steer ratio', b.steerRatio ? b.steerRatio.toFixed(1) : NA),
+      row('Centre of mass', b.centerToFront && b.wheelbase ? `${Math.round(b.centerToFront / b.wheelbase * 100)}% back` : NA),
+      row('Transmission', escHtml(humanizeJs(b.transmission) || NA)),
+      row('Device connects at', escHtml(({ fwdCamera: 'Forward camera', gateway: 'Gateway' })[b.network] || humanizeJs(b.network) || NA)),
     ]],
     ['chip', 'Car-specific features', `${p.flags.car.length + p.flags.sunnypilot.length} active`, [
       `<div class="vh-cap-sub">opendbc</div><div class="vh-cap-chips">${vhChips(p.flags.car)}</div>`,
@@ -240,7 +291,7 @@ function renderFingerprint() {
   const stepper = FP_STEPS.map(s => {
     const b = byNum[s.num];
     const st = b ? b.status : 'pending';
-    const label = { winner: 'Decided here', skipped: 'Skipped', overridden: 'Not needed', failed: 'No match' }[st] || '—';
+    const label = { winner: 'Decided here', skipped: 'Skipped', overridden: 'Not needed', failed: 'No match' }[st] || 'Not run';
     return `<div class="vh-step ${st}">
       <div class="vh-step-node">${st === 'winner' ? '✓' : st === 'failed' ? '✕' : s.num}</div>
       <div class="vh-step-title">${s.title}</div>
@@ -250,8 +301,8 @@ function renderFingerprint() {
   }).join('<div class="vh-step-line"></div>');
 
   let summary;
-  if (!p.known) summary = 'No car recognized. If the car is on and connected, the harness or the car may not be supported: pick it by hand above or check the CAN link checks.';
-  else if (p.manual) summary = 'You chose this car by hand, so detection was skipped. Go back to auto-detect if the car is supported.';
+  if (!p.known) summary = 'No car recognized. If the car is on and connected, the harness or the car may not be supported: choose it by hand above or check the CAN link checks.';
+  else if (p.manual) summary = 'This car was chosen by hand, so recognition was skipped. Go back to recognizing it if the car is supported.';
   else summary = `Recognized from its ${VH_SOURCE[p.source] || p.source || 'data'}${p.fuzzy ? ' with a fuzzy match (close but not exact firmware): if anything behaves oddly, report the firmware below' : ', exact match'}.`;
 
   const ecus = p.ecus || [];
@@ -265,216 +316,94 @@ function renderFingerprint() {
   vhSet(el, `<div class="vh-stepper">${stepper}</div><div class="vh-fp-summary">${escHtml(summary)}</div>${ecuTable}`);
 }
 
-async function loadIgnitionDiagnostics() {
-  try {
-    ignitionDiag = await api('/api/vehicle/ignition_diagnostics');
-    renderIgnitionDiagnostics();
-  } catch (e) {
-    console.error('Failed to load ignition diagnostics:', e);
-  }
+const IGN_STEPS = { 1: 'Panda connected', 2: 'Ignition seen', 3: 'Car talking on CAN', 4: 'Ready to start' };
+
+function vhIgnitionStepper(d) {
+  const steps = (d.decision_tree || []).map(b => {
+    const st = b.status;
+    const tone = st === 'completed' || st === 'winner' ? 'ok' : st === 'failed' ? 'bad' : 'idle';
+    const word = { completed: 'Passed', winner: 'Decided here', failed: 'Not yet', skipped: 'Waiting', overridden: 'Not needed' }[st] || humanizeJs(st);
+    const det = Object.entries(b.details || {}).map(([k, v]) => kvText(humanizeJs(k), v === null || v === undefined ? null : Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? fmtYesNo(v) : String(v))).join('');
+    return `<li class="ign-step ${tone}"><div class="ign-head"><b>${b.num}. ${escHtml(IGN_STEPS[b.num] || `Step ${b.num}`)}</b>${pill(tone, word)}</div>
+      <div class="c-text">${escHtml(b.result || '')}</div>${det ? `<div class="ign-det">${det}</div>` : ''}</li>`;
+  }).join('');
+  const sc = d.startup_conditions || {};
+  const cond = [['thermal', 'Temperature'], ['space', 'Free space'], ['terms', 'Terms accepted'], ['offroad', 'Not forced offroad'], ['panda', 'Panda']]
+    .filter(([k]) => sc[k]).map(([k, label]) => pill(sc[k].blocking ? 'bad' : 'ok', label + (k === 'space' && sc[k].free_pct != null ? ` ${fmtPct(sc[k].free_pct)}` : ''))).join(' ');
+  return `<ol class="ign-steps">${steps}</ol>${cond ? `<div class="kv"><span class="kv-l">Startup conditions</span><span class="kv-v">${cond}</span></div>` : ''}`;
 }
-
-function renderIgnitionDiagnostics() {
-  const container = document.getElementById('ignition-workflow');
-  if (!container || !ignitionDiag) return;
-
-  const { decision_tree, result, panda_info, startup_conditions, history } = ignitionDiag;
-
-  let treeHtml = '<div class="fp-tree">';
-  treeHtml += '<div class="fp-tree-title">DECISION TREE</div>';
-  treeHtml += '<div class="fp-tree-branches">';
-  decision_tree.forEach((branch, i) => {
-    const cls = branch.status === 'winner' ? 'fp-winner' : branch.status === 'overridden' ? 'fp-overridden' : branch.status === 'failed' ? 'fp-failed' : 'fp-skipped';
-    const icon = branch.status === 'winner' ? '✓' : branch.status === 'overridden' ? '→' : branch.status === 'failed' ? '✗' : '○';
-    const arrow = i < decision_tree.length - 1 ? '<div class="fp-tree-arrow">↓</div>' : '';
-
-    let detailsHtml = '';
-    if (branch.details && Object.keys(branch.details).length > 0) {
-      detailsHtml += '<div class="fp-step-details">';
-      for (const [key, value] of Object.entries(branch.details)) {
-        const displayValue = value === null ? 'null' : value === undefined ? 'N/A' : Array.isArray(value) ? value.join(', ') : String(value);
-        detailsHtml += `<div class="fp-detail-row"><span class="fp-detail-key">${key}:</span><span class="fp-detail-value">${displayValue}</span></div>`;
-      }
-      detailsHtml += '</div>';
-    }
-
-    let winnerNotice = branch.status === 'winner' ? '<div class="fp-winner-notice">✓ THIS STEP DETERMINED THE FINAL STATE</div>' : '';
-    let overrideNotice = branch.status === 'overridden' ? '<div class="fp-override-notice">OVERRIDDEN — Condition not met, fallback to next step</div>' : '';
-
-    treeHtml += `
-      <div class="fp-tree-branch ${cls}" onclick="toggleIgnitionStep(${branch.num})">
-        <div class="fp-tree-branch-header">
-          <span class="fp-tree-num">${branch.num}</span>
-          <span class="fp-tree-icon">${icon}</span>
-          <span class="fp-tree-condition">${branch.condition}</span>
-          <span class="fp-step-status">${branch.status.toUpperCase()}</span>
-        </div>
-        <div class="fp-tree-result">${branch.result}</div>
-        <div class="fp-step-content" id="ignition-step-${branch.num}">
-          ${winnerNotice}
-          ${overrideNotice}
-          ${detailsHtml}
-        </div>
-      </div>
-      ${arrow}
-    `;
-  });
-  treeHtml += '</div></div>';
-  document.getElementById('ignition-tree').innerHTML = treeHtml;
-
-  let pandaInfoHtml = '';
-  if (panda_info && panda_info.panda_states && panda_info.panda_states.length > 0) {
-    const ps = panda_info.panda_states[0];
-    pandaInfoHtml = `
-      <div class="ignition-panda-info">
-        <div class="panda-info-row"><span class="panda-info-label">Pandas Connected:</span><span class="panda-info-value">${panda_info.count}</span></div>
-        <div class="panda-info-row"><span class="panda-info-label">Voltage:</span><span class="panda-info-value">${ps.voltage ? ps.voltage.toFixed(1) + 'V' : 'N/A'}</span></div>
-      </div>
-    `;
-  }
-
-  let startupConditionsHtml = '';
-  if (startup_conditions) {
-    const conditions = [
-      { key: 'Thermal', val: startup_conditions.thermal, icon: startup_conditions.thermal.blocking ? '✗' : '✓' },
-      { key: 'Space', val: startup_conditions.space, icon: startup_conditions.space.blocking ? '✗' : '✓' },
-      { key: 'Terms', val: startup_conditions.terms, icon: startup_conditions.terms.blocking ? '✗' : '✓' },
-      { key: 'Offroad', val: startup_conditions.offroad, icon: startup_conditions.offroad.blocking ? '✗' : '✓' },
-      { key: 'Panda', val: startup_conditions.panda, icon: startup_conditions.panda.blocking ? '✗' : '✓' },
-    ];
-    startupConditionsHtml = '<div class="ignition-startup-conditions">';
-    conditions.forEach(c => {
-      const val = c.val;
-      const st = c.icon === '✓' ? 'ok' : 'blocking';
-      let extra = '';
-      if (val.status) extra = ` (${val.status})`;
-      else if (val.free_pct !== undefined && val.free_pct !== null) extra = ` (${Number(val.free_pct).toFixed(1)}% free)`;
-      startupConditionsHtml += `<div class="startup-condition ${st}">${c.icon} ${c.key}: ${val.blocking ? 'BLOCKING' : 'OK'}${extra}</div>`;
-    });
-    startupConditionsHtml += '</div>';
-  }
-
-  let historyHtml = '';
-  if (history && history.length > 0) {
-    historyHtml = '<div class="ignition-history">';
-    history.forEach(h => {
-      historyHtml += `<div class="history-item">${escHtml(h.msg.substring(0, 80))}...</div>`;
-    });
-    historyHtml += '</div>';
-  }
-
-  container.innerHTML = '<div class="ignition-extras">' + pandaInfoHtml + startupConditionsHtml + historyHtml + '</div>';
-}
-
-function toggleIgnitionStep(stepId) {
-  const el = document.getElementById(`ignition-step-${stepId}`);
-  if (el) el.closest('.fp-tree-branch')?.classList.toggle('fp-expanded');
-}
-
-let ignitionDiag = null;
 
 function renderVehicleList() {
-  if (!vehiclePlatforms) return;
   const container = document.getElementById('vehicle-list');
+  if (!container) return;
+  if (!vehiclePlatforms) { container.innerHTML = skeleton(6); return; }
   const query = (document.getElementById('vehicle-search')?.value || '').toLowerCase();
-
   const makes = {};
   Object.entries(vehiclePlatforms).forEach(([name, data]) => {
-    if (query && !name.toLowerCase().includes(query) && !(data.make || '').toLowerCase().includes(query) && !(data.model || '').toLowerCase().includes(query)) {
-      return;
-    }
-    const make = data.make || 'Other';
-    if (!makes[make]) makes[make] = [];
-    makes[make].push({ name, ...data });
+    if (query && !name.toLowerCase().includes(query) && !(data.make || '').toLowerCase().includes(query) && !(data.model || '').toLowerCase().includes(query)) return;
+    (makes[data.make || 'Other'] ||= []).push({ name, ...data });
   });
-
-  let html = '';
-  const sortedMakes = Object.keys(makes).sort();
-  sortedMakes.forEach(make => {
-    html += `<div class="vehicle-make-group">`;
-    html += `<div class="vehicle-make-header">${make}</div>`;
-    makes[make].forEach(p => {
-      const isCurrent = vehicleData?.platform_bundle?.name === p.name;
-      html += `<div class="vehicle-item ${isCurrent ? 'current' : ''}" onclick="selectVehicle('${p.name.replace(/'/g, "\\'")}')">
-        <div class="vehicle-item-name">${p.name}</div>
-        <div class="vehicle-item-meta">${(p.year || []).join(', ')} ${p.package ? '— ' + p.package : ''}</div>
-        ${isCurrent ? '<span class="current-badge">Current</span>' : ''}
-      </div>`;
-    });
-    html += `</div>`;
-  });
-
-  if (!html) {
-    html = '<p style="color:var(--text-dim);padding:1rem">No vehicles match your search</p>';
-  }
-  container.innerHTML = html;
+  const current = vehicleData?.platform_bundle?.name;
+  const html = Object.keys(makes).sort().map(make => `<div class="vehicle-make-group"><div class="vehicle-make-header">${escHtml(make)}</div>
+    ${makes[make].map(p => `<button type="button" class="vehicle-item ${p.name === current ? 'current' : ''}" data-name="${escHtml(p.name)}" onclick="selectVehicle(this.dataset.name)">
+      <span class="vehicle-item-name">${escHtml(p.name)}</span>
+      <span class="vehicle-item-meta">${escHtml((p.year || []).join(', '))}${p.package ? ' · ' + escHtml(p.package) : ''}</span>
+      ${p.name === current ? pill('info', 'Current') : ''}
+    </button>`).join('')}</div>`).join('');
+  container.innerHTML = html || emptyNone('No car matches the search.');
 }
 
 const filterVehicles = debounce(() => renderVehicleList(), 200);
 
-function clearVehicleSearch() {
-  const inp = document.getElementById('vehicle-search');
-  if (inp) inp.value = '';
-  renderVehicleList();
-  toggleSearchClear('vehicle');
-}
-
 function openVehicleSelector() {
-  document.getElementById('vehicle-current').style.display = 'none';
-  document.getElementById('vehicle-selector').style.display = 'block';
-  clearVehicleSearch();
-  if (!vehiclePlatforms) {
-    api('/api/vehicle/platforms').then(p => { vehiclePlatforms = p; renderVehicleList(); });
-  }
+  showModal('Choose the car', `
+    <p class="c-text">Only needed when the car is not recognized by itself. A car chosen here wins over recognition.</p>
+    <label class="srch"><span aria-hidden="true">&#8981;</span><input type="search" id="vehicle-search" placeholder="Search by make or model" oninput="filterVehicles()" autocomplete="off"></label>
+    <div class="vehicle-list" id="vehicle-list"></div>`, [{ label: 'Cancel', cls: '' }]);
+  document.querySelector('#modal-container .modal-content')?.classList.add('modal-wide');
+  renderVehicleList();
+  if (!vehiclePlatforms) api('/api/vehicle/platforms').then(p => { vehiclePlatforms = p; renderVehicleList(); }).catch(() => {});
+  setTimeout(() => document.getElementById('vehicle-search')?.focus(), 50);
 }
 
-function closeVehicleSelector() {
-  document.getElementById('vehicle-selector').style.display = 'none';
-  document.getElementById('vehicle-current').style.display = 'block';
-}
+function closeVehicleSelector() { closeModal(); }
 
 async function selectVehicle(platformName) {
   const vehicle = vehiclePlatforms[platformName];
   if (!vehicle) return;
 
-  const isOffroad = vehicleData?.is_offroad;
-  const offroadMsg = isOffroad
-    ? 'This setting will take effect immediately.'
-    : 'This setting will take effect once the device enters offroad state.';
-
-  showModal('Confirm Vehicle Selection',
-    `<p><b>${platformName}</b></p><p>${offroadMsg}</p>`,
-    [
-      { label: 'Cancel', cls: '' },
-      { label: 'Confirm', action: `doSelectVehicle('${platformName.replace(/'/g, "\\'")}')`, cls: 'btn-primary' },
-    ]
-  );
+  const offroadMsg = APP.offroad ? 'It is used from the next time the car is turned on.'
+    : 'It is used once the car is turned off and on again.';
+  window._vhPick = platformName;
+  showModal('Use this car?', `<p><b>${escHtml(platformName)}</b></p><p>${offroadMsg}</p>`, [
+    { label: 'Cancel', cls: '' },
+    { label: 'Use it', action: 'doSelectVehicle(window._vhPick)', cls: 'btn-primary' },
+  ]);
 }
 
 async function doSelectVehicle(platformName) {
   try {
     await api('/api/vehicle/select', { method: 'POST', body: JSON.stringify({ platform: platformName }) });
-    toast(`Selected ${platformName}`, 'success');
-    closeVehicleSelector();
+    toast(`${platformName} chosen`, 'success');
     loadVehicle();
   } catch (e) {
-    if (!e.cancelled) toast(`Failed to select vehicle: ${e.message}`, 'error');
+    if (!e.cancelled) toast(`Could not choose the car: ${e.message}`, 'error');
   }
 }
 
 async function removeVehicleSelection() {
-  showModal('Remove Vehicle Selection', '<p>This will remove the manual vehicle selection and revert to auto-detection.</p>', [
+  showModal('Back to recognizing the car', '<p>Forget the car chosen by hand and let openpilot recognize it again?</p>', [
     { label: 'Cancel', cls: '' },
-    { label: 'Remove', action: 'doRemoveVehicleSelection()', cls: 'btn-danger' },
+    { label: 'Forget the choice', action: 'doRemoveVehicleSelection()', cls: 'btn-danger' },
   ]);
 }
 
 async function doRemoveVehicleSelection() {
   try {
     await api('/api/vehicle/select', { method: 'DELETE' });
-    toast('Vehicle selection removed', 'success');
+    toast('The car is recognized by itself again', 'success');
     loadVehicle();
   } catch (e) {
-    if (!e.cancelled) toast(`Failed to remove: ${e.message}`, 'error');
+    if (!e.cancelled) toast(`Could not change it: ${e.message}`, 'error');
   }
 }

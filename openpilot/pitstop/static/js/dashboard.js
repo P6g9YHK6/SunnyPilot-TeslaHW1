@@ -1,35 +1,108 @@
-/* ============ DASHBOARD ============ */
-function fmtMps(v) {
-  if (v === null || v === undefined) return '—';
-  return (v * 3.6).toFixed(1) + ' km/h';
-}
-function fmtPct(v) {
-  if (v === null || v === undefined) return '—';
-  return v.toFixed(1) + '%';
-}
-function fmtTemp(v) {
-  if (v === null || v === undefined) return '—';
-  return v.toFixed(1) + ' °C';
-}
+/* ============ DASHBOARD: the comma itself ============
+   Software, driving model, hardware, connection and processes. The car lives on Vehicle, driving on Cockpit.
+   Each source is watched live (live.js); a card is drawn as soon as the sources it needs have answered,
+   so one slow or failing endpoint never holds the page back. */
 
-/* ── Status strip: the state at a glance ── */
-const DASH_ICONS = {
-  car: '<path d="M5 16h14M6.5 16l1.4-5.2A2 2 0 0 1 9.8 9.3h4.4a2 2 0 0 1 1.9 1.5L17.5 16M4 16v3h2.5v-1.5h11V19H20v-3l-1.2-1.1M8 13.5h.01M16 13.5h.01" />',
-  code: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" />',
-  model: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" />',
-  device: '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="0.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" />',
-  net: '<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 15.8a5 5 0 0 1 6.8 0" /><circle cx="12" cy="19" r="1.2"/>',
-  health: '<path d="M12 21s-7.5-4.6-9.2-9.5C1.6 7.9 4 5 7 5c2 0 3.6 1.2 5 3 1.4-1.8 3-3 5-3 3 0 5.4 2.9 4.2 6.5C19.5 16.4 12 21 12 21z" /><path d="M7 12.5h2.5l1.5-2.5 2 4 1.5-1.5H17" />',
+const DASH_SOURCES = {
+  device: ['/api/device', 10000], update: ['/api/update', 5000], health: ['/api/health', 2000],
+  model: ['/api/models/active', 3000], telemetry: ['/api/telemetry', 1000], gpu: ['/api/gpu', 2000],
+  diag: ['/api/diag', 2000], gps: ['/api/gps', 2000], network: ['/api/network', 5000],
+  sunnylink: ['/api/sunnylink', 10000], storage: ['/api/storage', 10000],
 };
-const _dashTiles = {};
 
-function dashTile(id, icon, label, main, sub, state, onclick) {
-  _dashTiles[id] = `<div class="dash-tile ${state || ''}"${onclick ? ` onclick="${onclick}"` : ''}>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${DASH_ICONS[icon]}</svg>
-    <div class="t-body"><div class="t-label">${label}</div><div class="t-main">${main}</div><div class="t-sub">${sub || '&nbsp;'}</div></div>
-  </div>`;
-  const el = document.getElementById('dash-strip');
-  if (el) el.innerHTML = ['car', 'software', 'model', 'device', 'net', 'health'].map(k => _dashTiles[k] || '').join('');
+// card slot -> the sources it needs (all must have answered) and how to draw it
+const DASH_CARDS = {
+  'dc-software': [['device', 'update', 'health'], dashSoftware, 'Software', 'code'],
+  'dc-model': [['model'], dashModel, 'Driving model', 'model'],
+  'dc-compute': [['telemetry', 'gpu'], dashCompute, 'Compute', 'device'],
+  'dc-storage': [['storage', 'telemetry'], dashStorage, 'Storage', 'disk'],
+  'dc-gps': [['gps'], dashGps, 'Device GPS', 'gps'],
+  'dc-net': [['network', 'sunnylink'], dashNetwork, 'Connection', 'net'],
+  'dc-proc': [['diag'], dashProcesses, 'Processes', 'list'],
+};
+
+// sources whose error answer is a normal state, drawn by the card itself
+const DASH_SOFT_ERRORS = { gps: [503] };
+
+const DASH = { src: {}, timer: null, dirty: new Set() };
+
+function loadDashboard() {
+  stopDashboardPoll();
+  DASH.src = {};
+  document.getElementById('dash-power').innerHTML = powerMenu();
+  for (const [id, [, , title, ic]] of Object.entries(DASH_CARDS)) setCard(id, cardLoading(title, ic));
+  dashCameras();
+  for (const [key, [path, ms]] of Object.entries(DASH_SOURCES)) {
+    liveWatch('dash:' + key, path, ms, (data, status) => {
+      DASH.src[key] = { data, status, ok: status === 200 || (DASH_SOFT_ERRORS[key] || []).includes(status) };
+      DASH.dirty.add(key);
+      if (!DASH.timer) DASH.timer = setTimeout(dashFlush, 60);  // answers arriving together are drawn once
+    });
+  }
+}
+
+function stopDashboardPoll() {
+  liveUnwatchPrefix('dash:');
+  clearTimeout(DASH.timer);
+  DASH.timer = null;
+  DASH.dirty.clear();
+  if (typeof ckCamStop === 'function') ckCamStop();
+}
+
+function dashFlush() {
+  DASH.timer = null;
+  const dirty = DASH.dirty;
+  DASH.dirty = new Set();
+  for (const [id, [needs, draw, title, ic]] of Object.entries(DASH_CARDS)) {
+    if (!needs.some(k => dirty.has(k))) continue;
+    if (!needs.every(k => DASH.src[k])) continue;  // still loading: the skeleton stays
+    const failed = needs.filter(k => !DASH.src[k].ok);
+    if (failed.length) {
+      setCard(id, cardFailed(title, ic, `The comma did not answer for ${failed.map(k => DASH_SOURCES[k][0].replace('/api/', '')).join(', ')}.`, 'loadDashboard()'));
+      continue;
+    }
+    try {
+      setCard(id, draw(...needs.map(k => DASH.src[k].data)));
+    } catch (e) {
+      console.error('dashboard', id, e);
+      setCard(id, cardFailed(title, ic, 'This card could not be drawn.', 'loadDashboard()'));
+    }
+  }
+  if (dirty.has('network')) dashHotspotFollow();
+  dashStrip();
+  dashAttention();
+  dashStamp();
+}
+
+const _d = k => (DASH.src[k] && DASH.src[k].ok ? DASH.src[k].data : null);
+
+function dashStamp() {
+  const el = document.getElementById('dash-stamp');
+  if (el) el.innerHTML = conn.online ? '<span class="stamp-live">Live</span>' : pill('bad', 'Offline');
+}
+
+/* ── Attention bar: what needs a look, from /api/health and the current openpilot alert ── */
+function dashAttention() {
+  const el = document.getElementById('dash-attention');
+  if (!el) return;
+  const out = [];
+  const h = _d('health');
+  for (const p of (h && h.problems) || []) {
+    out.push(notice(p.severity === 'critical' ? 'bad' : 'warn', p.severity === 'critical' ? 'Problem' : 'Warning', p.text));
+  }
+  const a = _d('diag')?.alert;
+  if (a && a.text1 && a.type && !a.type.includes('startupNoCar')) {
+    out.push(notice(a.status === 'critical' ? 'bad' : 'warn', 'openpilot', [a.text1, a.text2].filter(Boolean).join(': ')));
+  }
+  el.innerHTML = out.join('');
+}
+
+/* ── Status strip: one tile per area, each linking to where its details live ── */
+function dashTile(ic, label, main, sub, tone, onclick) {
+  return `<button type="button" class="dash-tile ${tone || ''}"${onclick ? ` onclick="${onclick}"` : ' disabled'}>
+    ${icon(ic).replace('width="18" height="18"', 'width="30" height="30"')}
+    <span class="t-body"><span class="t-label">${escHtml(label)}</span><span class="t-main">${main}</span><span class="t-sub">${sub || '&nbsp;'}</span></span>
+  </button>`;
 }
 
 function prettyFingerprint(fp) {
@@ -37,375 +110,249 @@ function prettyFingerprint(fp) {
   return fp.split('_').map(w => /^(HW\d|[A-Z]{1,2}\d*)$/.test(w) && w.length <= 3 ? w : w[0] + w.slice(1).toLowerCase()).join(' ');
 }
 
-function renderDashStrip({ device, status, telemetry, updateStatus, model, modelSlot, network, sunnylink }) {
-  const car = (telemetry && telemetry.car) || {};
-  const motion = (telemetry && telemetry.motion) || {};
-  const offroad = status ? status.is_offroad : true;
-  const speed = motion.speed_ms != null ? fmtMps(motion.speed_ms) : '';
-  dashTile('car', 'car', prettyFingerprint(car.fingerprint) || 'Car',
-    offroad ? 'Parked' : 'Driving', offroad ? `Ignition ${telemetry && telemetry.ignition ? 'on' : 'off'}` : speed,
-    offroad ? '' : 'ok live');
+function dashScroll(id) { return `document.getElementById('${id}').scrollIntoView({behavior:'smooth',block:'center'})`; }
 
-  const u = updateStatus || {};
+function dashStrip() {
+  const el = document.getElementById('dash-strip');
+  if (!el) return;
+  const t = _d('telemetry'), dev = _d('device'), up = _d('update'), m = _d('model'), n = _d('network'), sl = _d('sunnylink'), h = _d('health');
+  const tiles = [];
+  const car = (t && t.car) || {};
+  tiles.push(dashTile('car', prettyFingerprint(car.fingerprint) || 'Car', APP.offroad ? 'Parked' : 'Driving',
+    APP.offroad ? `Ignition ${t && t.ignition ? 'on' : 'off'}` : fmtSpeed(t?.motion?.speed_ms), APP.offroad ? '' : 'ok live', "navigateTo('vehicle')"));
   const upd = { ready: ['Update ready', 'info'], failed: ['Update failed', 'bad'], downloading: ['Downloading update', 'info'],
-                checking: ['Checking for updates', 'info'] }[u.state] || ['Up to date', 'ok'];
-  dashTile('software', 'code', 'Software', escHtml((device && device.branch) || '—'),
-    `${device && device.git_commit ? device.git_commit.slice(0, 8) + ' · ' : ''}${upd[0]}`, upd[1],
-    "document.getElementById('card-device').scrollIntoView({behavior:'smooth'})");
-
-  dashTile('model', 'model', 'Driving model', escHtml(model.displayName || model.internalName || 'Default model'),
-    MODEL_SLOTS[modelSlot] ? MODEL_SLOTS[modelSlot].label : '', 'info', "navigateTo('models')");
-
-  const dev = (telemetry && telemetry.device) || {};
-  const th = (dev.thermal_status || '').toLowerCase();
-  dashTile('device', 'device', 'Device', dev.temp_c != null ? `${dev.temp_c.toFixed(0)} °C` : '—',
-    `CPU ${dev.cpu_pct != null ? dev.cpu_pct.toFixed(0) : '—'}% · RAM ${dev.memory_pct != null ? dev.memory_pct.toFixed(0) : '—'}%`,
-    th === 'red' || th === 'danger' ? 'bad' : th === 'yellow' ? 'warn' : 'ok');
-
-  const n = network || {};
-  const online = !!(sunnylink && sunnylink.enabled && sunnylink.online);
-  const cloud = n.last_athena_ping != null ? `cloud ${fmtDuration(n.last_athena_ping)} ago` : 'cloud offline';
-  dashTile('net', 'net', 'Connection', n.type ? `${escHtml(({ wifi: 'Wi-Fi', cell: 'Cellular', ethernet: 'Ethernet' })[n.type] || n.type)}${n.strength ? ' · ' + escHtml(n.strength) : ''}` : 'Offline',
-    `${cloud}${sunnylink ? ' · sunnylink ' + (online ? 'on' : 'off') : ''}`, !n.type ? 'bad' : n.last_athena_ping == null ? 'warn' : 'ok');
+                checking: ['Checking for updates', 'info'] }[up?.state] || ['Up to date', 'ok'];
+  tiles.push(dashTile('code', 'Software', escHtml(dev?.branch || NA), `${dev?.git_commit ? dev.git_commit.slice(0, 8) + ' · ' : ''}${upd[0]}`,
+    dev ? upd[1] : '', dashScroll('dc-software')));
+  if (m) {
+    const slot = drivingSlot(m);
+    const dm = (m.slots && m.slots[slot]) || {};
+    tiles.push(dashTile('model', 'Driving model', escHtml(dm.displayName || dm.internalName || 'Built-in model'),
+      MODEL_SLOTS[slot] ? MODEL_SLOTS[slot].label : '', 'info', "navigateTo('models')"));
+  } else tiles.push(dashTile('model', 'Driving model', NA, '', '', "navigateTo('models')"));
+  const d = (t && t.device) || {};
+  const th = (d.thermal_status || '').toLowerCase();
+  tiles.push(dashTile('device', 'Compute', fmtTemp(d.temp_c), `CPU ${fmtPct(d.cpu_pct)} · RAM ${fmtPct(d.memory_pct)}`,
+    !t ? '' : th === 'red' || th === 'danger' ? 'bad' : th === 'yellow' ? 'warn' : 'ok', dashScroll('dc-compute')));
+  const cloud = n?.last_athena_ping != null ? `cloud ${fmtDuration(n.last_athena_ping)} ago` : 'cloud offline';
+  tiles.push(dashTile('net', 'Connection', n?.type ? escHtml(({ wifi: 'Wi-Fi', cell: 'Cellular', ethernet: 'Ethernet' })[n.type] || n.type) : 'Offline',
+    n ? `${cloud}${sl ? ' · sunnylink ' + (sl.enabled && sl.online ? 'on' : 'off') : ''}` : '',
+    !n ? '' : !n.type ? 'bad' : n.last_athena_ping == null ? 'warn' : 'ok', dashScroll('dc-net')));
+  if (h) {
+    const k = h.problems.length, crit = h.problems.some(p => p.severity === 'critical');
+    tiles.push(dashTile('health', 'Health', k ? `${k} problem${k === 1 ? '' : 's'}` : 'All good', k ? escHtml(h.problems[0].text) : 'Nothing to look at',
+      k ? (crit ? 'bad' : 'warn') : 'ok', k ? "document.getElementById('dash-attention').scrollIntoView({behavior:'smooth'})" : ''));
+  } else tiles.push(dashTile('health', 'Health', NA, '', ''));
+  el.innerHTML = tiles.join('');
 }
 
-function renderHealthTile(h) {
-  if (!h) { dashTile('health', 'health', 'Health', '—', 'no data', ''); return; }
-  const n = h.problems.length;
-  const crit = h.problems.some(p => p.severity === 'critical');
-  dashTile('health', 'health', 'Health', n ? `${n} issue${n === 1 ? '' : 's'}` : 'All good',
-    n ? escHtml(h.problems[0].text) : 'no problems found', n ? (crit ? 'bad' : 'warn') : 'ok',
-    "document.getElementById('card-health').scrollIntoView({behavior:'smooth'})");
-}
-
-function renderTelemetryCard(t) {
-  if (!t) { document.getElementById('card-telemetry').querySelector('.card-body').textContent = 'No data'; return; }
-  const ign = t.ignition;
-  const ignBadge = ign === null
-    ? '<span class="badge-ign badge-ign-unknown">—</span>'
-    : ign
-      ? '<span class="badge-ign badge-ign-on">ON</span>'
-      : '<span class="badge-ign badge-ign-off">OFF</span>';
-  const car = t.car || {};
-  const motion = t.motion || {};
-  const standstillBadge = motion.standstill === true ? ' <span class="badge-ign badge-ign-off">STOPPED</span>' : '';
-  document.getElementById('card-telemetry').querySelector('.card-body').innerHTML = `
-    <div class="row"><span class="label">Ignition</span><span class="value">${ignBadge}</span></div>
-    <div class="row"><span class="label">Car</span><span class="value">${escHtml(car.brand || '—')}</span></div>
-    <div class="row"><span class="label">Fingerprint</span><span class="value" style="font-size:0.72rem">${escHtml(car.fingerprint || '—')}</span></div>
-    ${car.vin ? `<div class="row"><span class="label">VIN</span><span class="value" style="font-size:0.72rem">${escHtml(car.vin)}</span></div>` : ''}
-    <div class="row"><span class="label">Speed</span><span class="value">${fmtMps(motion.speed_ms)}${standstillBadge}</span></div>
-  `;
-}
-
-function renderSystemCard(t, status) {
-  const el = document.getElementById('card-system').querySelector('.card-body');
-  if (!t) { el.textContent = 'No data'; return; }
-  const dev = t.device || {};
-  el.innerHTML = `
-    <div class="row"><span class="label">CPU</span><span class="value">${fmtPct(dev.cpu_pct)}</span></div>
-    <div class="row"><span class="label">RAM</span><span class="value">${fmtPct(dev.memory_pct)}</span></div>
-    <div class="row"><span class="label">Temp</span><span class="value">${fmtTemp(dev.temp_c)}</span></div>
-    ${dev.thermal_status ? `<div class="row"><span class="label">Thermal</span><span class="value">${escHtml(dev.thermal_status)}</span></div>` : ''}
-    ${status ? `
-    <div class="row"><span class="label">Web UI</span><span class="value">${fmtBool(status.enabled)}</span></div>
-    <div class="row"><span class="label">Offroad</span><span class="value">${fmtBool(status.is_offroad)}</span></div>
-    ` : ''}
-    <div class="row" style="margin-top:0.5rem;display:flex;gap:0.4rem;flex-wrap:wrap">
-      <button class="btn btn-sm" onclick="restartOpenpilot()">Restart OP</button>
-      <button class="btn btn-sm" onclick="restartPitstop()">Restart PitStop</button>
-      <button class="btn btn-sm btn-danger" onclick="rebootDevice()">Reboot</button>
-    </div>
-  `;
-}
-
-/* ── GPU card ── */
-function fmtMhz(v) {
-  if (v === null || v === undefined) return '—';
-  return v + ' MHz';
-}
-
-function fmtMbps(v) {
-  if (v === null || v === undefined) return '—';
-  return v + ' Mbps';
-}
-
-function renderGpuCard(g) {
-  const el = document.getElementById('card-gpu').querySelector('.card-body');
-  if (!g) { el.textContent = 'No data'; return; }
-  const st = g.status || {};
-  const clk = g.clock || {};
-  const badges = [];
-  if (st.present) badges.push('<span class="diag-badge diag-ok">DETECTED</span>');
-  else badges.push('<span class="diag-badge diag-fail">MISSING</span>');
-  if (st.present && st.active) badges.push('<span class="badge-ign badge-ign-on">ACTIVE</span>');
-  else if (st.present) badges.push('<span class="badge-ign badge-ign-off">IDLE</span>');
-  if (st.max_mode) badges.push('<span class="badge-ign badge-ign-on" title="GPU clock set to hardware max">MAX</span>');
-  if (clk.governor) badges.push('<span class="badge-ign badge-ign-unknown">' + escHtml(clk.governor) + '</span>');
-  if (st.throttled) badges.push('<span class="badge-ign badge-ign-off" title="currently throttled (thermal pwrlevel)">THERMAL THROTTLED</span>');
-
-  let rows = `
-    <div class="row"><span class="label">Status</span><span class="value"><span style="display:inline-flex;gap:0.3rem;flex-wrap:wrap">${badges.join('') || '—'}</span></span></div>
-    <div class="row"><span class="label">Model</span><span class="value">${escHtml(g.model || '—')}</span></div>
-    <div class="row"><span class="label">Load</span><span class="value">${fmtPct(g.busy_percent)}</span></div>
-    <div class="row"><span class="label">Clock</span><span class="value">${fmtMhz(clk.current_mhz)} / max ${fmtMhz(clk.max_mhz)}</span></div>
-    ${clk.min_mhz != null ? `<div class="row"><span class="label">Min Clock</span><span class="value">${fmtMhz(clk.min_mhz)}</span></div>` : ''}
-  `;
-  if (g.power) {
-    const pw = g.power;
-    rows += `<div class="row"><span class="label">Pwr Level</span><span class="value">${pw.min_pwrlevel != null && pw.max_pwrlevel != null ? 'L' + pw.min_pwrlevel + '..H' + pw.max_pwrlevel : '—'}${pw.default_pwrlevel != null ? ' (def ' + pw.default_pwrlevel + ')' : ''}${pw.num_pwrlevels != null ? ' [' + pw.num_pwrlevels + ' levels]' : ''}</span></div>`;
+/* ── Software: version, update, and the system facts from /api/health ── */
+function dashSoftware(dev, up, health) {
+  const st = { checking: ['info', 'Checking'], downloading: ['info', 'Downloading'], finalizing: ['info', 'Finishing'],
+               fetch_available: ['info', 'Fetching'], ready: ['info', 'Ready to install'], failed: ['bad', 'Failed'] }[up?.state] || ['ok', 'Up to date'];
+  const busy = ['checking', 'downloading', 'finalizing'].includes(up?.state);
+  let upDetail = '';
+  if (up?.state === 'ready' || up?.state === 'fetch_available') upDetail = up.description;
+  else if (up?.state === 'failed') upDetail = up.last_exception || `${up.failed_count} failed tries`;
+  else if (up?.last_update_time) {
+    const ago = Math.round((Date.now() - new Date(up.last_update_time).getTime()) / 1000);
+    if (isFinite(ago) && ago >= 0) upDetail = `checked ${fmtDuration(ago)} ago`;
   }
-  if (g.power && g.power.reset_count != null) {
-    rows += `<div class="row"><span class="label">Resets</span><span class="value">${g.power.reset_count}</span></div>`;
-  }
-  rows += `<div class="row"><span class="label">GPU Temp</span><span class="value">${g.temps_c && g.temps_c.length ? g.temps_c.map(t => fmtTemp(t)).join(' / ') : '—'}</span></div>`;
-  if (st.thermal_pwrlevel != null && st.thermal_pwrlevel > 0) {
-    rows += `<div class="row"><span class="label">Thermal Limit</span><span class="value">pwrlevel ${st.thermal_pwrlevel}</span></div>`;
-  }
-  rows += `<div class="row"><span class="label">Thermal</span><span class="value">${g.thermal_status || '—'}</span></div>`;
+  const s = (health && health.system) || {};
+  const agnosOk = !s.agnos_expected || s.agnos_current === s.agnos_expected;
+  const exited = (s.exited_processes || []).map(p => `${p.name} (${p.exit_code})`).join(', ');
+  const body = kvText('Version', dev.version)
+    + kv('Commit', dev.git_commit ? `<code>${escHtml(dev.git_commit.slice(0, 8))}</code>${dev.is_dirty ? ' ' + pill('warn', 'Local changes') : ''}` : null)
+    + kvText('Commit date', dev.git_commit_date ? dev.git_commit_date.split(' ').slice(0, 2).join(' ') : null)
+    + kv('Update', `${pill(st[0], st[1])}${upDetail ? ` <span class="muted">${escHtml(upDetail)}</span>` : ''}`)
+    + kv('AGNOS', `${escHtml(s.agnos_current || NA)}${agnosOk ? '' : ' ' + pill('bad', `Needs ${s.agnos_expected}`)}`);
+  const details = kvText('Repository', dev.git_repo)
+    + kv('Dongle ID', dev.dongle_id ? `<code>${escHtml(dev.dongle_id)}</code>` : null)
+    + kv('Serial', dev.hardware_serial ? `<code>${escHtml(dev.hardware_serial)}</code>` : null)
+    + kvText('Boot slot', s.boot_slot)
+    + kv('Checkout', s.checkout ? `<code>${escHtml(s.checkout)}</code>${s.checkout_is_symlink ? ' <span class="muted">(link)</span>' : ''}` : null)
+    + kvText('Quickboot', fmtYesNo(s.prebuilt))
+    + kvText('Updates turned off', fmtYesNo(s.disable_updates))
+    + kvText('Last manager exit', s.last_manager_exit || 'None')
+    + kvText('Last power drop', s.last_power_drop || 'None')
+    + kvText('Exited with errors', exited || 'None');
+  return card({
+    icon: 'code', title: 'Software', pill: exited ? pill('warn', 'Process errors') : '',
+    headline: escHtml(dev.branch || NA), sub: escHtml(dev.git_repo || ''),
+    body: `<div>${body}</div><div class="c-actions"><button type="button" class="btn btn-sm" onclick="checkForUpdate(this)" ${busy ? 'disabled' : ''}>Check for updates</button></div>`,
+    details,
+  });
+}
 
-  const histHtml = (g.clocks && g.clocks.length)
-    ? `<div class="gpu-hist">${g.clocks.map(c => `
-        <div class="gpu-hist-row">
-          <span class="gpu-hist-label">${c.mhz}</span>
-          <div class="gpu-hist-track"><div class="gpu-hist-fill" style="width:${Math.min(100, c.pct)}%"></div></div>
-          <span class="gpu-hist-pct">${c.pct}%</span>
-        </div>`).join('')}</div>`
-    : '';
+function checkForUpdate(btn) {
+  if (btn) btn.disabled = true;
+  api('/api/update/check', { method: 'POST' })
+    .then(() => toast('Checking for updates', 'info'))
+    .catch(() => { toast('Could not start the check: the updater may not be running', 'error'); if (btn) btn.disabled = false; });
+}
 
-let chestnutHtml = '';
+/* ── Driving model: which one drives, on which GPU ── */
+function dashModel(m) {
+  const slot = drivingSlot(m);
+  const dm = (m.slots && m.slots[slot]) || {};
+  const other = slot === 'chestnut' ? 'qcom' : 'chestnut';
+  const om = m.slots && m.slots[other];
+  const fallback = m.activeSource === 'chestnut' && slot === 'qcom';
+  const body = kvText('Runs on', MODEL_SLOTS[slot].runs)
+    + kvText('Runner', dm.runner !== undefined ? fmtRunner(dm.runner) : 'Stock')
+    + kvText('Generation', dm.generation)
+    + kvText('Release channel', dm.environment)
+    + kvText('20 Hz', dm.is20hz !== undefined ? fmtYesNo(dm.is20hz) : null)
+    + (om ? kvText(MODEL_SLOTS[other].label, om.displayName || om.internalName || 'Built-in') : '');
+  return card({
+    icon: 'model', title: 'Driving model',
+    pill: fallback ? pill('warn', 'Large model not ready') : pill('ok', 'Drives'),
+    headline: escHtml(dm.displayName || dm.internalName || 'Built-in model'), sub: escHtml(MODEL_SLOTS[slot].label),
+    body: `<div>${body}</div>`, link: ['Models', "navigateTo('models')"],
+  });
+}
+
+/* ── Compute: the comma, its GPU and the external GPU ── */
+function dashChestnut(c) {
+  const tone = { ready: 'ok', active: 'ok', bootloader: 'warn', uncompiled: 'warn', not_ready: 'warn', degraded_link: 'warn' }[c.hardware_state] || 'bad';
+  const state = c.loading ? pill('info', 'Loading the model') : pill(tone, c.hardware_state_label || 'Unknown');
+  const hot = lvl => (lvl === 'critical' ? ' ' + pill('bad', 'Hot') : lvl === 'warn' ? ' ' + pill('warn', 'Warm') : '');
+  let rows = kv('State', state + (c.model_error ? ' ' + pill('bad', 'Model failed to load') : '')
+    + (c.valid === false ? ' ' + pill('warn', 'Stale') : c.valid == null ? ' ' + pill('idle', 'No reading yet') : ''));
+  if (c.gpu_usage_percent !== undefined && c.powered !== false) {
+    rows += kvText('Load', `${fmtPct(c.gpu_usage_percent)} at ${c.gpu_clock_mhz ?? NA} MHz`)
+      + kv('Temperature', escHtml(fmtTemp(c.temp_c)) + hot(c.temp_level) + (c.memory_temp_c != null ? ` <span class="muted">memory ${escHtml(fmtTemp(c.memory_temp_c))}</span>${hot(c.memory_temp_level)}` : ''))
+      + kvText('Power', c.power_draw_w != null ? `${c.power_draw_w.toFixed(1)} W${c.power_limit_w ? ' of ' + c.power_limit_w.toFixed(0) + ' W' : ''}` : null)
+      + kvText('Fan', c.fan_speed_rpm != null ? `${c.fan_speed_rpm} rpm` : null);
+  }
+  rows += kv('USB link', c.usb ? `${c.usb.speed_mbps} Mbps ${c.usb.slow ? pill('warn', 'Slow, check the cable') : pill('ok', 'Good')}` : null)
+    + kvText('PCIe link', c.pcie_link_label);
+  if (c.firmware) {
+    const fw = c.firmware;
+    const fwp = fw.in_progress ? pill('info', `Flashing, try ${fw.attempt} of ${fw.max_attempts}`) : fw.failed ? pill('bad', 'Flash failed')
+      : fw.mismatch ? pill('warn', 'Update needed') : pill('ok', 'Up to date');
+    rows += kv('Firmware', `<code>${escHtml(fw.detected_version || NA)}</code> ${fwp}`);
+    if (fw.failed && fw.last_error) rows += `<div class="c-text" style="color:var(--red)">${escHtml(fw.last_error)}</div>`;
+  }
+  const more = (c.usb && c.usb.usb3_lane && c.usb.usb3_lane !== 'unknown' ? kvText('USB3 lane', c.usb.usb3_lane) : '')
+    + (c.usb && c.usb.link_error_count ? kvText('Link errors', c.usb.link_error_count) : '')
+    + kv('Supply', c.supply_voltage != null ? `${(c.supply_voltage / 1000).toFixed(2)} V${c.supply_current != null ? ', ' + (c.supply_current / 1000).toFixed(2) + ' A' : ''}${c.supply_fault ? ' ' + pill('bad', 'Fault') : ''}` : null);
+  const alerts = (c.alerts || []).map(a => notice(a.severity >= 1 ? 'bad' : a.severity < 0 ? 'info' : 'warn', 'External GPU', a.text)).join('');
+  return { rows, more, alerts };
+}
+
+function dashCompute(t, g) {
+  const d = t.device || {};
+  const th = (d.thermal_status || '').toLowerCase();
+  const thTone = th === 'red' || th === 'danger' ? 'bad' : th === 'yellow' ? 'warn' : 'ok';
+  const st = g.status || {}, clk = g.clock || {};
+  const device = `<div class="kv-h">The comma</div>`
+    + kv('CPU', `${fmtPct(d.cpu_pct)} ${dashBar(d.cpu_pct)}`)
+    + kv('Memory', `${fmtPct(d.memory_pct)} ${dashBar(d.memory_pct)}`)
+    + kv('Temperature', `${escHtml(fmtTemp(d.temp_c))} ${pill(thTone, { ok: 'Normal', green: 'Normal', yellow: 'Warm', red: 'Hot', danger: 'Too hot' }[th] || 'Unknown')}`);
+  const gpuState = !st.present ? pill('bad', 'Missing') : st.throttled ? pill('warn', 'Throttled by heat') : st.active ? pill('ok', 'Busy') : pill('idle', 'Idle');
+  const gpu = `<div class="kv-h">GPU <span class="muted" style="text-transform:none;letter-spacing:0">${escHtml(g.model || '')}</span></div>`
+    + kv('State', gpuState + (st.max_mode ? ' ' + pill('info', 'Max clock') : ''))
+    + kvText('Load', fmtPct(g.busy_percent))
+    + kvText('Clock', clk.current_mhz != null ? `${clk.current_mhz} MHz of ${clk.max_mhz ?? NA}` : null)
+    + kvText('Temperature', g.temps_c && g.temps_c.length ? g.temps_c.map(v => fmtTemp(v)).join(' / ') : null);
+  let ext = '', more = '', alerts = '';
   if (g.chestnut) {
-    const c = g.chestnut;
-    const hasState = c.gpu_usage_percent !== undefined;
-    const stateBadgeCls = {
-      absent: 'diag-fail', bootloader: 'badge-ign-warn', firmware_mismatch: 'diag-fail',
-      uncompiled: 'badge-ign-warn', not_ready_power: 'diag-fail', not_ready_pcie: 'diag-fail',
-      not_ready: 'badge-ign-warn', degraded_link: 'badge-ign-warn',
-      ready: 'badge-ign-on', active: 'badge-ign-on',
-    };
-    // ChestnutLoading is a fresher, more specific signal than hardware_state for
-    // "mid-boot" - hardware can already read READY while the big model is still
-    // being loaded, so this overrides the hardware-state badge rather than adding
-    // a second one.
-    const badgeCls = c.loading ? 'badge-ign-warn' : (stateBadgeCls[c.hardware_state] || 'diag-fail');
-    const badgeLabel = c.loading ? 'Loading' : (c.hardware_state_label || '—');
-    // .diag-badge/.badge-ign are the (unstyled) base classes; .diag-fail/.diag-ok
-    // and .badge-ign-on/-off/-warn/-unknown are the color modifiers - both need
-    // pairing with their own base, same as every other badge in this file.
-    const stateBadge = badgeCls.startsWith('diag-')
-      ? `<span class="diag-badge ${badgeCls}">${escHtml(badgeLabel)}</span>`
-      : `<span class="badge-ign ${badgeCls}">${escHtml(badgeLabel)}</span>`;
-    // distinct from hardware_state: hardware can be fully READY/ACTIVE while the
-    // model load itself still failed (BIG_MODEL_TIMEOUT exceeded, etc.)
-    const modelErrorBadge = c.model_error
-      ? '<div class="row"><span class="label"></span><span class="value"><span class="diag-badge diag-fail">Model Load Failed</span></span></div>' : '';
-    const telemetryBadge = c.valid === false
-      ? ' <span class="badge-ign badge-ign-warn" title="last telemetry sample failed/was stale">STALE</span>'
-      : c.valid == null ? ' <span class="badge-ign badge-ign-unknown" title="no telemetry sample received yet">NO SAMPLE</span>' : '';
-    const tempBadgeCls = { ok: '', warn: 'badge-ign badge-ign-warn', critical: 'diag-badge diag-fail' };
-    const tempVal = (v, level) => {
-      const cls = tempBadgeCls[level] || '';
-      return cls ? `<span class="${cls}">${fmtTemp(v)}</span>` : fmtTemp(v);
-    };
-
-    let stateRows = '<div class="row"><span class="label">Chestnut eGPU</span><span class="value">' + stateBadge + telemetryBadge + '</span></div>' + modelErrorBadge;
-    if (hasState) {
-      stateRows += '<div class="row"><span class="label">GPU</span><span class="value">' + fmtPct(c.gpu_usage_percent) + ' @ ' + fmtMhz(c.gpu_clock_mhz) + '</span></div>'
-        + '<div class="row"><span class="label">Temp</span><span class="value">' + tempVal(c.temp_c, c.temp_level) + (c.memory_temp_c != null ? ' (mem ' + tempVal(c.memory_temp_c, c.memory_temp_level) + ')' : '') + '</span></div>'
-        + '<div class="row"><span class="label">Power</span><span class="value">' + (c.power_draw_w != null ? c.power_draw_w.toFixed(1) + ' W' : '—') + (c.power_limit_w != null ? ' / ' + c.power_limit_w.toFixed(1) + ' W' : '') + '</span></div>'
-        + '<div class="row"><span class="label">Fan</span><span class="value">' + (c.fan_speed_rpm != null ? c.fan_speed_rpm + ' RPM' : '—') + '</span></div>'
-        + '<div class="row"><span class="label">PCIe Link</span><span class="value">' + escHtml(c.pcie_link_label || '—') + '</span></div>'
-        + '<div class="row"><span class="label">Supply</span><span class="value">' + (c.supply_voltage != null ? (c.supply_voltage / 1000).toFixed(2) + ' V' : '—') + (c.supply_current != null ? ' @ ' + (c.supply_current / 1000).toFixed(2) + ' A' : '')
-        + (c.supply_fault ? ' <span class="diag-badge diag-fail" title="supply fault reported by the ASM2464">FAULT</span>' : '') + '</span></div>';
-    }
-    let usbRow = '<div class="row"><span class="label">USB Link</span><span class="value">' + (c.usb ? fmtMbps(c.usb.speed_mbps) + ' ' + (c.usb.slow ? '<span class="badge-ign badge-ign-warn" title="Chestnut USB link is slow. Check the USB cable.">SLOW</span>' : '<span class="badge-ign badge-ign-on">OK</span>') : '—') + '</span></div>';
-    const usbExtras = (c.usb && c.usb.usb3_lane && c.usb.usb3_lane !== 'unknown')
-      ? '<div class="row"><span class="label">USB3 Lane</span><span class="value">' + escHtml(c.usb.usb3_lane) + '</span></div>' : '';
-    const usbErrors = (c.usb && c.usb.link_error_count > 0)
-      ? '<div class="row"><span class="label">Link Errors</span><span class="value">' + c.usb.link_error_count + '</span></div>' : '';
-    let firmwareRow = '';
-    if (c.firmware) {
-      const fw = c.firmware;
-      const fwStatus = fw.in_progress ? `Flashing… (attempt ${fw.attempt}/${fw.max_attempts})`
-        : fw.failed ? `Flash Failed (${fw.attempt}/${fw.max_attempts} attempts)`
-        : fw.mismatch ? 'Update Needed'
-        : 'Up to Date';
-      const fwCls = fw.in_progress ? 'badge-ign badge-ign-warn' : fw.failed || fw.mismatch ? 'diag-badge diag-fail' : 'badge-ign badge-ign-on';
-      firmwareRow = '<div class="row"><span class="label">Firmware</span><span class="value">'
-        + escHtml(fw.detected_version || '—') + ' (expected ' + escHtml(fw.expected_version || '—') + ') '
-        + `<span class="${fwCls}" title="${fw.failed && fw.last_error ? escHtml(fw.last_error) : ''}">${escHtml(fwStatus)}</span>` + '</span></div>'
-        + (fw.failed && fw.last_error ? '<div class="row"><span class="label"></span><span class="value" style="color:var(--red);font-size:0.85em">' + escHtml(fw.last_error) + '</span></div>' : '');
-    }
-    const alertsHtml = (c.alerts && c.alerts.length)
-      ? c.alerts.map(a => {
-          const cls = a.severity >= 1 ? 'diag-alert-crit' : a.severity < 0 ? 'diag-alert-info' : 'diag-alert-warn';
-          return `<div class="diag-alert ${cls}">${escHtml(a.text)}</div>`;
-        }).join('')
-      : '';
-    chestnutHtml = '<hr style="margin:6px 0;border-color:var(--border)">' + stateRows + usbRow + usbExtras + usbErrors + firmwareRow + alertsHtml;
+    const c = dashChestnut(g.chestnut);
+    ext = `<div class="kv-h">External GPU</div>${c.rows}`;
+    more = c.more;
+    alerts = c.alerts;
   }
-
-  el.innerHTML = rows + (histHtml ? `
-    <details class="dash-details"><summary>Time at each frequency</summary>${histHtml}</details>` : '') + chestnutHtml;
+  const hist = (g.clocks || []).filter(c => c.pct > 0);
+  const details = kvText('Governor', clk.governor)
+    + kvText('Minimum clock', clk.min_mhz != null ? `${clk.min_mhz} MHz` : null)
+    + (g.power ? kvText('Power levels', `${g.power.min_pwrlevel} to ${g.power.max_pwrlevel} of ${g.power.num_pwrlevels} (default ${g.power.default_pwrlevel})`) : '')
+    + (g.power && g.power.reset_count != null ? kvText('GPU resets', g.power.reset_count) : '')
+    + (st.thermal_pwrlevel > 0 ? kvText('Heat limit', `power level ${st.thermal_pwrlevel}`) : '')
+    + (hist.length ? `<div class="kv-h">Time at each clock</div>` + hist.map(c => kv(`${c.mhz} MHz`, `${fmtPct(c.pct)} ${dashBar(c.pct)}`)).join('') : '')
+    + (more ? `<div class="kv-h">External GPU</div>${more}` : '');
+  return card({
+    icon: 'device', title: 'Compute', pill: pill(thTone, thTone === 'ok' ? 'Cool' : thTone === 'warn' ? 'Warm' : 'Hot'),
+    headline: escHtml(fmtTemp(d.temp_c)), sub: `CPU ${fmtPct(d.cpu_pct)} · memory ${fmtPct(d.memory_pct)}`,
+    body: `${alerts}<div class="c-cols"><div>${device}${gpu}</div>${ext ? `<div>${ext}</div>` : ''}</div>`, details,
+  });
 }
 
-/* ── Diagnostic card (services / alert / error badge) ── */
-function renderDiagCard(d) {
-  const body = document.getElementById('card-diag').querySelector('.card-body');
-  const badge = document.getElementById('diag-summary-badge');
-  if (!d || !d.services) { body.textContent = 'No data'; return; }
+function dashBar(pct) {
+  if (pct === null || pct === undefined || !isFinite(pct)) return '';
+  const tone = pct >= 90 ? ' bad' : pct >= 75 ? ' warn' : '';
+  return `<span class="bar${tone}" style="width:70px"><i style="width:${Math.min(100, Math.max(0, pct))}%"></i></span>`;
+}
 
-  const ok = d.services_ok;
-  badge.className = ok ? 'diag-badge diag-ok' : 'diag-badge diag-fail';
-  badge.textContent = ok ? 'OK' : 'ISSUES';
+/* ── Storage ── */
+function dashStorage(st, t) {
+  const gb = b => `${(b / 1073741824).toFixed(1)} GB`;
+  const free = t?.device?.free_space_pct;
+  const row = (label, u) => (u ? kv(label, `${gb(u.used)} of ${gb(u.total)} ${dashBar(u.pct)}`) : '');
+  // logs, models and crashes are folders on the data partition: same numbers, shown once
+  const tone = free == null ? 'idle' : free < 5 ? 'bad' : free < 15 ? 'warn' : 'ok';
+  return card({
+    icon: 'disk', title: 'Storage', pill: pill(tone, tone === 'ok' ? 'Enough space' : tone === 'idle' ? 'Unknown' : 'Low on space'),
+    headline: free != null ? `${fmtPct(free)} free` : NA, sub: st.data ? `${gb(st.data.free)} free on the data partition` : '',
+    body: `<div>${row('System', st.root)}${row('Data', st.data)}</div>`,
+  });
+}
 
-  let alertHtml = '';
-  if (d.alert && d.alert.text1 && d.alert.type && !d.alert.type.includes('startupNoCar')) {
-    const cls = d.alert.status === 'critical' ? 'diag-alert-crit' : 'diag-alert-warn';
-    alertHtml = `<div class="diag-alert ${cls}">${escHtml(d.alert.text1)}${d.alert.text2 ? ' — ' + escHtml(d.alert.text2) : ''}</div>`;
+/* ── Device GPS: the comma's own receiver (the car's GPS is on Vehicle) ── */
+function dashGps(g) {
+  const fix = g && !g.error && g.has_fix;
+  if (!fix) {
+    const sats = g && !g.error && g.satellites != null ? g.satellites : null;
+    return card({
+      icon: 'gps', title: 'Device GPS', cls: 'c-bad', pill: pill('bad', 'Not working'),
+      headline: 'No fix', sub: 'Position, speed, heading and altitude are hidden until it has one.',
+      body: `<div>${kvText('Satellites seen', sats)}${kvText('Since PitStop started', 'No fix')}</div>
+        <div class="c-text">The comma's GPS has not had a fix on this car. The car's own GPS works and is what navigation uses.</div>`,
+      link: ["Car's GPS on Vehicle", "navigateTo('vehicle')"],
+    });
   }
-
-  const svcRows = d.services.map(s => {
-    const rowCls = !s.alive ? 'diag-row-dead' : !s.valid ? 'diag-row-warn' : '';
-    const readers = s.readers != null
-      ? `<span class="diag-readers${s.readers >= 14 ? ' diag-readers-hi' : ''}">${s.readers}/15</span>` : '';
-    return `<div class="diag-row ${rowCls}">
-      <span class="diag-svc-name">${s.name}</span>
-      <span class="diag-dots">
-        <span class="diag-dot ${s.valid?'dot-ok':'dot-fail'}" title="valid">V</span>
-        <span class="diag-dot ${s.alive?'dot-ok':'dot-fail'}" title="alive">A</span>
-      </span>
-      ${readers}
-    </div>`;
-  }).join('');
-
-  body.innerHTML = alertHtml + svcRows;
-  updateLogsErrorBadge();
-}
-
-/* ── System Health card ── */
-function renderHealthCard(h) {
-  const body = document.getElementById('card-health').querySelector('.card-body');
-  const badge = document.getElementById('health-summary-badge');
-  if (!h) { body.textContent = 'No data'; return; }
-
-  badge.className = h.problems.length ? 'diag-badge diag-fail' : 'diag-badge diag-ok';
-  badge.textContent = h.problems.length ? `${h.problems.length} ISSUE${h.problems.length === 1 ? '' : 'S'}` : 'OK';
-
-  const row = (label, value) => `<div class="row"><span class="label">${label}</span><span class="value">${value ?? '—'}</span></div>`;
-  const yn = v => (v === undefined || v === null) ? '—' : (v ? 'Yes' : 'No');
-  const section = title => `<div class="section-title" style="margin-top:0.6rem">${title}</div>`;
-
-  const problemsHtml = h.problems.map(p =>
-    `<div class="diag-alert ${p.severity === 'critical' ? 'diag-alert-crit' : 'diag-alert-warn'}">${escHtml(p.text)}</div>`).join('');
-
-  const s = h.system;
-  const agnos = s.agnos_current === s.agnos_expected ? escHtml(s.agnos_current || '—') : `${escHtml(s.agnos_current || '—')} (needs ${escHtml(s.agnos_expected || '?')})`;
-  const exited = s.exited_processes.map(p => `${escHtml(p.name)} (${p.exit_code})`).join(', ');
-  let html = problemsHtml + section('System')
-    + row('AGNOS', agnos) + row('Boot slot', escHtml(s.boot_slot || '—'))
-    + row('Checkout', `${escHtml(s.checkout)}${s.checkout_is_symlink ? ' (symlinked)' : ''}`)
-    + row('Quickboot', yn(s.prebuilt)) + row('Updates disabled', yn(s.disable_updates))
-    + row('Last manager exit', escHtml(s.last_manager_exit || '—')) + row('Last power drop', escHtml(s.last_power_drop || '—'))
-    + row('Exited with errors', exited || 'None');
-
-  h.pandas.forEach((p, i) => {
-    html += section(h.pandas.length > 1 ? `Panda ${i + 1}` : 'Panda')
-      + row('Type', escHtml(p.type)) + row('Safety mode', `${escHtml(p.safety_model)} (param ${p.safety_param})`)
-      + row('Alternative experience', escHtml(p.alternative_experience_flags.join(', ') || 'None'))
-      + row('Controls allowed', yn(p.controls_allowed))
-      + row('Lateral allowed', yn(p.controls_allowed_lateral)) + row('Longitudinal allowed', yn(p.controls_allowed_longitudinal))
-      + row('Ignition', `line ${yn(p.ignition_line)}, CAN ${yn(p.ignition_can)}`) + row('Harness', escHtml(p.harness))
-      + row('Power', `${p.voltage_v} V, ${p.current_a} A`) + row('Fan power', `${p.fan_power}%`) + row('Uptime', fmtDuration(p.uptime_s))
-      + row('Safety blocked TX', p.safety_tx_blocked) + row('Safety invalid RX', p.safety_rx_invalid)
-      + row('Faults', escHtml(p.faults.join(', ') || 'None'));
-  });
-
-  const m = h.mads;
-  const steering = ['Remain active', 'Pause', 'Disengage'][m.steering_mode] ?? m.steering_mode;
-  html += section('MADS')
-    + row('Setting', m.setting_on ? 'On' : 'Off') + row('State', escHtml(m.state || '—'))
-    + row('Enabled / active', `${yn(m.enabled)} / ${yn(m.active)}`) + row('Stalk toggle', yn(m.stalk_toggle))
-    + row('Unified engagement', yn(m.unified_engagement)) + row('On brake', escHtml(String(steering)));
-
-  const c = h.car;
-  html += section('Car')
-    + row('Fingerprint', escHtml(c.fingerprint || '—')) + row('Openpilot longitudinal', yn(c.op_long))
-    + row('Alpha Longitudinal setting', yn(c.alpha_setting)) + row('PCM cruise', yn(c.pcm_cruise));
-
-  body.innerHTML = html;
-}
-
-/* ── Processes card ── */
-function renderProcessesCard(d) {
-  const el = document.getElementById('card-processes').querySelector('.card-body');
-  if (!d || !d.processes) { el.textContent = 'No data'; return; }
-  const allProcs = d.processes.sort((a, b) => {
-    if (a.running !== b.running) return a.running ? -1 : 1;
-    return a.name.localeCompare(b.name);
-  });
-  el.innerHTML = allProcs.map(p => {
-    const dotCls = p.running ? 'dot-ok' : 'dot-fail';
-    const label = p.running ? 'RUN' : 'DEAD';
-    return `<div class="row${p.running ? '' : ' row-dead'}"><span class="label">${escHtml(p.name)}</span><span class="value"><span class="diag-dot ${dotCls}" style="font-size:0.55rem;padding:0 0.3rem">${label}</span></span></div>`;
-  }).join('');
-}
-
-// the error count on the Log tab, followed live once the dashboard has drawn it
-function updateLogsErrorBadge() {
-  if (LIVE.watches['badge:errors']) return;
-  liveWatch('badge:errors', '/api/logs?source=swaglog&level=40&limit=50', 10000, (entries, st) => {
-    const badge = document.getElementById('nav-logs-badge');
-    if (!badge || st !== 200) return;
-    if (entries && entries.length > 0) {
-      badge.textContent = entries.length >= 50 ? '50+' : String(entries.length);
-      badge.classList.remove('hidden');
-    } else {
-      badge.classList.add('hidden');
-    }
+  return card({
+    icon: 'gps', title: 'Device GPS', pill: pill('ok', 'Fix'),
+    headline: `${g.latitude.toFixed(5)}, ${g.longitude.toFixed(5)}`, sub: `${g.satellites ?? NA} satellites`,
+    body: `<div>${kvText('Accuracy', fmtLen(g.accuracy, 1))}${kvText('Speed', fmtSpeed(g.speed, 1))}${kvText('Heading', fmtDeg(g.bearing, { digits: 0 }))}${kvText('Altitude', fmtLen(g.altitude))}</div>`,
   });
 }
 
-/* ── New dashboard card renderers ── */
-function renderGpsCard(g) {
-  const el = document.getElementById('card-gps').querySelector('.card-body');
-  if (!g || g.error) { el.innerHTML = '<div class="row"><span class="label">Fix</span><span class="value">No GPS fix</span></div>'; return; }
-  el.innerHTML = `
-    <div class="row"><span class="label">Fix</span><span class="value">${g.has_fix ? '<span class="diag-dot dot-ok">OK</span>' : '<span class="diag-dot dot-fail">No</span>'}</span></div>
-    <div class="row"><span class="label">Lat</span><span class="value">${g.latitude != null ? g.latitude.toFixed(5) : '—'}</span></div>
-    <div class="row"><span class="label">Lon</span><span class="value">${g.longitude != null ? g.longitude.toFixed(5) : '—'}</span></div>
-    <div class="row"><span class="label">Speed</span><span class="value">${g.speed != null ? fmtMps(g.speed) : '—'}</span></div>
-    <div class="row"><span class="label">Bearing</span><span class="value">${g.bearing != null ? g.bearing.toFixed(1) + '°' : '—'}</span></div>
-    <div class="row"><span class="label">Altitude</span><span class="value">${g.altitude != null ? g.altitude.toFixed(0) + ' m' : '—'}</span></div>
-    <div class="row"><span class="label">Accuracy</span><span class="value">${g.accuracy != null ? g.accuracy.toFixed(1) + ' m' : '—'}</span></div>
-    <div class="row"><span class="label">Satellites</span><span class="value">${g.satellites ?? '—'}</span></div>
-  `;
-}
-
-function renderCalibrationCard(c) {
-  const el = document.getElementById('card-calibration').querySelector('.card-body');
-  if (!c || c.error) { el.textContent = 'No data'; return; }
-  const s = c.status;
-  const badge = s === 'calibrated' ? '<span class="diag-dot dot-ok">Calibrated</span>' : s === 'uncalibrated' ? '<span style="color:var(--warn)">Uncalibrated</span>' : s === 'recalibrating' ? '<span style="color:var(--warn)">Recalibrating</span>' : s;
-  const pct = c.percent != null ? c.percent : 0;
-  el.innerHTML = `
-    <div class="row"><span class="label">Status</span><span class="value">${badge}</span></div>
-    ${c.percent != null ? `<div class="row"><span class="label">Progress</span><span class="value"><div class="progress-bar" style="width:100%;height:6px"><div class="progress-fill" style="width:${pct}%"></div></div></span></div>` : ''}
-    <div class="row"><span class="label">Pitch</span><span class="value">${c.pitch != null ? c.pitch.toFixed(3) + ' rad' : '—'}</span></div>
-    <div class="row"><span class="label">Roll</span><span class="value">${c.roll != null ? c.roll.toFixed(3) + ' rad' : '—'}</span></div>
-    <div class="row"><span class="label">Yaw</span><span class="value">${c.yaw != null ? c.yaw.toFixed(3) + ' rad' : '—'}</span></div>
-    <div class="row"><span class="label">Blocks</span><span class="value">${c.valid_blocks ?? '—'}</span></div>
-  `;
-}
-
-/* Wi-Fi metered, like the device's "network usage": metered stops large uploads and map downloads on this Wi-Fi */
+/* ── Connection: network, cloud, sunnylink; the hotspot has its own card ── */
 const WIFI_METERED = [['unknown', 'Auto'], ['yes', 'Metered'], ['no', 'Unmetered']];
 let wifiMetered = null;
 let wifiMeteredFor = null;
 
+function dashNetwork(n, s) {
+  const type = n.type ? ({ wifi: 'Wi-Fi', cell: 'Cellular', ethernet: 'Ethernet' })[n.type] || n.type : 'Offline';
+  const sig = { great: 'ok', good: 'ok', moderate: 'warn', poor: 'bad' }[n.strength] || 'idle';
+  if (n.type !== wifiMeteredFor) { wifiMeteredFor = n.type; setTimeout(loadWifiMetered, 0); }
+  const slPill = !s.enabled ? pill('idle', 'Turned off') : s.online ? pill('ok', 'Online') : pill('warn', 'Offline');
+  const body = kv('Signal', n.strength ? pill(sig, n.strength[0].toUpperCase() + n.strength.slice(1)) : null)
+    + kv('comma cloud', n.last_athena_ping != null ? `${pill('ok', 'Connected')} <span class="muted">${fmtDuration(n.last_athena_ping)} ago</span>` : pill('warn', 'Offline'))
+    + kv('sunnylink', slPill + (s.temp_fault ? ' ' + pill('warn', 'Temporary fault') : ''))
+    + kv('Metered', n.metered != null ? fmtYesNo(n.metered) : null)
+    + `<div class="kv" id="wifi-metered-row" ${wifiMetered && wifiMetered.wifi ? '' : 'hidden'}><span class="kv-l">Wi-Fi usage</span><span class="kv-v" id="wifi-metered-ctl">${wifiMeteredCtl()}</span></div>`;
+  const details = kvText('IP address', n.device_ip) + kvText('Gateway', n.gateway) + kv('MAC', n.mac ? `<code>${escHtml(n.mac)}</code>` : null)
+    + (n.tech ? kvText('Technology', n.tech) : '') + (n.net_state ? kvText('Cell state', n.net_state) : '')
+    + (n.wwanTx || n.wwanRx ? kvText('Cellular sent', fmtSize(n.wwanTx || 0)) + kvText('Cellular received', fmtSize(n.wwanRx || 0)) : '')
+    + kvText('sunnylink registered', fmtYesNo(s.registered)) + kvText('sunnylink ready', fmtYesNo(s.ready));
+  return card({
+    icon: 'net', title: 'Connection', pill: !n.type ? pill('bad', 'Offline') : n.last_athena_ping == null ? pill('warn', 'No cloud') : pill('ok', 'Online'),
+    headline: escHtml(type), sub: n.device_ip ? escHtml(n.device_ip) : '', body: `<div>${body}</div>`, details,
+  });
+}
+
 async function loadWifiMetered() {
   try { wifiMetered = await api('/api/network/wifi-metered', { silent: true }); } catch { wifiMetered = null; }
   renderWifiMetered();
+}
+
+function wifiMeteredCtl() {
+  if (!wifiMetered || !wifiMetered.wifi) return '';
+  return `<div class="seg seg-sm" role="radiogroup" aria-label="Wi-Fi usage on ${escHtml(wifiMetered.wifi)}" title="Applies to ${escHtml(wifiMetered.wifi)}. Metered stops large uploads and map downloads on it; Auto uses what the network reports.">` +
+    WIFI_METERED.map(([v, l]) => `<button type="button" class="seg-btn ${wifiMetered.metered === v ? 'active' : ''}"
+      role="radio" aria-checked="${wifiMetered.metered === v}" onclick="setWifiMetered('${v}')">${l}</button>`).join('') + '</div>';
 }
 
 function renderWifiMetered() {
@@ -413,11 +360,7 @@ function renderWifiMetered() {
   const ctl = document.getElementById('wifi-metered-ctl');
   if (!row || !ctl) return;
   row.hidden = !(wifiMetered && wifiMetered.wifi);
-  if (row.hidden) return;
-  ctl.innerHTML = `<div class="seg seg-sm" role="radiogroup" aria-label="Wi-Fi usage on ${escHtml(wifiMetered.wifi)}">` +
-    WIFI_METERED.map(([v, l]) => `<button type="button" class="seg-btn ${wifiMetered.metered === v ? 'active' : ''}"
-      role="radio" aria-checked="${wifiMetered.metered === v}" onclick="setWifiMetered('${v}')">${l}</button>`).join('') + `</div>`;
-  ctl.title = `Applies to ${wifiMetered.wifi}. Metered stops large uploads and map downloads on it; Auto uses what the network reports.`;
+  ctl.innerHTML = wifiMeteredCtl();
 }
 
 async function setWifiMetered(v) {
@@ -428,56 +371,55 @@ async function setWifiMetered(v) {
   renderWifiMetered();
 }
 
-/* The device's own hotspot (hotspot.py), and the Tesla keep-online answer on it (fathership.py).
-   wlan0 is one radio: turning the hotspot on drops the device's Wi-Fi, so the page may lose the device until it joins the hotspot. */
+/* ── Hotspot (hotspot.py) and the Tesla keep-online answer on it (fathership.py).
+   wlan0 is one radio: turning the hotspot on drops the comma's Wi-Fi, so the page may lose it until it joins the hotspot. */
 let hotspot = null;
 let hotspotActiveSeen = null;
 let hotspotClients = null;
 let hotspotShowPw = false;
+
+function dashHotspotFollow() {
+  const n = _d('network');
+  if (!n) return;
+  hotspotClients = n.hotspot && n.hotspot.active ? n.hotspot.clients : null;
+  const active = !!(n.hotspot && n.hotspot.active);
+  if (active !== hotspotActiveSeen) { hotspotActiveSeen = active; loadHotspot(); } else renderHotspot();
+}
 
 async function loadHotspot() {
   try { hotspot = await api('/api/network/hotspot', { silent: true }); } catch { hotspot = null; }
   renderHotspot();
 }
 
-function hotspotSeg(label, current, fn) {
-  return `<div class="seg seg-sm" role="radiogroup" aria-label="${label}">` +
-    [[true, 'On'], [false, 'Off']].map(([v, l]) => `<button type="button" class="seg-btn ${current === v ? 'active' : ''}"
-      role="radio" aria-checked="${current === v}" onclick="${fn}(${v})">${l}</button>`).join('') + `</div>`;
-}
+const hotspotSwitch = (label, on, fn) => switchBtn(label, on, fn);
 
 function renderHotspot() {
-  const box = document.getElementById('hotspot-section');
-  if (!box) return;
-  if (!hotspot) { box.innerHTML = ''; return; }
-  let html = `<div class="diag-section-title" style="margin-top:0.6rem">Hotspot</div>`;
+  if (!document.getElementById('dc-hotspot')) return;
+  if (!hotspot) { setCard('dc-hotspot', card({ icon: 'hotspot', title: 'Hotspot', body: emptyWaiting('Reading the hotspot') })); return; }
   if (!hotspot.exists) {
-    box.innerHTML = html + `<div class="row"><span class="label">Status</span><span class="value">Not set up yet, open Network on the device once</span></div>`;
+    setCard('dc-hotspot', card({ icon: 'hotspot', title: 'Hotspot', pill: pill('idle', 'Not set up'),
+      body: '<div class="c-text">Open Network on the comma screen once to create it.</div>' }));
     return;
   }
   const pw = hotspot.password || '';
-  const pending = hotspot.pending ? ` <span class="diag-dot dot-warn" style="font-size:0.55rem;padding:0 0.4rem">${escHtml(hotspot.pending.toUpperCase())}</span>` : '';
-  html += `
-    <div class="row"><span class="label">Hotspot</span><span class="value">${hotspotSeg('Hotspot', hotspot.active, 'setHotspotActive')}${pending}</span></div>
-    <div class="row"><span class="label">SSID</span><span class="value">${escHtml(hotspot.ssid)}</span></div>
-    <div class="row"><span class="label">Password</span><span class="value">
-      <span style="font-family:var(--mono, monospace)">${hotspotShowPw ? escHtml(pw) : '&bull;'.repeat(pw.length)}</span>
-      <button type="button" class="btn btn-sm" onclick="hotspotShowPw=!hotspotShowPw;renderHotspot()">${hotspotShowPw ? 'Hide' : 'Show'}</button>
-      <button type="button" class="btn btn-sm" onclick="editHotspotPassword()">Edit</button></span></div>
-    <div class="row"><span class="label">Gateway</span><span class="value">${escHtml(hotspot.gateway)}
-      <button type="button" class="btn btn-sm" onclick="editHotspotGateway()">Edit</button></span></div>
-    ${hotspot.active ? `<div class="row"><span class="label">Clients</span><span class="value">${hotspotClients ?? hotspot.clients}</span></div>` : ''}
-    <div class="row" title="Answers a Tesla's internet check on the hotspot, so it stays on it instead of switching to LTE, even with no data here">
-      <span class="label">Keep a Tesla online</span><span class="value">${hotspotSeg('Keep a Tesla online', hotspot.tesla_online, 'setHotspotTesla')}</span></div>`;
-  box.innerHTML = html;
+  const body = kv('Hotspot', hotspotSwitch('Hotspot', hotspot.active, 'setHotspotActive') + (hotspot.pending ? ' ' + pill('info', hotspot.pending[0].toUpperCase() + hotspot.pending.slice(1)) : ''))
+    + kv('Password', `<code>${hotspotShowPw ? escHtml(pw) : '•'.repeat(pw.length)}</code>
+        <button type="button" class="btn btn-sm" onclick="hotspotShowPw=!hotspotShowPw;renderHotspot()">${hotspotShowPw ? 'Hide' : 'Show'}</button>
+        <button type="button" class="btn btn-sm" onclick="editHotspotPassword()">Edit</button>`)
+    + kv('Address', `<code>${escHtml(hotspot.gateway)}</code> <button type="button" class="btn btn-sm" onclick="editHotspotGateway()">Edit</button>`)
+    + (hotspot.active ? kvText('Connected devices', hotspotClients ?? hotspot.clients) : '')
+    + kv('Keep a Tesla on it', hotspotSwitch('Keep a Tesla on the hotspot', hotspot.tesla_online, 'setHotspotTesla'));
+  setCard('dc-hotspot', card({
+    icon: 'hotspot', title: 'Hotspot', pill: hotspot.active ? pill('ok', 'On') : pill('idle', 'Off'),
+    headline: escHtml(hotspot.ssid), body: `<div>${body}</div><div class="c-text">Keep a Tesla on it answers the car's internet check, so it stays on the hotspot instead of switching to LTE.</div>`,
+  }));
 }
 
 async function putHotspot(body, done) {
   try {
     hotspot = await api('/api/network/hotspot', { method: 'PUT', body: JSON.stringify(body) });
     toast(done, 'success');
-    /* the change itself runs after the reply, check back once it had time */
-    if (hotspot.pending) setTimeout(loadHotspot, 8000);
+    if (hotspot.pending) setTimeout(loadHotspot, 8000);  // the change runs after the reply: check back once it had time
   } catch {}
   renderHotspot();
 }
@@ -486,27 +428,27 @@ function setHotspotActive(on) {
   if (!hotspot || on === hotspot.active) return;
   const wifi = wifiMetered && wifiMetered.wifi ? `<b>${escHtml(wifiMetered.wifi)}</b>` : 'its Wi-Fi';
   const body = on
-    ? `<p>The device leaves ${wifi} while the hotspot is on. If this page reaches it over that Wi-Fi, it loses it: join
+    ? `<p>The comma leaves ${wifi} while the hotspot is on. If this page reaches it over that Wi-Fi, it loses it: join
        <b>${escHtml(hotspot.ssid)}</b> and open <b>http://${escHtml(hotspot.gateway)}</b> to get back.</p>`
-    : `<p>Everything on <b>${escHtml(hotspot.ssid)}</b> drops, and the device goes back to its saved Wi-Fi.</p>`;
-  showModal(on ? 'Turn On the Hotspot' : 'Turn Off the Hotspot', body, [
+    : `<p>Everything on <b>${escHtml(hotspot.ssid)}</b> drops, and the comma goes back to its saved Wi-Fi.</p>`;
+  showModal(on ? 'Turn on the hotspot' : 'Turn off the hotspot', body, [
     { label: 'Cancel' },
-    { label: on ? 'Turn On' : 'Turn Off', cls: 'btn-primary', action: `putHotspot({active:${on}},'Hotspot ${on ? 'starting' : 'stopping'}')` },
+    { label: on ? 'Turn on' : 'Turn off', cls: 'btn-primary', action: `putHotspot({active:${on}},'Hotspot ${on ? 'starting' : 'stopping'}')` },
   ]);
 }
 
 function setHotspotTesla(on) {
   if (!hotspot || on === hotspot.tesla_online) return;
-  putHotspot({ tesla_online: on }, on ? 'A Tesla on the hotspot stays online' : 'Tesla internet check no longer answered');
+  putHotspot({ tesla_online: on }, on ? 'A Tesla on the hotspot stays on it' : 'The Tesla internet check is no longer answered');
 }
 
 const HOTSPOT_RESTART_NOTE = '<p>The hotspot is on: it restarts, and everything on it reconnects.</p>';
 
 function editHotspotPassword() {
-  showModal('Hotspot Password', `
+  showModal('Hotspot password', `
     <input type="text" id="hotspot-pw-input" class="param-edit-input" value="${escHtml(hotspot.password || '')}"
       minlength="8" maxlength="63" autocomplete="off" spellcheck="false" style="margin-top:0.5rem">
-    <p style="font-size:0.8rem;opacity:0.7">8 to 63 characters.</p>${hotspot.active ? HOTSPOT_RESTART_NOTE : ''}`, [
+    <p class="c-text">8 to 63 characters.</p>${hotspot.active ? HOTSPOT_RESTART_NOTE : ''}`, [
     { label: 'Cancel' },
     { label: 'Save', cls: 'btn-primary', action: 'saveHotspotPassword()' },
   ]);
@@ -520,11 +462,11 @@ function saveHotspotPassword() {
 }
 
 function editHotspotGateway() {
-  showModal('Hotspot Gateway', `
+  showModal('Hotspot address', `
     <input type="text" id="hotspot-gw-input" class="param-edit-input" value="${escHtml(hotspot.gateway)}"
       inputmode="decimal" autocomplete="off" spellcheck="false" style="margin-top:0.5rem">
-    <p style="font-size:0.8rem;opacity:0.7">Any IPv4 address; a private one (10.x, 172.16-31.x or 192.168.x) is the usual choice.
-      Devices on the hotspot get addresses in its /24, and PitStop is at http://&lt;gateway&gt; from there.
+    <p class="c-text">Any IPv4 address; a private one (10.x, 172.16-31.x or 192.168.x) is the usual choice.
+      Devices on the hotspot get addresses in its /24, and PitStop is at http://&lt;address&gt; from there.
       A public address hides the real hosts of that /24 from devices on the hotspot.</p>${hotspot.active ? HOTSPOT_RESTART_NOTE : ''}`, [
     { label: 'Cancel' },
     { label: `Default (${escHtml(hotspot.default_gateway)})`, action: `saveHotspotGateway('${escHtml(hotspot.default_gateway)}')` },
@@ -535,79 +477,75 @@ function editHotspotGateway() {
 function saveHotspotGateway(ip) {
   const gw = (ip || document.getElementById('hotspot-gw-input').value).trim();
   if (gw === hotspot.gateway) return;
-  putHotspot({ gateway: gw }, `Hotspot gateway set to ${gw}`);
+  putHotspot({ gateway: gw }, `Hotspot address set to ${gw}`);
 }
 
-function renderNetworkCard(n) {
-  const el = document.getElementById('card-network').querySelector('.card-body');
-  if (!n || !n.type) { el.textContent = 'No data'; return; }
-
-  const sigDot = n.strength === 'great' ? 'dot-ok' : n.strength === 'good' ? 'dot-warn' : 'dot-fail';
-
-  const cloudStr = n.last_athena_ping != null ? `${fmtDuration(n.last_athena_ping)} ago` : 'offline';
-
-  let rows = `
-    <div class="row"><span class="label">Type</span><span class="value">${n.type}</span></div>
-    <div class="row"><span class="label">Signal</span><span class="value"><span class="diag-dot ${sigDot}" style="font-size:0.68rem;padding:0.1rem 0.45rem;text-transform:uppercase">${escHtml(n.strength || '—')}</span></span></div>
-    <div class="row"><span class="label">Metered</span><span class="value">${n.metered != null ? (n.metered ? 'Yes' : 'No') : '—'}</span></div>
-    <div class="row" id="wifi-metered-row" hidden><span class="label">Wi-Fi usage</span><span class="value" id="wifi-metered-ctl"></span></div>
-    ${n.tech ? `<div class="row"><span class="label">Technology</span><span class="value">${escHtml(n.tech)}</span></div>` : ''}
-    ${n.net_state ? `<div class="row"><span class="label">State</span><span class="value">${escHtml(n.net_state)}</span></div>` : ''}
-    ${n.mac ? `<div class="row"><span class="label">MAC</span><span class="value">${escHtml(n.mac)}</span></div>` : ''}
-    ${n.device_ip ? `<div class="row"><span class="label">Device IP</span><span class="value">${escHtml(n.device_ip)}</span></div>` : ''}
-    ${n.gateway ? `<div class="row"><span class="label">Gateway</span><span class="value">${escHtml(n.gateway)}</span></div>` : ''}
-    <div class="row"><span class="label">Cloud</span><span class="value">${cloudStr}</span></div>
-  `;
-  if (n.wwanTx || n.wwanRx) {
-    rows += `
-    <div class="row"><span class="label">Tx</span><span class="value">${n.wwanTx != null ? fmtSize(n.wwanTx) : '—'}</span></div>
-    <div class="row"><span class="label">Rx</span><span class="value">${n.wwanRx != null ? fmtSize(n.wwanRx) : '—'}</span></div>
-    `;
+/* ── Cameras (cameras.js): the encoder only runs while openpilot is onroad ── */
+function dashCameras() {
+  const el = document.getElementById('dc-cameras');
+  if (!el) return;
+  const btn = document.getElementById('ck-cam-toggle');
+  const note = document.getElementById('ck-cam-note');
+  const st = document.getElementById('dc-cam-pill');
+  if (!btn || !note || !st) return;
+  const off = APP.offroad;
+  if (off && CKCAM.on) ckCamStop();
+  btn.disabled = off;
+  el.classList.toggle('c-off', off);
+  st.innerHTML = off ? pill('idle', 'Car off') : CKCAM.on ? pill('ok', 'Showing') : pill('info', 'Ready');
+  if (!CKCAM.on) {
+    note.textContent = off ? 'The cameras can only be shown while openpilot is running, with the car on.'
+                           : 'Off. Show cameras to see the front, wide and inside cameras.';
   }
+}
+document.addEventListener('app-status', () => { if (currentPage === 'dashboard') { dashCameras(); dashStrip(); } });
 
-  rows += `<div id="hotspot-section"></div>`;
-
-  el.innerHTML = rows;
-  /* the Wi-Fi setting only changes when the connection does: fetch it once per network type */
-  if (n.type !== wifiMeteredFor) { wifiMeteredFor = n.type; loadWifiMetered(); } else renderWifiMetered();
-  hotspotClients = n.hotspot && n.hotspot.active ? n.hotspot.clients : null;
-  const hsActive = !!(n.hotspot && n.hotspot.active);
-  if (hsActive !== hotspotActiveSeen) { hotspotActiveSeen = hsActive; loadHotspot(); } else renderHotspot();
+/* ── Processes: what the manager runs, and the services openpilot talks over ── */
+function dashProcesses(d) {
+  const procs = (d.processes || []).slice().sort((a, b) => {
+    const r = p => (p.should_run && !p.running ? 0 : p.running ? 1 : 2);
+    return r(a) - r(b) || a.name.localeCompare(b.name);
+  });
+  // like health.py: only a process that should run and exited with an error code is a problem
+  const state = p => (p.should_run && !p.running ? (p.exit_code ? pill('bad', `Crashed, code ${p.exit_code}`) : pill('warn', 'Not running yet'))
+    : p.running ? pill('ok', 'Running') : p.exit_code ? pill('warn', `Exited, code ${p.exit_code}`) : pill('idle', 'Not needed now'));
+  const running = procs.filter(p => p.running).length;
+  const broken = procs.filter(p => p.should_run && !p.running && p.exit_code).length;
+  const svc = d.services || [];
+  const svcBad = svc.filter(s => !s.alive || !s.valid).length;
+  const procTable = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th scope="col">Process</th><th scope="col">State</th></tr></thead><tbody>
+    ${procs.map(p => `<tr><td><code>${escHtml(p.name)}</code></td><td>${state(p)}</td></tr>`).join('')}</tbody></table></div>`;
+  const svcTable = svc.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th scope="col">Service</th><th scope="col">Alive</th><th scope="col">Valid</th><th scope="col" class="num">Readers</th></tr></thead><tbody>
+    ${svc.map(s => `<tr><td><code>${escHtml(s.name)}</code></td><td>${s.alive ? pill('ok', 'Yes') : pill(APP.offroad ? 'idle' : 'bad', 'No')}</td>
+      <td>${s.valid ? pill('ok', 'Yes') : pill(APP.offroad ? 'idle' : 'warn', 'No')}</td><td class="num">${s.readers != null ? `${s.readers} of 15` : NA}</td></tr>`).join('')}</tbody></table></div>` : '';
+  return card({
+    icon: 'list', title: 'Processes', cls: 'dash-proc',
+    pill: broken ? pill('bad', `${broken} crashed`) : pill('ok', 'No crashes'),
+    headline: `${running} running`, sub: `of ${procs.length} processes${APP.offroad ? ', the car is off so most are stopped' : ''}`,
+    body: procTable,
+    details: svc.length ? `<p class="c-text">Messages openpilot depends on. Parked, they are not sent, so No is normal then.${svcBad && !APP.offroad ? ` ${svcBad} have a problem while driving.` : ''}</p>${svcTable}` : '',
+  });
 }
 
-function renderSunnylinkCard(s) {
-  const el = document.getElementById('card-sunnylink').querySelector('.card-body');
-  if (!s) { el.textContent = 'No data'; return; }
-  const badge = !s.enabled ? '<span class="diag-dot dot-fail" style="padding:2px 6px;font-size:0.65rem">Disabled</span>'
-    : s.online ? '<span class="diag-dot dot-ok" style="padding:2px 6px;font-size:0.65rem">Online</span>'
-    : '<span class="diag-dot dot-fail" style="padding:2px 6px;font-size:0.65rem">Offline</span>';
-  el.innerHTML = `
-    <div class="row"><span class="label">Status</span><span class="value">${badge}</span></div>
-    <div class="row"><span class="label">Dongle ID</span><span class="value" style="font-size:0.72rem">${s.dongle_id || '—'}</span></div>
-    <div class="row"><span class="label">Registered</span><span class="value">${s.registered ? 'Yes' : 'No'}</span></div>
-    <div class="row"><span class="label">Temp Fault</span><span class="value">${s.temp_fault ? 'Yes' : 'No'}</span></div>
-    <div class="row"><span class="label">Ready</span><span class="value">${s.ready ? '<span class="diag-dot dot-ok">Yes</span>' : '<span class="diag-dot dot-fail">No</span>'}</span></div>
-  `;
+/* the error count on the Logs tab (and the Tools menu), from the last 50 openpilot errors */
+function updateLogsErrorBadge() {
+  if (LIVE.watches['badge:errors']) return;
+  liveWatch('badge:errors', '/api/logs?source=swaglog&level=40&limit=50', 10000, (entries, st) => {
+    if (st !== 200) return;
+    const n = entries ? entries.length : 0;
+    for (const id of ['nav-logs-badge', 'nav-tools-badge']) {
+      const b = document.getElementById(id);
+      if (!b) continue;
+      b.textContent = n >= 50 ? '50+' : String(n);
+      b.classList.toggle('hidden', !n);
+      b.title = `${n >= 50 ? 'At least 50' : n} openpilot errors in the log`;
+    }
+  });
 }
 
-function renderStorageCard(st, telemetry) {
-  const el = document.getElementById('card-storage').querySelector('.card-body');
-  if (!st) { el.textContent = 'No data'; return; }
-  function bar(pct) { return `<div class="progress-bar" style="width:100%;height:5px"><div class="progress-fill" style="width:${Math.min(pct,100)}%"></div></div>`; }
-  function fmtGb(b) { return (b / 1073741824).toFixed(1) + ' GB'; }
-  function row(label, u) {
-    if (!u) return '';
-    return `<div class="row"><span class="label">${label}</span><span class="value">${fmtGb(u.used)} / ${fmtGb(u.total)} ${bar(u.pct)}</span></div>`;
-  }
-  const freePct = telemetry?.device?.free_space_pct != null ? fmtPct(telemetry.device.free_space_pct) : null;
-  el.innerHTML = (freePct ? `<div class="row"><span class="label">Free</span><span class="value">${freePct}</span></div>` : '') + row('Internal', st.root) + row('Data', st.data) + row('Logs', st.logs) + row('Models', st.models) + row('Crashes', st.crashes);
-}
-
-/* ── Speeds Card ── */
-/* ── Speed Limits Card ── */
-/* ── Reset Web UI ── */
+/* ── Reset web UI (view menu) ── */
 function resetWebUI() {
-  showModal('Reset Web UI', '<p>Clear all local data (theme, auto-refresh, cached state) and reload the page?</p>', [
+  showModal('Reset web UI', '<p>Forget everything this browser saved for PitStop (theme, text size, last page, filters) and reload?</p>', [
     { label: 'Cancel', cls: '' },
     { label: 'Reset', action: 'doResetWebUI()', cls: 'btn-danger' },
   ]);
@@ -615,28 +553,6 @@ function resetWebUI() {
 
 function doResetWebUI() {
   localStorage.clear();
-  toast('Local storage cleared. Reloading...', 'info');
+  toast('Cleared. Reloading', 'info');
   setTimeout(() => location.reload(), 500);
 }
-
-function rebootDevice() {
-  showModal('Reboot Device', '<p>Reboot the device now?</p>', [
-    { label: 'Cancel', cls: '' },
-    { label: 'Reboot', action: "api('/api/system/reboot',{method:'POST'}).then(()=>toast('Rebooting…','info'))", cls: 'btn-danger' },
-  ]);
-}
-
-function restartOpenpilot() {
-  showModal('Restart openpilot', '<p>Restart openpilot processes? (onroad cycle, no reboot)</p>', [
-    { label: 'Cancel', cls: '' },
-    { label: 'Restart', action: "api('/api/system/restart',{method:'POST'}).then(()=>toast('Restarting…','info'))", cls: 'btn-primary' },
-  ]);
-}
-
-function restartPitstop() {
-  showModal('Restart PitStop', '<p>Restart the PitStop web server? (quick restart, no driving impact)</p>', [
-    { label: 'Cancel', cls: '' },
-    { label: 'Restart', action: "api('/api/system/restart-pitstop',{method:'POST'}).then(()=>toast('Restarting PitStop…','info'))", cls: 'btn-primary' },
-  ]);
-}
-

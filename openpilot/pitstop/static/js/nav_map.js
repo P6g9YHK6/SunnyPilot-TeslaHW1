@@ -15,7 +15,8 @@ const NVM = {
 };
 const NVM_TILE_DEG = 0.25;
 const NVM_LEAFLET = '/vendor/leaflet/';
-const NVM_ONLINE_KEY = 'pitstop_nav_online_map';  // outside | always | never
+// online map pictures: outside | always | never, kept on the comma (nav status online_map)
+function nvmOnlineMode() { return NV.state?.online_map || 'outside'; }
 const NVM_VIEW_KEY = 'pitstop_nav_view';
 const NVM_MIN_ZOOM = 9;  // further out a view holds too many squares to draw from the offline tiles
 
@@ -234,7 +235,7 @@ function nvmDrawLabels(ctx, drawn, size, pal, zoom) {
 function nvmMakeOnlineLayer() {
   const Layer = L.TileLayer.extend({
     createTile(coords, done) {
-      const mode = localStorage.getItem(NVM_ONLINE_KEY) || 'outside';
+      const mode = nvmOnlineMode();
       if (mode === 'outside' && NVM.coverage && coords.z >= NVM_MIN_ZOOM) {
         const size = this.getTileSize();
         const nw = this._map.unproject([coords.x * size.x, coords.y * size.y], coords.z);
@@ -291,7 +292,6 @@ async function nvmInit(onPick) {
     localStorage.setItem(NVM_VIEW_KEY, JSON.stringify({ lat: c.lat, lon: c.lng, zoom: map.getZoom() }));
   }, 500));
   NVM.map = map;
-  L.control.zoom({ position: 'topright' }).addTo(map);
   map.attributionControl.setPrefix('');
   NVM.roads = nvmMakeRoadLayer().addTo(map);
   nvmApplyOnlineMode();
@@ -309,7 +309,7 @@ async function nvmInit(onPick) {
 
 function nvmApplyOnlineMode() {
   if (!NVM.map) return;
-  const mode = localStorage.getItem(NVM_ONLINE_KEY) || 'outside';
+  const mode = nvmOnlineMode();
   if (mode === 'never') { NVM.online?.remove(); NVM.online = null; }
   else { if (!NVM.online) NVM.online = nvmMakeOnlineLayer().addTo(NVM.map); else NVM.online.redraw(); }
   NVM.roads?.setOpacity(mode === 'always' ? 0 : 1);

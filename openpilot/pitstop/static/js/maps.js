@@ -1,14 +1,15 @@
-/* ============ MAPS ============ */
+/* ============ MAPS: the offline map data (OpenStreetMap) kept on the comma ============ */
 let mapsData = null;
 let mapsCountries = null;
 let mapsStates = null;
 
 async function loadMaps() {
+  if (!mapsData) document.getElementById('map-installed').innerHTML = cardLoading('Map on the comma', 'map');
   try {
     const [status, countries, states] = await Promise.all([
-      api('/api/osm/status'),
-      mapsCountries ? Promise.resolve(mapsCountries) : api('/api/osm/countries'),
-      mapsStates ? Promise.resolve(mapsStates) : api('/api/osm/states'),
+      api('/api/osm/status', { silent: true }),
+      mapsCountries ? Promise.resolve(mapsCountries) : api('/api/osm/countries', { silent: true }),
+      mapsStates ? Promise.resolve(mapsStates) : api('/api/osm/states', { silent: true }),
     ]);
     mapsData = status;
     if (!mapsCountries) mapsCountries = countries;
@@ -16,102 +17,88 @@ async function loadMaps() {
     renderMapsUI();
     pollMapProgress();
   } catch (e) {
-    document.getElementById('map-version').textContent = 'Error loading';
+    document.getElementById('map-installed').innerHTML = cardFailed('Map on the comma', 'map', 'Could not read the map data on the comma.', 'loadMaps()');
   }
+}
+
+const mapsName = (code, list) => (list && list[code] && list[code].full_name) || code;
+
+function mapsProgressHtml() {
+  const pr = mapsData.progress || {};
+  const total = pr.total_files || 0, done = pr.downloaded_files || 0;
+  const pct = total ? Math.round(done / total * 100) : 0;
+  const text = mapsData.waiting_for_wifi ? 'Waiting for Wi-Fi: maps are large and not loaded over a metered network'
+    : !total ? 'Starting' : `${pct} % (${done} of ${total} files)`;
+  return `<div class="bar"><i style="width:${pct}%"></i></div><div class="c-text">${escHtml(text)}</div>`;
+}
+
+// the installed region on top, with what it is used for and how to remove it
+function renderMapsInstalled() {
+  const d = mapsData, has = d.size_bytes > 0;
+  const region = d.country ? (d.country === 'US' && d.state && d.state !== 'All'
+    ? `${mapsName(d.state, mapsStates)}, United States` : mapsName(d.country, mapsCountries)) : null;
+  const tone = d.downloading ? pill('info', d.waiting_for_wifi ? 'Waiting for Wi-Fi' : 'Downloading') : has ? pill('ok', 'Installed') : pill('idle', 'None');
+  const body = d.downloading ? mapsProgressHtml()
+    : `<div>${kvText('Size', has ? fmtSize(d.size_bytes) : null)}${kvText('Last checked for updates', d.last_checked ? new Date(d.last_checked * 1000).toLocaleString() : 'never')}${kvText('Map program', d.version, 'mapd')}</div>`;
+  setCard('map-installed', card({
+    icon: 'map', title: 'Map on the comma', pill: tone,
+    headline: escHtml(has || d.downloading ? (region || NA) : 'No map yet'),
+    sub: 'Speed limits and curves from the map, offline routing, and the map on the comma screen',
+    body, link: has && !d.downloading ? ['Delete the map data', 'deleteMapCountry()'] : null,
+  }));
 }
 
 function renderMapsUI() {
   if (!mapsData) return;
-
-  document.getElementById('map-version').textContent = mapsData.version || 'Unknown';
-
-  const sizeBytes = mapsData.size_bytes || 0;
-  let sizeText = '0 B';
-  if (sizeBytes >= 1024 * 1024 * 1024) {
-    sizeText = (sizeBytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
-  } else if (sizeBytes >= 1024 * 1024) {
-    sizeText = (sizeBytes / (1024 * 1024)).toFixed(2) + ' MB';
-  }
-  document.getElementById('map-size').textContent = sizeText;
-
+  renderMapsInstalled();
   renderCountryList();
-
-  if (mapsData?.country === 'US') {
-    document.getElementById('map-state-section').style.display = '';
-    renderStateList();
-  } else {
-    document.getElementById('map-state-section').style.display = 'none';
-  }
-
-  if (mapsData.last_checked) {
-    const dt = new Date(mapsData.last_checked * 1000);
-    document.getElementById('map-last-checked').textContent = dt.toLocaleString();
-  } else {
-    document.getElementById('map-last-checked').textContent = 'Never';
-  }
-
+  const us = mapsData.country === 'US';
+  document.getElementById('map-state-section').hidden = !us;
+  if (us) renderStateList();
   updateMapProgress();
 }
 
-function countryFlag(code) {
-  if (!code || code.length !== 2) return '';
-  const OFFSET = 0x1F1E6 - 65;
-  return String.fromCodePoint(code.charCodeAt(0) + OFFSET, code.charCodeAt(1) + OFFSET);
+// one row per region; the installed one says so, the one loading shows its progress
+function mapRow(code, name, active, onDownload) {
+  return `<div class="map-row${active ? ' active' : ''}">
+      <div class="map-row-info"><div class="map-row-name">${escHtml(name)}</div><code>${escHtml(code)}</code></div>
+      <div class="map-row-act">${active ? (mapsData.downloading ? pill('info', 'Downloading') : pill('ok', 'Installed'))
+        : `<button class="btn btn-sm" onclick="${onDownload}('${escHtml(code)}')" ${mapsData.downloading ? 'disabled' : ''}>Download</button>`}</div>
+      ${active && mapsData.downloading ? `<div class="map-row-prog">${mapsProgressHtml()}</div>` : ''}
+    </div>`;
+}
+
+function mapRegionList(list, query, activeCode) {
+  const has = mapsData.size_bytes > 0 || mapsData.downloading;
+  return Object.entries(list)
+    .map(([code, v]) => ({ code, name: v.full_name || code }))
+    .filter(c => !query || c.name.toLowerCase().includes(query) || c.code.toLowerCase().includes(query))
+    .sort((a, b) => (has && a.code === activeCode ? -1 : has && b.code === activeCode ? 1 : a.name.localeCompare(b.name)));
 }
 
 function renderCountryList() {
   const container = document.getElementById('map-country-list');
   if (!container) return;
-  if (!mapsCountries) { container.innerHTML = '<p style="color:var(--text-dim)">No countries available.</p>'; return; }
-
+  if (!mapsCountries) { container.innerHTML = emptyNone('No country list.'); return; }
   const query = document.getElementById('map-country-search').value.toLowerCase().trim();
   const active = mapsData?.country || '';
-  const hasMaps = mapsData?.size_bytes > 0;
-
-  const sorted = Object.entries(mapsCountries)
-    .map(([code, data]) => ({ code, full_name: data.full_name }))
-    .sort((a, b) => {
-      if (a.code === active && hasMaps) return -1;
-      if (b.code === active && hasMaps) return 1;
-      return a.full_name.localeCompare(b.full_name);
-    });
-
-  const filtered = !query ? sorted
-    : sorted.filter(c => c.full_name.toLowerCase().includes(query) || c.code.toLowerCase().includes(query));
-
-  if (!filtered.length) {
-    container.innerHTML = '<p style="color:var(--text-dim)">No matching countries.</p>';
-    return;
-  }
-
-  container.innerHTML = filtered.map(c => {
-    const isActive = c.code === active && hasMaps;
-    const flag = countryFlag(c.code);
-    return `<div class="model-item map-item ${isActive ? 'selected' : ''}">
-      <div class="model-item-info">
-        <div class="model-item-name"><span class="map-flag">${flag}</span> ${c.full_name}</div>
-        <div class="model-item-meta">${c.code}</div>
-      </div>
-      <div class="model-item-actions">
-        ${isActive
-          ? `<button class="btn btn-sm btn-danger" onclick="deleteMapCountry()">Delete</button>`
-          : `<button class="btn btn-sm btn-primary" onclick="downloadCountry('${c.code}')">Download</button>`
-        }
-      </div>
-    </div>`;
-  }).join('');
+  const has = mapsData.size_bytes > 0 || mapsData.downloading;
+  const rows = mapRegionList(mapsCountries, query, active);
+  container.innerHTML = rows.length
+    ? rows.map(c => mapRow(c.code, c.name, has && c.code === active && active !== 'US', 'downloadCountry')).join('')
+    : emptyNone('No country matches the search.');
 }
 
 function downloadCountry(code) {
   if (code === 'US') {
-    document.getElementById('map-state-section').style.display = '';
+    document.getElementById('map-state-section').hidden = false;
     renderStateList();
+    document.getElementById('map-state-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
     document.getElementById('map-state-search').focus();
-    toast('Select a state below to download', 'info');
     return;
   }
-  showModal('Download Map',
-    '<p>Download offline map data for this region? This might take a while.</p>',
+  showModal(`Download ${escHtml(mapsName(code, mapsCountries))}?`,
+    '<p>It replaces the map on the comma. Large countries take a while and wait for Wi-Fi.</p>',
     [
       { label: 'Cancel', cls: '' },
       { label: 'Start', action: `doDownloadCountry('${code}')`, cls: 'btn-primary' },
@@ -123,10 +110,10 @@ async function doDownloadCountry(code) {
   try {
     await api('/api/osm/select', { method: 'POST', body: JSON.stringify({ country: code, state: null }) });
     await api('/api/osm/download', { method: 'POST' });
-    toast('Map download started', 'success');
+    toast('Download started', 'success');
     loadMaps();
   } catch (e) {
-    if (!e.cancelled) toast(`Failed: ${e.message}`, 'error');
+    if (!e.cancelled) toast(`Download not started: ${e.message}`, 'error');
   }
 }
 
@@ -144,48 +131,19 @@ function clearMapCountrySearch() {
 function renderStateList() {
   const container = document.getElementById('map-state-list');
   if (!container) return;
-  if (!mapsStates) { container.innerHTML = '<p style="color:var(--text-dim)">No states available.</p>'; return; }
-
+  if (!mapsStates) { container.innerHTML = emptyNone('No state list.'); return; }
   const query = document.getElementById('map-state-search').value.toLowerCase().trim();
-  const activeState = mapsData?.state || '';
-  const hasMaps = mapsData?.size_bytes > 0;
-
-  const sorted = Object.entries(mapsStates)
-    .map(([code, data]) => ({ code, full_name: data.full_name }))
-    .sort((a, b) => {
-      if (a.code === activeState && hasMaps) return -1;
-      if (b.code === activeState && hasMaps) return 1;
-      return a.full_name.localeCompare(b.full_name);
-    });
-
-  const filtered = !query ? sorted
-    : sorted.filter(s => s.full_name.toLowerCase().includes(query) || s.code.toLowerCase().includes(query));
-
-  if (!filtered.length) {
-    container.innerHTML = '<p style="color:var(--text-dim)">No matching states.</p>';
-    return;
-  }
-
-  container.innerHTML = filtered.map(s => {
-    const isActive = s.code === activeState && hasMaps;
-    return `<div class="model-item map-item ${isActive ? 'selected' : ''}">
-      <div class="model-item-info">
-        <div class="model-item-name">${s.full_name}</div>
-        <div class="model-item-meta">${s.code}</div>
-      </div>
-      <div class="model-item-actions">
-        ${isActive
-          ? `<button class="btn btn-sm btn-danger" onclick="deleteMapCountry()">Delete</button>`
-          : `<button class="btn btn-sm btn-primary" onclick="downloadState('${s.code}')">Download</button>`
-        }
-      </div>
-    </div>`;
-  }).join('');
+  const active = mapsData?.state || '';
+  const has = mapsData.size_bytes > 0 || mapsData.downloading;
+  const rows = mapRegionList(mapsStates, query, active);
+  container.innerHTML = rows.length
+    ? rows.map(c => mapRow(c.code, c.name, has && c.code === active, 'downloadState')).join('')
+    : emptyNone('No state matches the search.');
 }
 
 function downloadState(code) {
-  showModal('Download Map',
-    '<p>Download offline map data for this state? This might take a while.</p>',
+  showModal(`Download ${escHtml(mapsName(code, mapsStates))}?`,
+    '<p>It replaces the map on the comma. Large states take a while and wait for Wi-Fi.</p>',
     [
       { label: 'Cancel', cls: '' },
       { label: 'Start', action: `doDownloadState('${code}')`, cls: 'btn-primary' },
@@ -197,10 +155,10 @@ async function doDownloadState(code) {
   try {
     await api('/api/osm/select', { method: 'POST', body: JSON.stringify({ country: 'US', state: code }) });
     await api('/api/osm/download', { method: 'POST' });
-    toast('Map download started', 'success');
+    toast('Download started', 'success');
     loadMaps();
   } catch (e) {
-    if (!e.cancelled) toast(`Failed: ${e.message}`, 'error');
+    if (!e.cancelled) toast(`Download not started: ${e.message}`, 'error');
   }
 }
 
@@ -216,8 +174,8 @@ function clearMapStateSearch() {
 }
 
 function deleteMapCountry() {
-  showModal('Delete Maps',
-    '<p>Delete all downloaded offline map data?</p>',
+  showModal('Delete the map data?',
+    '<p>Speed limits from the map, offline routing and the map on the comma screen stop working until a map is downloaded again.</p>',
     [
       { label: 'Cancel', cls: '' },
       { label: 'Delete', action: 'doDeleteMapCountry()', cls: 'btn-danger' },
@@ -228,10 +186,10 @@ function deleteMapCountry() {
 async function doDeleteMapCountry() {
   try {
     await api('/api/osm/delete', { method: 'POST' });
-    toast('Maps deleted', 'success');
+    toast('Map data deleted', 'success');
     loadMaps();
   } catch (e) {
-    if (!e.cancelled) toast(`Failed to delete: ${e.message}`, 'error');
+    if (!e.cancelled) toast(`Not deleted: ${e.message}`, 'error');
   }
 }
 
@@ -247,37 +205,18 @@ function pollMapProgress() {
   mapProgressInterval = setInterval(async () => {
     try {
       const status = await api('/api/osm/status');
+      const was = mapsData?.downloading;
       mapsData = status;
+      if (!mapsData?.downloading) { stopMapProgressPoll(); if (was) renderMapsUI(); return; }
       updateMapProgress();
-      if (!mapsData?.downloading) stopMapProgressPoll();
     } catch {}
   }, 2000);
 }
 
 function updateMapProgress() {
-  const progressSection = document.getElementById('map-progress');
-  const progressFill = document.getElementById('map-progress-fill');
-  const progressText = document.getElementById('map-progress-text');
-  const downloadSection = document.getElementById('map-download-section');
-
+  renderMapsInstalled();
   if (mapsData?.downloading) {
-    progressSection.style.display = 'block';
-    downloadSection.style.display = 'none';
-
-    const progress = mapsData.progress || {};
-    const total = progress.total_files || 0;
-    const done = progress.downloaded_files || 0;
-    let pct = 0;
-    if (total > 0) pct = Math.round((done / total) * 100);
-
-    progressFill.style.width = pct + '%';
-    if (mapsData.waiting_for_wifi) progressText.textContent = 'Waiting for Wi-Fi (maps are large, not downloaded on a metered network)';
-    else if (!total) progressText.textContent = 'Starting download...';
-    else progressText.textContent = `${pct}% (${done}/${total} files)`;
-
+    document.querySelectorAll('.map-row.active .map-row-prog').forEach(el => { el.innerHTML = mapsProgressHtml(); });
     pollMapProgress();
-  } else {
-    progressSection.style.display = 'none';
-    downloadSection.style.display = 'block';
   }
 }

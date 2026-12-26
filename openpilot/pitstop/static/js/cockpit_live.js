@@ -8,10 +8,18 @@ const CK = {
   windowS: 300, hoverT: null, chartsDirty: true, lastFrame: 0,
   shown: {}, lane: 0, chartId: 'speed',
 };
+// the glass panel stays dark in every theme; its status colours follow the theme tokens
 const CKC = {
   white: '#e9eef6', dim: '#6d7886', faint: '#2a3340', grid: '#151c26', cyan: '#38d3ff', magenta: '#ff52dc',
   green: '#3be37e', amber: '#ffb21f', red: '#ff4545', face: '#0a0e15',
 };
+function ckThemeColors() {
+  const css = getComputedStyle(document.documentElement);
+  const tok = (name, fallback) => css.getPropertyValue(name).trim() || fallback;
+  CKC.green = tok('--green', CKC.green);
+  CKC.amber = tok('--orange', CKC.amber);
+  CKC.red = tok('--red', CKC.red);
+}
 const CK_MONO = 'ui-monospace, "SF Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace';
 
 function ckMetric() { return CK.live ? CK.live.isMetric !== false : true; }
@@ -31,7 +39,8 @@ function ckClock(s) {
 /* ---------- lifecycle ---------- */
 
 function loadCockpit() {
-  stopCockpitPoll(true);  // a refresh reloads this page: keep the cameras open
+  stopCockpitPoll();
+  ckThemeColors();
   ckBuild();
   liveWatch('ck:live', ckLivePath(), 250, ckOnLive);
   loadCockpitSystems();
@@ -39,8 +48,7 @@ function loadCockpit() {
   CK.raf = requestAnimationFrame(ckFrame);
 }
 
-function stopCockpitPoll(keepCameras) {
-  if (!keepCameras && typeof ckCamStop === 'function') ckCamStop();
+function stopCockpitPoll() {
   liveUnwatchPrefix('ck:');
   if (CK.raf) cancelAnimationFrame(CK.raf);
   CK.raf = null;
@@ -159,7 +167,7 @@ function ckChartDef() { return CK_CHARTS.find(c => c.id === CK.chartId) || CK_CH
 function ckChartLegend() {
   const c = ckChartDef();
   document.getElementById('ck-chart-legend').innerHTML = c.series.map(([k, label, col]) =>
-    `<span class="leg"><i style="background:${col}"></i>${label}<b id="ck-v-${c.id}-${k}">—</b></span>`).join('');
+    `<span class="leg"><i style="background:${col}"></i>${label}<b id="ck-v-${c.id}-${k}">${NA}</b></span>`).join('');
 }
 
 /* ---------- DOM parts: status, EICAS, annunciators, summary ---------- */
@@ -592,7 +600,7 @@ function ckDrawChart(def, cv) {
   };
   if (!D || !D.t || D.t.length < 2) {
     ckText(ctx, 'NO DATA YET: DRIVE TO RECORD', w / 2, h / 2, { size: 11, color: '#3d4856' });
-    for (const s of def.series) { const el = document.getElementById(`ck-v-${def.id}-${s[0]}`); if (el) el.textContent = '—'; }
+    for (const s of def.series) { const el = document.getElementById(`ck-v-${def.id}-${s[0]}`); if (el) el.textContent = NA; }
     return;
   }
   const t = D.t, n = t.length, tEnd = t[n - 1];
@@ -702,6 +710,6 @@ function ckDrawChart(def, cv) {
     if (!el) continue;
     const v = valOf(s, idx);
     const unit = def.speed || (s[3] && s[3].speed) ? ` ${ckSpdU()}` : def.unit ? ` ${def.unit}` : '';
-    el.textContent = v === null ? '—' : `${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)}${unit}`;
+    el.textContent = v === null ? NA : `${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)}${unit}`;
   }
 }

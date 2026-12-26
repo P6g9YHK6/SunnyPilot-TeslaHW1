@@ -48,7 +48,7 @@ function fmtDuration(seconds) {
 }
 
 function fmtPendingVal(v) {
-  if (v === null || v === undefined) return '—';
+  if (v === null || v === undefined) return NA;
   if (v === '1' || v === true) return 'On';
   if (v === '0' || v === false) return 'Off';
   return String(v);
@@ -61,16 +61,16 @@ function renderPendingBar() {
 
   const cycleCount = entries.filter(([, e]) => e.needsCycle).length;
   const warningHtml = cycleCount
-    ? `<span class="pending-warn">&#9888; ${cycleCount} appl${cycleCount === 1 ? 'ies' : 'y'} at the next car start</span>`
+    ? pill('info', `${cycleCount} appl${cycleCount === 1 ? 'ies' : 'y'} at the next car start`)
     : '';
 
   const listHtml = entries.map(([key, e]) =>
-    `<span class="pending-entry">${e.label || key}: <b>${fmtPendingVal(e.oldValue)}</b> &#8594; <b>${fmtPendingVal(e.newValue)}</b></span>`
+    `<span class="pending-entry">${escHtml(e.label || key)}: <b>${escHtml(fmtPendingVal(e.oldValue))}</b> &#8594; <b>${escHtml(fmtPendingVal(e.newValue))}</b></span>`
   ).join('');
 
   bar.innerHTML = `
     <div class="pending-summary">
-      <span class="pending-count">${entries.length} unsaved change${entries.length !== 1 ? 's' : ''}</span>
+      <span class="pending-count">${entries.length} change${entries.length !== 1 ? 's' : ''} waiting</span>
       ${warningHtml}
       <div class="pending-list">${listHtml}</div>
     </div>
@@ -98,11 +98,11 @@ async function applyPendingChanges() {
     delete pendingChanges[r.value];
   });
   if (failed) {
-    toast(`${failed} setting${failed !== 1 ? 's' : ''} failed to save`, 'error');
+    toast(`${failed} setting${failed !== 1 ? 's' : ''} could not be saved`, 'error');
   } else {
     toast(`${entries.length} setting${entries.length !== 1 ? 's' : ''} saved`, 'success');
   }
-  if (needsCycle && !settingsStatus.is_offroad) toast('Restart-required settings apply the next time you start the car', 'info');
+  if (needsCycle && !settingsStatus.is_offroad) toast('Settings that need a restart apply the next time the car starts', 'info');
   renderPendingBar();
   maybeReEval();
 }
@@ -465,7 +465,7 @@ function buildUnit(item, isMetric) {
   return ' ' + (isMetric ? item.unit.metric : item.unit.imperial);
 }
 
-/* Client-side widget overrides — force specific keys to use a friendlier
+/* Client-side widget overrides: force specific keys to use a friendlier
    custom editor without modifying the shared settings schema. */
 const WIDGET_OVERRIDES = {
   CameraOffset: {
@@ -499,7 +499,7 @@ function choiceControl(key, title, choices, current, enabled, needsAttest) {
     ).join('') + `</div>`;
   }
   /* a stored value that matches no option is shown as it is */
-  const shown = sel ? sel.label : (current || '—');
+  const shown = sel ? sel.label : (current || NA);
   return `<button type="button" class="pick-btn" data-param="${key}" data-attestation="${attest}" ${enabled ? '' : 'disabled'}>
     <span class="pick-val">${escHtml(shown)}</span><span class="pick-caret">&#9662;</span></button>`;
 }
@@ -532,7 +532,7 @@ function queueSettingFrom(el, key, value) {
   }
   const row = el?.closest('.section-item');
   const label = row?.querySelector('.item-title')?.textContent.trim() || settingsTitles[key] || key;
-  const needsCycle = !!row?.querySelector('.badge-restart');
+  const needsCycle = !!row?.querySelector('.needs-restart');
   if (sameValue(String(settingsParamCache[key] ?? ''), value)) return;
   queueChange(key, value, label, needsCycle);
 }
@@ -637,7 +637,7 @@ function dependencyNote(key, paramCache) {
   const cur = String(paramCache[dep.key] ?? '');
   if (cur !== '' && Number(cur) === Number(dep.value)) return '';
   const label = (settingsOptionLabels[dep.key] || {})[cur] || cur || 'not set';
-  return `<div class="item-dep-note">&#9888; ${escHtml(dep.note)} (now: ${escHtml(label)})</div>`;
+  return `<div class="item-dep-note">${escHtml(dep.note)} (now: ${escHtml(label)})</div>`;
 }
 
 function renderSettingItem(item, caps, paramCache, status, depth, forceDisabled = false) {
@@ -646,13 +646,13 @@ function renderSettingItem(item, caps, paramCache, status, depth, forceDisabled 
   const title = override?.title || buildTitle(item, paramCache);
   const desc = override?.description || item.description || '';
   const widget = override?.widget || item.widget || 'toggle';
-  const needsCycle   = item.needs_onroad_cycle ? '<span class="badge-restart">Restart</span>' : '';
-  const offroadOnly  = hasOffroadOnly(item.enablement) ? '<span class="badge-offroad">Offroad</span>' : '';
+  const needsCycle   = item.needs_onroad_cycle ? '<span class="pill pill-info needs-restart" title="Applies the next time the car starts"><i></i>Needs restart</span>' : '';
+  const offroadOnly  = hasOffroadOnly(item.enablement) ? pill('idle', 'Parked only', 'Can only be changed while the car is parked') : '';
   const isBlocked    = !!item.blocked;
-  const blockedBadge = isBlocked ? '<span class="badge-blocked" title="This setting can only be changed on the device itself">Device only</span>' : '';
+  const blockedBadge = isBlocked ? pill('idle', 'Device only', 'Can only be changed on the comma screen') : '';
   const needsAttest  = !!item.requires_attestation;
   const warning      = SETTING_WARNINGS[key];
-  const warningBadge = warning ? `<span class="badge-warning" title="${escHtml(warning)}">&#9888; Warning</span>` : '';
+  const warningBadge = warning ? pill('warn', 'Warning', warning) : '';
   const vis = evaluateRules(item.visibility, caps, paramCache, status);
   const enabled = !isBlocked && !forceDisabled && evaluateRules(item.enablement, caps, paramCache, status);
   const parentChecked = paramCache[key];
@@ -710,7 +710,7 @@ function renderSettingItem(item, caps, paramCache, status, depth, forceDisabled 
   const extraClasses = `${!enabled && !isBlocked ? 'disabled' : ''} ${isBlocked ? 'blocked' : ''}`;
   /* The Offroad badge already says this one, every other reason needs spelling out */
   const reasonBadge = (disabledReason && !isBlocked && !(disabledReason === OFFROAD_REASON && offroadOnly))
-    ? `<span class="badge-reason">${escHtml(disabledReason)}</span>` : '';
+    ? pill('idle', disabledReason) : '';
   const rowTitle = disabledReason ? ` title="${escHtml(disabledReason)}"` : '';
   const indentStyle = depth > 0 ? ` style="padding-left:${1.25 + depth * 1.25}rem"` : '';
 
@@ -885,20 +885,9 @@ function renderSettingsUI() {
   const st = settingsStatus;
   const container = document.getElementById('settings-panels');
 
-  /* Offroad status banner */
-  let offroadBanner = document.getElementById('offroad-status-banner');
-  if (!offroadBanner) {
-    offroadBanner = document.createElement('div');
-    offroadBanner.id = 'offroad-status-banner';
-    container.parentElement.insertBefore(offroadBanner, document.getElementById('settings-nav') || container);
-  }
-  if (st.is_offroad) {
-    offroadBanner.className = 'offroad-banner offroad-banner-on';
-    offroadBanner.innerHTML = '&#9989; Offroad &mdash; offroad settings unlocked (some may still be vehicle-specific)';
-  } else {
-    offroadBanner.className = 'offroad-banner offroad-banner-off';
-    offroadBanner.innerHTML = '&#128664; Onroad &mdash; <span class="badge-offroad">Offroad</span> settings are locked until parked';
-  }
+  /* while driving, say why some settings are locked (parked needs no banner: the bar shows Parked) */
+  const lockNote = document.getElementById('settings-lock');
+  if (lockNote) lockNote.innerHTML = st.is_offroad ? '' : notice('info', 'Driving', 'Settings marked Parked only are locked until the car is parked.');
 
   function subPanelVisible(sub) {
     /* trigger_key names the param whose item opens the panel; only trigger_condition decides when it is
@@ -947,7 +936,7 @@ function renderSettingsUI() {
     Object.values(schema.vehicle_settings || {}).forEach(v => collectFav(v.items || v));
     if (favItems.length) {
       navItems.push(['sp-favorites', '★ Favorites']);
-      let favHtml = `<div class="panel" id="sp-favorites"><div class="panel-header"><span>&#11088; Favorites</span></div><div class="panel-section">`;
+      let favHtml = `<div class="panel" id="sp-favorites"><div class="panel-header"><span>Favorites</span></div><div class="panel-section">`;
       favHtml += renderSubItems(favItems, caps, pc, st, 0);
       favHtml += `</div></div>`;
       html += favHtml;
@@ -1026,7 +1015,7 @@ function renderSettingsUI() {
   const countEl = document.getElementById('settings-search-count');
   if (countEl) countEl.textContent = q ? `${visibleItems} / ${totalItems}` : '';
 
-  /* Wire up toggle events — queue change, don't apply immediately */
+  /* Wire up toggle events: queue change, don't apply immediately */
   container.querySelectorAll('input[type="checkbox"]').forEach(cb => {
     cb.addEventListener('change', (e) => {
       if (e.target.dataset.attestation === '1') {
@@ -1038,11 +1027,11 @@ function renderSettingsUI() {
       const val = e.target.checked ? '1' : '0';
       const labelEl = e.target.closest('.section-item')?.querySelector('.item-title');
       const label = labelEl ? labelEl.textContent.trim() : key;
-      const needsCycle = e.target.closest('.section-item')?.querySelector('.badge-restart') !== null;
+      const needsCycle = e.target.closest('.section-item')?.querySelector('.needs-restart') !== null;
       if (val === '1' && SETTING_WARNINGS[key]) {
         e.target.checked = false;
         pendingConfirm = { key, label, needsCycle };
-        showModal(`&#9888; ${escHtml(settingsTitles[key] || key)}`, `<p>${escHtml(SETTING_WARNINGS[key])}</p>`, [
+        showModal(`${escHtml(settingsTitles[key] || key)}`, `<p>${escHtml(SETTING_WARNINGS[key])}</p>`, [
           { label: 'Cancel', action: '' },
           { label: 'Turn on', action: 'confirmRiskyToggle()', cls: 'btn-danger' },
         ]);
@@ -1093,13 +1082,13 @@ function renderSettingsUI() {
     });
   });
 
-  /* Wire up button events — apply immediately (one-shot action, not a setting) */
+  /* Wire up button events: apply immediately (one-shot action, not a setting) */
   container.querySelectorAll('button.action-btn').forEach(btn => {
     btn.addEventListener('click', async (e) => {
       const key = e.target.dataset.param;
       try {
         await api(`/api/params/${key}`, { method: 'POST', body: JSON.stringify({ value: '1' }) });
-        toast(`Executed ${key}`, 'success');
+        toast(`${key}: done`, 'success');
       } catch {}
     });
   });

@@ -16,10 +16,14 @@ function toggleNavMenu() {
   document.getElementById('nav-links').classList.toggle('open');
 }
 
+const TOOL_PAGES = ['backup', 'params', 'logs'];
+
 function navigateTo(page) {
   document.getElementById('nav-links')?.classList.remove('open');
-  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
-  document.querySelector(`.nav-btn[data-page="${page}"]`)?.classList.add('active');
+  document.querySelectorAll('nav [data-page]').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+  document.getElementById('nav-tools-btn')?.classList.toggle('active', TOOL_PAGES.includes(page));
+  const tools = document.getElementById('nav-tools');
+  if (tools) tools.open = false;
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   document.getElementById('page-' + page)?.classList.add('active');
   currentPage = page;
@@ -27,13 +31,13 @@ function navigateTo(page) {
   loadPage(page);
 }
 
-document.querySelectorAll('.nav-btn[data-page]').forEach(btn => {
+document.querySelectorAll('nav [data-page]').forEach(btn => {
   btn.addEventListener('click', () => {
     const target = btn.dataset.page;
     if (currentPage === 'settings' && Object.keys(pendingChanges).length) {
-      showModal('Unsaved Changes', '<p>You have unsaved settings changes. Discard them and leave?</p>', [
+      showModal('Changes not applied', '<p>Some settings were changed but not applied. Discard them and leave?</p>', [
         { label: 'Stay', action: '', cls: '' },
-        { label: 'Discard & Leave', action: `navigateTo('${target}')`, cls: 'btn-danger' },
+        { label: 'Discard and leave', action: `navigateTo('${target}')`, cls: 'btn-danger' },
       ]);
       return;
     }
@@ -93,15 +97,8 @@ function _checkWebVersion(v) {
   if (_webVersion === null) { _webVersion = v; return; }
   if (_webVersion !== v) {
     const banner = document.getElementById('web-version-banner');
-    if (banner) banner.style.display = 'block';
+    if (banner) banner.hidden = false;
   }
-}
-
-function refreshNow() {
-  const btn = document.getElementById('refresh-now-btn');
-  btn.classList.add('spinning');
-  setTimeout(() => btn.classList.remove('spinning'), 600);
-  loadPage(currentPage, true);
 }
 
 function adjFont(delta) {
@@ -331,47 +328,11 @@ function escHtml(s) {
 }
 function fmtBool(v) { return v ? 'Yes' : 'No'; }
 function fmtVal(v) {
-  if (v === null || v === undefined) return '—';
+  if (v === null || v === undefined) return NA;
   if (typeof v === 'boolean') return fmtBool(v);
   return String(v);
 }
 function fmtRunner(r) {
   const m = {0: 'SNPE', 1: 'Tinygrad', 2: 'Stock'};
   return m[r] || r;
-}
-function fmtDownloadStatus(s) {
-  const m = {0: 'Not Downloading', 1: 'Downloading', 2: 'Downloaded', 3: 'Cached', 4: 'Failed'};
-  return m[s] || s;
-}
-function fmtUpdateStatus(u) {
-  const map = {
-    checking:        { cls: 'badge-update-progress', label: 'CHECKING' },
-    downloading:     { cls: 'badge-update-progress', label: 'DOWNLOADING' },
-    finalizing:      { cls: 'badge-update-progress', label: 'FINALIZING' },
-    ready:           { cls: 'badge-update-ready',    label: 'READY TO INSTALL' },
-    failed:          { cls: 'badge-update-failed',   label: 'FAILED' },
-    fetch_available: { cls: 'badge-update-progress', label: 'FETCHING' },
-    up_to_date:      { cls: 'badge-update-current',  label: 'UP TO DATE' },
-  };
-  const s = map[u?.state] || map.up_to_date;
-  const busy = ['checking', 'downloading', 'finalizing'].includes(u?.state);
-  let detail = '';
-  if (u?.state === 'ready' || u?.state === 'fetch_available') detail = u.description;
-  else if (u?.state === 'failed') detail = u.last_exception || `${u.failed_count} failed attempt(s)`;
-  else if (u?.state === 'up_to_date' && u?.last_update_time) {
-    const ago = Math.max(0, Math.round((Date.now() - new Date(u.last_update_time).getTime()) / 1000));
-    detail = isFinite(ago) ? `checked ${fmtDuration(ago)} ago` : '';
-  }
-  const checkBtn = `<button class="btn btn-sm" style="margin-left:0.4rem" onclick="checkForUpdate(this)" ${busy ? 'disabled' : ''}>Check</button>`;
-  return `<span class="badge-ign ${s.cls}">${s.label}</span>` +
-    (detail ? ` <span style="font-size:0.7rem;color:var(--text-dim)">${escHtml(detail)}</span>` : '') +
-    checkBtn;
-}
-
-function checkForUpdate(btn) {
-  if (btn) btn.disabled = true;
-  api('/api/update/check', { method: 'POST' })
-    .then(() => toast('Checking for updates…', 'info'))
-    .catch(() => { toast('Check failed, updated may not be running', 'error'); if (btn) btn.disabled = false; })
-    .finally(() => setTimeout(loadDashboard, 3000));
 }

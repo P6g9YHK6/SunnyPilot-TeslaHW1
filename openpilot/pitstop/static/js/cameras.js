@@ -1,5 +1,5 @@
-/* Cockpit camera card: front, wide and inside cameras. Nothing is fetched until the card is opened,
-   and it closes again when leaving the Cockpit. Each tile can go full screen (sharper picture there). */
+/* Dashboard camera card: front, wide and inside cameras. Nothing is fetched until the card is opened,
+   and it closes again when leaving the Dashboard or when openpilot goes offroad. Each tile can go full screen. */
 
 const CKCAM = { on: false, timer: null, busy: {}, urls: {}, max: null };
 const CKCAM_MS = 500;
