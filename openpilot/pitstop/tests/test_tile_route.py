@@ -184,16 +184,77 @@ class TestRouteJob(RouteCase):
     self.values["NavRouteRequest"] = {"time": 2.0, "try": 1}
     self.assertFalse(self.server._tesla_answer_route_request(1))
 
+  def test_route_rewritten_only_when_the_line_changes(self):
+    first = [list(p) for p in line((0, -400), (0, 0), (400, 0), step=10)]
+    self.client.active_route.return_value = {"points": first, "marks": []}
+    self.server._tesla_route_job(1, self.trip)
+    version = self.values["NavRouteOverride"]["version"]
+    # the same line again, even trimmed to the part not driven yet and with no new stamp: nothing rewritten
+    self.client.active_route.return_value = {"points": first[15:], "marks": []}
+    with mock.patch("time.time", return_value=time.time() + 5):
+      self.server._tesla_route_job(1, self.trip)
+    self.assertEqual(version, self.values["NavRouteOverride"]["version"])
+    self.assertNotIn("changed_at", self.server._tesla_route)
+    # the car rerouted (another way to the same end) without Tesla changing last_route_update: rewritten
+    other = [list(p) for p in line((0, -400), (-300, -400), (-300, 300), (400, 300), (400, 0), step=10)]
+    self.client.active_route.return_value = {"points": other, "marks": []}
+    with mock.patch("time.time", return_value=time.time() + 10):
+      with self.assertLogs(level="INFO") as logs:
+        self.server._tesla_route_job(1, self.trip)
+    self.assertNotEqual(version, self.values["NavRouteOverride"]["version"])
+    self.assertIn("changed_at", self.server._tesla_route)
+    assert any("no route update stamp" in m for m in logs.output)
+
+  def test_same_line(self):
+    from openpilot.pitstop.tesla import same_line
+    route = [list(p) for p in line((0, -400), (0, 0), (400, 0), step=10)]
+    self.assertTrue(same_line(route, route[20:]))
+    self.assertFalse(same_line(None, route))
+    self.assertFalse(same_line(route, route[:-30]))  # ends 300 m away
+    detour = [list(p) for p in line((0, -400), (300, -400), (300, 0), (400, 0), step=10)]
+    self.assertFalse(same_line(route, detour))
+
   def test_route_due(self):
     self.server._nav_apply_destination({"name": "x", "address": "", "latitude": self.trip["latitude"],
                                         "longitude": self.trip["longitude"]}, source="tesla")
     self.assertTrue(self.server.tesla_route_due(self.trip, "adopted"))
-    self.server._tesla_follow.update(route_update=5, route_at=time.monotonic())
-    self.assertFalse(self.server.tesla_route_due(self.trip, "same"))
-    self.assertTrue(self.server.tesla_route_due({**self.trip, "last_route_update": 6}, "same"))
+    self.assertTrue(self.server.tesla_route_due(self.trip, "same"))  # read on every check while following
     self.server._nav_apply_destination({"name": "y", "address": "", "latitude": 46.0, "longitude": 6.0}, source="pitstop")
     self.assertFalse(self.server.tesla_route_due({**self.trip, "last_route_update": 7}, "same"))
 
+  def test_route_is_rewritten_only_when_the_line_changes(self):
+    first = [list(p) for p in line((0, -400), (0, 0), (400, 0), step=10)]
+    self.client.active_route.return_value = {"points": first, "marks": []}
+    self.server._tesla_route_job(1, self.trip)
+    version = self.values["NavRouteOverride"]["version"]
+    self.assertNotIn("changed_at", self.server._tesla_route)
+
+    # the same line, with the part already driven dropped: nothing written
+    self.client.active_route.return_value = {"points": first[15:], "marks": []}
+    with mock.patch("time.time", return_value=time.time() + 5):
+      self.server._tesla_route_job(1, self.trip)
+    self.assertEqual(version, self.values["NavRouteOverride"]["version"])
+    self.assertIn("checked_at", self.server._tesla_route)
+
+    # the car rerouted with the same update stamp: written again, and the page is told
+    detour = [list(p) for p in line((0, -400), (-300, -100), (-300, 300), (400, 0), step=10)]
+    self.client.active_route.return_value = {"points": detour, "marks": []}
+    with mock.patch("time.time", return_value=time.time() + 10):
+      self.server._tesla_route_job(1, self.trip)
+    self.assertNotEqual(version, self.values["NavRouteOverride"]["version"])
+    self.assertIn("changed_at", self.server._tesla_route)
+
+
+class TestSameLine(unittest.TestCase):
+  def test_same_line(self):
+    from openpilot.pitstop.tesla import same_line
+    route = [list(p) for p in line((0, -400), (0, 0), (400, 0), step=10)]
+    self.assertTrue(same_line(route, route))
+    self.assertTrue(same_line(route, route[20:]))  # trimmed from the front
+    self.assertFalse(same_line(None, route))
+    self.assertFalse(same_line(route, route[:-30]))  # ends 300 m short: somewhere else
+    detour = [list(p) for p in line((0, -400), (-300, -100), (-300, 300), (400, 0), step=10)]
+    self.assertFalse(same_line(route, detour))
 
 if __name__ == "__main__":
   unittest.main()

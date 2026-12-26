@@ -5,6 +5,7 @@ Following reads the car's trip every 30 s while driving (60 s on a metered conne
 already online, so it never wakes the car. Parked or offroad, nothing is polled.
 """
 import asyncio
+import itertools
 import json
 import logging
 import os
@@ -30,7 +31,9 @@ EMPTY_READS_TO_CLEAR = 2
 LOGIN_TTL = 900.                # a started sign in stays valid this long
 CONFIRM_DELAYS = (5., 10., 15.)  # after a send, read the car at 5, 15 and 30 s
 NEAR_DEG = 0.0005               # about 50 m: the car's destination is "the same place" as ours
-ROUTE_REFRESH = 300.           # read the car's route again this often while following it, it may have rerouted
+LINE_CELL_DEG = 0.0005         # about 50 m: the grid two routes are compared on
+LINE_STEP_M = 20.              # a route is sampled this often along its line for that grid
+LINE_OFF_CELLS = 2             # a new route with more cells than this away from the old one is a new route
 ROUTE_END_M = 200.             # the car's route must end this close to its destination (else it is an old one)
 MIN_MATCHED = 0.7              # turns are only given when this much of the route is on the offline maps
 TURNS_TIMEOUT = 90.  # seconds for the turns of the car's route, its line alone is used after that
@@ -39,6 +42,28 @@ NAME_M = 300.                  # the street named for a destination taken from t
 LAST_ROUTE_FILE = "tesla_last_route.json"  # the last route the car gave, next to tesla.json
 NO_ROUTE = ("The car has no route right now. With the car off, Tesla keeps only a route the car already planned: " +
             "set the destination on the car, or switch the car on")
+
+
+def line_cells(points: list) -> set:
+  """The grid cells a route's line goes through, sampled along each segment."""
+  cells = set()
+  for a, b in itertools.pairwise(points):
+    n = max(1, int(meters(a, b) / LINE_STEP_M))
+    for i in range(n + 1):
+      lat, lon = a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n
+      cells.add((int(lat // LINE_CELL_DEG), int(lon // LINE_CELL_DEG)))
+  return cells
+
+
+def same_line(old: list | None, new: list) -> bool:
+  """The new route runs along the old one to the same end. The car may drop the part already driven, so only the
+  new line has to lie on the old one, within a cell or so."""
+  if not old or len(old) < 2 or len(new) < 2 or meters(old[-1], new[-1]) > ROUTE_END_M:
+    return False
+  old_cells = line_cells(old)
+  off = sum(1 for (r, c) in line_cells(new)
+            if not any((r + dr, c + dc) in old_cells for dr in (-1, 0, 1) for dc in (-1, 0, 1)))
+  return off <= LINE_OFF_CELLS
 
 
 def near(a: dict | None, b: dict | None) -> bool:
@@ -279,30 +304,44 @@ class TeslaMixin(PitStopBase):
   # ---- the car's route, with turns from the offline maps ----
 
   def tesla_route_due(self, trip: dict | None, outcome: str) -> bool:
-    """Fetch the car's route when we just took its destination, when it says the route changed, or now and then."""
+    """While the car's destination is followed, its route is read on every check: the car reroutes by itself
+    (traffic, a missed exit) and Tesla's last_route_update does not always change when it does."""
     current = self._nav_current_destination()
     if not trip or not current or current.get("source") != "tesla" or not near(trip, current):
       return False
-    follow = self._tesla_follow
-    if outcome == "adopted" or trip.get("last_route_update") != follow.get("route_update"):
-      return True
-    return time.monotonic() - follow.get("route_at", 0.) > ROUTE_REFRESH
+    if outcome == "adopted":
+      self._tesla_follow["route_points"] = None  # a new destination: its route is written even if the line matches
+    return True
 
   def _tesla_route_job(self, vehicle_id, trip: dict) -> None:
     follow = self._tesla_follow
+    stamp_changed = trip.get("last_route_update") != follow.get("route_update")
     follow["route_update"] = trip.get("last_route_update")
     follow["route_at"] = time.monotonic()
     route = self._tesla.active_route(vehicle_id)
     points = (route or {}).get("points") or []
     if len(points) < 2:
+      follow["route_points"] = None
       self._tesla_route = {"state": "none", "message": "The car gave no route", "at": time.time()}
       return
+    previous = follow.get("route_points")
+    if same_line(previous, points):
+      if self._tesla_route:
+        self._tesla_route["checked_at"] = time.time()
+      return
+    follow["route_points"] = points
+    changed_at = None
+    if previous:
+      changed_at = time.time()
+      logger.info("[TESLA] the car's route changed" + ("" if stamp_changed else ", with no route update stamp from Tesla"))
     self._tesla_keep_route(points)
     if meters(points[-1], (trip["latitude"], trip["longitude"])) > ROUTE_END_M:
       self._tesla_route = {"state": "stale", "message": "The car gave an old route, using the online one", "at": time.time()}
       logger.info("[TESLA] the car's route ends elsewhere, an old one: not used")
       return
     self._tesla_use_route(points, trip)
+    if changed_at and self._tesla_route:
+      self._tesla_route["changed_at"] = changed_at
 
   def _tesla_use_route(self, points: list, trip: dict, source: str = "tesla") -> None:
     """Write the car's route for navd: turns from the offline maps, or its line alone off them."""
@@ -482,7 +521,7 @@ class TeslaMixin(PitStopBase):
         onroad = not self.params.get_bool("IsOffroad")
         if not onroad:
           if follow["onroad"]:  # the destination param is cleared offroad, start fresh next drive
-            follow.update(last_car=None, empty=0, failures=0, next=0.)
+            follow.update(last_car=None, empty=0, failures=0, next=0., route_points=None)
           follow["onroad"] = False
           continue
         follow["onroad"] = True
