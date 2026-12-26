@@ -5,13 +5,17 @@ import math
 import threading
 import time
 import numpy as np
-from inputs import UnpluggedError, get_gamepad, devices as input_devices, DeviceManager
 
 from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
-from openpilot.common.hardware import HARDWARE, PC
+from openpilot.common.hardware import AGNOS, HARDWARE, PC
 from openpilot.tools.lib.kbhit import KBHit
+
+if AGNOS:
+  from openpilot.tools.joystick.evdev_gamepad import UnpluggedError, get_gamepad, devices as input_devices, DeviceManager
+else:
+  from inputs import UnpluggedError, get_gamepad, devices as input_devices, DeviceManager
 
 EXPO = 0.7
 STEER_DEADZONE = 0.02
@@ -79,12 +83,10 @@ class Joystick:
     self.flip_map = flip_map
     self.min_axis_value = {accel_axis: accel_range[0], steer_axis: steer_range[0]}
     self.max_axis_value = {accel_axis: accel_range[1], steer_axis: steer_range[1]}
+    # send_thread reads both at any time: keep the old axes, so it never looks up one that is gone
+    old_values = getattr(self, 'axes_values', {})
+    self.axes_values = {**old_values, **{ax: old_values.get(ax, 0.) for ax in (accel_axis, steer_axis)}}
     self.axes_order = [accel_axis, steer_axis]
-
-    new_values = {}
-    for ax in self.axes_order:
-      new_values[ax] = getattr(self, 'axes_values', {}).get(ax, 0.)
-    self.axes_values = new_values
 
   def update(self):
     try:
