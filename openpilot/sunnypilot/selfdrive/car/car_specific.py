@@ -19,9 +19,10 @@ GearShifter = structs.CarState.GearShifter
 
 
 class CarSpecificEventsSP:
-  def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP):
+  def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP, mads_enabled: bool):
     self.CP = CP
     self.CP_SP = CP_SP
+    self.mads_enabled = mads_enabled
 
     self.low_speed_alert = False
 
@@ -44,8 +45,10 @@ class CarSpecificEventsSP:
         events.add(EventName.belowSteerSpeed)
 
     elif self.CP.brand == 'tesla':
-      # HW1 cruise stalk: a firm wheel turn only ends steering, cruise stays (the panda does the same)
-      if self.CP_SP.flags & TeslaFlagsSP.MADS_STALK and events.has(EventName.steerDisengage):
+      # HW1 cruise stalk with MADS or Cooperative Steering: a firm wheel turn only ends steering, cruise stays.
+      # With both off nothing would turn steering off, so it ends everything as without the stalk (the panda does the same).
+      steering_ends_only = self.mads_enabled or bool(self.CP_SP.flags & TeslaFlagsSP.COOP_STEERING)
+      if self.CP_SP.flags & TeslaFlagsSP.MADS_STALK and steering_ends_only and events.has(EventName.steerDisengage):
         events.remove(EventName.steerDisengage)
         events_sp.add(EventNameSP.lkasDisable)
 

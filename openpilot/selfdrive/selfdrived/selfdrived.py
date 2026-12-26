@@ -192,7 +192,7 @@ class SelfdriveD:
     self.icbm = IntelligentCruiseButtonManagement(self.CP, self.CP_SP)
     self.set_speed_follower = SetSpeedFollower(self.CP.brand == "tesla" and bool(self.CP_SP.flags & TeslaFlagsSP.SET_SPEED_FOLLOW))
 
-    self.car_events_sp = CarSpecificEventsSP(self.CP, self.CP_SP)
+    self.car_events_sp = CarSpecificEventsSP(self.CP, self.CP_SP, self.mads.enabled_toggle)
 
     self.button_state_tracker = ButtonStateTracker()
 

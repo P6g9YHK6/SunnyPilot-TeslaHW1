@@ -102,8 +102,10 @@ class ModularAssistiveDrivingSystem:
 
   def remove_steering_faults_while_off(self) -> None:
     # HW1 stalk scheme, cruise only: the wheel turn that ends steering makes EPAS inhibit for a moment. That fault is
-    # about steering, which is off, so it must neither alert nor soft disable cruise.
-    if self.stalk_switching and (not self.enabled or self.events_sp.has(EventNameSP.lkasDisable)):
+    # about steering, which is off, so it must neither alert nor soft disable cruise. With MADS and Cooperative Steering
+    # off the turn ends everything instead, and the fault stays as without the stalk scheme.
+    steering_ends_only = self.enabled_toggle or bool(self.CP_SP.flags & TeslaFlagsSP.COOP_STEERING)
+    if self.stalk_switching and steering_ends_only and (not self.enabled or self.events_sp.has(EventNameSP.lkasDisable)):
       self.events.remove(EventName.steerTempUnavailable)
       self.events.remove(EventName.steerTempUnavailableSilent)
 
