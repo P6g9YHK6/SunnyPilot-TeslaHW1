@@ -18,6 +18,7 @@ from openpilot.common.hardware.usb import (CHESTNUT_SLOW_USB_MBPS, CHESTNUT_USAB
                                             get_chestnut_hardware_state, get_usb_state, is_chestnut_usb_id)
 from openpilot.common.params import ParamKeyFlag, ParamKeyType, UnknownKeyName
 from openpilot.common.version import get_build_metadata
+from openpilot.selfdrive.modeld.helpers import chestnut_compiled
 from openpilot.system.hardware.chestnut.status import GPU_TEMP_LIMIT, MEMORY_TEMP_LIMIT, TEMP_HYSTERESIS
 from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities
 from . import health
@@ -32,7 +33,7 @@ from opendbc.car.structs import car
 
 from .constants import STATIC_DIR, PITSTOP_DATA_DIR, BACKUP_DIR_NAME, EXTERNAL_PORT, PREBUILT_PATH
 from .logs import LogMixin
-from .models import chestnut_has_model
+from .models import chestnut_has_model, selected_chestnut_model
 from .utils import UtilMixin
 
 logger = logging.getLogger("pitstop")
@@ -131,6 +132,8 @@ class HandlerMixin(LogMixin, UtilMixin):
     missing_small = health.bad_files(root, health.SMALL_MODEL_FILES)
     missing_big = health.bad_files(root, health.BIG_MODEL_FILES)
 
+    big_model, big_model_ready = selected_chestnut_model(p)
+
     usb_state = get_usb_state()
     chestnut_seen = any(is_chestnut_usb_id(d["vendorId"], d["productId"], include_bootloader=True) for d in usb_state)
     try:
@@ -148,7 +151,8 @@ class HandlerMixin(LogMixin, UtilMixin):
 
     problems = health.find_problems(
       agnos_current=agnos_current, agnos_expected=agnos_expected, missing_required=missing_required, missing_small=missing_small,
-      missing_big=missing_big, chestnut_present=chestnut_seen, started=started, pandas=pandas, processes=processes,
+      missing_big=missing_big, chestnut_present=chestnut_seen, big_model=big_model, big_model_ready=big_model_ready,
+      builtin_big_model=chestnut_compiled(), started=started, pandas=pandas, processes=processes,
       mads_param=mads_param, mads_full_expected=bool(car_params["fingerprint"] and "HW1" in car_params["fingerprint"]),
       mads_limited=not caps.get("tesla_mads_stalk"), alpha_param=alpha_param if car_params["alpha_available"] else None,
       op_long=car_params["op_long"], alpha_available=car_params["alpha_available"], firmware=firmware,

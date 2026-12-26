@@ -8,7 +8,7 @@ from openpilot.pitstop import health
 
 def problems(**overrides):
   args: dict[str, Any] = {"agnos_current": "19.9", "agnos_expected": "19.9", "missing_required": {}, "missing_small": {}, "missing_big": {},
-          "chestnut_present": False,
+          "chestnut_present": False, "big_model": None, "big_model_ready": False, "builtin_big_model": False,
           "started": False, "pandas": [], "processes": [], "mads_param": False, "mads_full_expected": False, "mads_limited": False, "alpha_param": None,
           "op_long": None, "alpha_available": False, "firmware": None, "last_update_exception": None, "update_failed_count": 0}
   return {p["key"]: p for p in health.find_problems(**{**args, **overrides})}
@@ -44,14 +44,23 @@ class TestProblems(unittest.TestCase):
 
   def test_critical_sorted_first(self):
     found = health.find_problems(agnos_current="1", agnos_expected="1", missing_required={"a": "pointer"}, missing_small={}, missing_big={},
-                                 chestnut_present=False,
+                                 chestnut_present=False, big_model=None, big_model_ready=False, builtin_big_model=False,
                                  started=False, pandas=[], processes=[], mads_param=False, mads_full_expected=False, mads_limited=False, alpha_param=True,
                                  op_long=False, alpha_available=True, firmware=None, last_update_exception=None, update_failed_count=0)
     self.assertEqual(["lfs", "alpha_long"], [p["key"] for p in found])
 
   def test_big_model_only_matters_with_chestnut(self):
     assert "big_model" not in problems(missing_big={"x": "pointer"})
-    assert "big_model" in problems(missing_big={"x": "pointer"}, chestnut_present=True)
+    assert "no big model is selected" in problems(missing_big={"x": "pointer"}, chestnut_present=True)["big_model"]["text"]
+
+  def test_a_downloaded_big_model_needs_no_built_in_one(self):
+    picked = {"missing_big": {"x": "pointer"}, "chestnut_present": True, "big_model": "Light Speed 2"}
+    assert "big_model" not in problems(**picked, big_model_ready=True)
+    assert "Light Speed 2" in problems(**picked, big_model_ready=False)["big_model"]["text"]
+
+  def test_built_in_big_model_files(self):
+    assert "x (pointer)" in problems(missing_big={"x": "pointer"}, chestnut_present=True, builtin_big_model=True)["big_model"]["text"]
+    assert "big_model" not in problems(chestnut_present=True, builtin_big_model=True)
 
   def test_process_down(self):
     down = {"name": "modeld", "should_run": True, "running": False, "exit_code": 1}

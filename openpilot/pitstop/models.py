@@ -35,6 +35,15 @@ def chestnut_has_model(params) -> bool:
   return chestnut_compiled() or get_selected_bundle(params, "chestnut") is not None
 
 
+def selected_chestnut_model(params) -> tuple[str | None, bool]:
+  """The big model picked for the external GPU, and whether its file is on the comma."""
+  bundle = get_selected_bundle(params, "chestnut")
+  if bundle is None or not bundle.models:
+    return None, False
+  path = os.path.join(Paths.model_root(), bundle.models[0].artifact.fileName)
+  return bundle.displayName, any(os.path.exists(p) for p in (path, path + ".chunkmanifest"))
+
+
 class ModelMixin(PitStopBase):
 
   def _require_offroad(self):

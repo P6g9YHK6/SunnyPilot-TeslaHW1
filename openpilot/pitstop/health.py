@@ -74,8 +74,25 @@ def _file_list(files: dict[str, str]) -> str:
   return ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
 
 
+def _big_model_problem(missing_big: dict, big_model: str | None, big_model_ready: bool, builtin_big_model: bool) -> str | None:
+  """Why the external GPU has nothing to run. A model picked on Models replaces the built-in one, whose files then don't matter."""
+  if big_model:
+    if big_model_ready:
+      return None
+    return (f"The external GPU is connected, but the file of its model, {big_model}, isn't on the comma. " +
+            "Drives use the small model until it is downloaded again on Models.")
+  if not builtin_big_model:
+    return ("The external GPU is connected, but no big model is selected for it, so drives use the small model. " +
+            "Pick a big model on Models to use the GPU.")
+  if missing_big:
+    return (f"The external GPU is connected, but the built-in big model wasn't downloaded with this build: {_file_list(missing_big)}. " +
+            "Drives use the small model. Pick a big model on Models to use the GPU.")
+  return None
+
+
 def find_problems(*, agnos_current: str | None, agnos_expected: str | None, missing_required: dict, missing_small: dict,
-                  missing_big: dict, chestnut_present: bool, started: bool, pandas: list[dict], processes: list[dict],
+                  missing_big: dict, chestnut_present: bool, big_model: str | None, big_model_ready: bool,
+                  builtin_big_model: bool, started: bool, pandas: list[dict], processes: list[dict],
                   mads_param: bool, mads_full_expected: bool, mads_limited: bool, alpha_param: bool | None, op_long: bool | None,
                   alpha_available: bool, firmware: dict | None, last_update_exception: str | None,
                   update_failed_count: int) -> list[dict]:
@@ -88,8 +105,8 @@ def find_problems(*, agnos_current: str | None, agnos_expected: str | None, miss
     problems.append(_problem(CRITICAL, "lfs", f"Files this build needs weren't downloaded: {_file_list(missing_required)}. Run git lfs pull."))
   if missing_small:
     problems.append(_problem(CRITICAL, "models", f"Default model files aren't usable: {_file_list(missing_small)}."))
-  if missing_big and chestnut_present:
-    problems.append(_problem(WARNING, "big_model", f"Big model files aren't usable: {_file_list(missing_big)}. The car will fall back to the small model."))
+  if chestnut_present and (text := _big_model_problem(missing_big, big_model, big_model_ready, builtin_big_model)):
+    problems.append(_problem(WARNING, "big_model", text))
 
   for panda in pandas:
     if panda.get("heartbeat_lost"):
