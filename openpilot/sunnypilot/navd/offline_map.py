@@ -5,6 +5,7 @@ PitStop downloads (0.25 degree squares under Paths.mapd_root()) hold the same ro
 service roads, tracks, bridges or tunnels. The image only feeds the onroad UI, never the driving model.
 """
 import math
+import threading
 from functools import lru_cache
 from typing import Any, Protocol
 
@@ -21,6 +22,17 @@ STYLES = {
   2: STREET, 4: STREET, 6: STREET,  # motorway, trunk and primary links
   8: MINOR, 10: MINOR,  # secondary and tertiary links
 }  # unclassified, residential, living streets and unknown roads draw as streets
+
+
+PRELOAD_M = 2000.  # squares this close to the car are read ahead, so crossing into one doesn't stall the map
+METERS_PER_DEG = 111320.
+
+
+def squares_near(latitude: float, longitude: float, distance: float = PRELOAD_M) -> set:
+  """The square under a point and those within distance of it: at most four, the cache holds eight."""
+  dlat = distance / METERS_PER_DEG
+  dlon = distance / (METERS_PER_DEG * max(math.cos(math.radians(latitude)), 0.1))
+  return {tile_key(latitude + a, longitude + b) for a in (-dlat, 0., dlat) for b in (-dlon, 0., dlon)}
 
 
 class RoadSource(Protocol):
@@ -58,9 +70,28 @@ class OfflineMapRenderer(MapRenderer):
     self.store: RoadSource = store or TileStore()
     self.zoom = ZOOM
     self.roads = lru_cache(maxsize=128)(self._load_roads)
+    self.draws_without_route = True  # the squares are on the device: a map around the car needs no route
+    self._preloaded: set = set()
+    self._preloading: threading.Thread | None = None
 
   def prefetch(self, route: np.ndarray):
-    pass  # the squares are on the device already, read when first drawn
+    pass  # the squares are on the device already, see preload
+
+  def preload(self, latitude: float, longitude: float) -> None:
+    """Read the downloaded squares near the car in the background. Reading one takes seconds on the device, and
+    doing it inside a frame would freeze the map just as the car enters it."""
+    if self._preloading is not None and self._preloading.is_alive():
+      return
+    keys = squares_near(latitude, longitude) & self.store.coverage()
+    if not keys or keys == self._preloaded:
+      return
+    self._preloaded = keys  # squares already in the store's cache come back at once
+
+    def read():
+      for key in keys:
+        self.store.roads(key)
+    self._preloading = threading.Thread(target=read, name="mapsd-preload", daemon=True)
+    self._preloading.start()
 
   def _load_roads(self, x: int, y: int):
     """The tile's road segments in the renderer's form, or None when a square under it is not downloaded."""

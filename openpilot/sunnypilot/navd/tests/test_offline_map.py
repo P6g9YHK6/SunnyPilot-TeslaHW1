@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 
@@ -94,6 +94,33 @@ class TestOfflineMap(unittest.TestCase):
     renderer.archive.close()
     self.assertTrue(offline_map.has_prime(FakeParams(1)))
 
+
+  def test_preload_reads_the_squares_near_the_car_once(self):
+    near_edge = (46.749, LON)  # 110 m south of the 46.75 edge: the square to the north is read ahead too
+    store = FakeStore({tile_key(*near_edge): [north_road()], tile_key(46.8, LON): [], tile_key(47.5, LON): []})
+    store.roads = MagicMock(side_effect=store.roads)
+    renderer = OfflineMapRenderer(store)
+    renderer.preload(*near_edge)
+    renderer._preloading.join()
+    self.assertEqual({c.args[0] for c in store.roads.call_args_list}, {tile_key(*near_edge), tile_key(46.8, LON)})
+    renderer.preload(*near_edge)  # the same squares: nothing read again
+    self.assertIsNone(renderer._preloading.join())
+    self.assertEqual(store.roads.call_count, 2)
+    self.assertLessEqual(len(offline_map.squares_near(LAT, LON)), 4)
+
+  def test_mapsd_draws_the_roads_without_a_route(self):
+    from openpilot.selfdrive.navigation.helpers import Position
+    from openpilot.selfdrive.navigation.mapsd import MapsD
+    mapsd = MapsD()
+    mapsd.renderer = OfflineMapRenderer(FakeStore({tile_key(LAT, LON): [north_road()]}))
+    fix = Position(LAT, LON, 0., 123, 'gpsLocationExternal')
+    with patch("openpilot.selfdrive.navigation.mapsd.latest_position", return_value=fix):
+      sm = MagicMock()
+      sm.updated = {'navRoute': False}
+      image, timestamp = mapsd.update(sm)
+    self.assertEqual(timestamp, 123)
+    self.assertEqual(image[100, 128], 255)  # the road ahead, no route line over it
+    self.assertIsNone(mapsd.tracker)
 
 if __name__ == "__main__":
   unittest.main()

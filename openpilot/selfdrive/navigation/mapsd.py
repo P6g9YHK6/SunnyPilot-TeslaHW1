@@ -15,6 +15,8 @@ from openpilot.sunnypilot.navd.offline_map import make_renderer
 from openpilot.sunnypilot.system.low_priority import run_in_background
 
 RETRY_SECONDS = 10
+NO_ROUTE_PERIOD = 0.5  # without a route the map only shows the roads around the car: a couple of frames a second do
+NO_ROUTE = np.empty((0, 2))
 
 
 class MapsD:
@@ -24,6 +26,8 @@ class MapsD:
     self.route = np.empty((0, 2))
     self.prefetched = False
     self.retry_at = 0.0
+    self.last = (np.zeros((SIZE, SIZE), dtype=np.uint8), 0)
+    self.last_at = 0.0
 
   def update(self, sm) -> tuple[np.ndarray, int]:
     """The map frame for the latest messages: black with a zero timestamp without a usable map, never stale."""
@@ -36,9 +40,13 @@ class MapsD:
     now = time.monotonic()
     position = latest_position(sm)
     try:
+      if position is not None and self.tracker is None and now >= self.retry_at:
+        return self.update_without_route(position, now)
       if self.tracker is not None and now >= self.retry_at:
         if self.renderer is None:
           self.renderer = make_renderer()  # comma's basemap with prime, the offline roads without
+        if position is not None and hasattr(self.renderer, 'preload'):
+          self.renderer.preload(position.latitude, position.longitude)
         if not self.prefetched:
           # TODO: fetch the tiles more intelligently on demand
           # Every tile the route can show is fetched up front, so each render below is a cache hit.
@@ -54,6 +62,22 @@ class MapsD:
       self.close()  # a changed archive needs a fresh reader
       self.retry_at = now + RETRY_SECONDS
     return np.zeros((SIZE, SIZE), dtype=np.uint8), 0
+
+  def update_without_route(self, position, now: float) -> tuple[np.ndarray, int]:
+    """No destination: the roads around the car, heading up, when they are on the device (the offline squares).
+    comma's basemap is only drawn along a route, where its tiles are fetched up front."""
+    if self.renderer is None:
+      self.renderer = make_renderer()
+    if not getattr(self.renderer, 'draws_without_route', False):
+      return np.zeros((SIZE, SIZE), dtype=np.uint8), 0
+    self.renderer.preload(position.latitude, position.longitude)
+    if now - self.last_at < NO_ROUTE_PERIOD and self.last[1]:
+      return self.last
+    self.last_at = now
+    bearing = position.bearing if position.bearing is not None else 0.0
+    image, valid = self.renderer.render(position.longitude, position.latitude, bearing, NO_ROUTE)
+    self.last = (image, position.log_mono_time) if valid else (np.zeros((SIZE, SIZE), dtype=np.uint8), 0)
+    return self.last
 
   def close(self):
     if self.renderer is not None:
