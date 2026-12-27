@@ -110,7 +110,7 @@ class ModularAssistiveDrivingSystem:
 
     CC = self.selfdrive.sm['carControl']
     self.wheel_takeover.update(self.enabled if self.enabled_toggle else self.selfdrive.enabled, CC.latActive, CS.steeringDisengage,
-                               CS.steeringTorque)
+                               CS.steeringTorque, CS.steeringAngleDeg, CC.actuators.steeringAngleDeg)
     if self.wheel_takeover.over:
       if self.enabled_toggle:
         self.events_sp.add(EventNameSP.lkasDisable)
