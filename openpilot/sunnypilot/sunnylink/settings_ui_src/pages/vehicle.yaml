@@ -68,6 +68,23 @@ sections:
       equals: true
     enablement:
     - $ref: '#/macros/offroad'
+  - key: TeslaTakeoverResume
+    widget: toggle
+    needs_onroad_cycle: true
+    title: Resume Steering After a Takeover (Alpha)
+    description: 'Needs Cooperative Steering. A hard turn of the wheel only pauses steering instead of turning it off. It eases
+      back in over 2 seconds once the turn is over: hands quiet for 1 second and the wheel nearly straight and close to where
+      sunnypilot wants it. Otherwise steering turns off after 5 seconds, and also on another hard turn within 10 seconds of a
+      return. Cruise stays on. For turns at junctions, turn steering off first.'
+    visibility:
+    - type: capability
+      field: tesla_mads_stalk
+      equals: true
+    enablement:
+    - $ref: '#/macros/offroad'
+    - type: param
+      key: TeslaCoopSteering
+      equals: true
   - key: TeslaMadsScreenButton
     widget: multiple_button
     title: MADS Screen Activation

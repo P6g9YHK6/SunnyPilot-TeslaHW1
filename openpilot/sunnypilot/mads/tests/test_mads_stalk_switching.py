@@ -190,3 +190,88 @@ class TestWheelTurn(OpenpilotTestCase):
     events, events_sp = self._run(0)
     assert events.has(EventName.steerDisengage)
     assert not events_sp.has(EventNameSP.lkasDisable)
+
+
+class TestWheelTakeover(OpenpilotTestCase):
+  FAULT = EventName.steerTempUnavailable
+  FLAGS = TeslaFlagsSP.COOP_STEERING.value | TeslaFlagsSP.TAKEOVER_RESUME.value
+
+  def _mads(self, mocker, mads_on=True, flags=FLAGS):
+    _, sd = make_mads(mocker)
+    sd.CP_SP.flags |= flags
+    mads = ModularAssistiveDrivingSystem(sd)
+    mads.enabled_toggle = mads_on
+    mads.enabled = mads_on
+    sd.enabled = True
+    self.CC = structs.CarControl(latActive=True)
+    sd.sm = {'carControl': self.CC}
+    return mads, sd
+
+  def _run(self, mads, sd, seconds, torque=0.0, hard=False, angle=0.0):
+    """Returns when steering ended, or None, and whether the EPAS fault ever got through."""
+    fault_seen = False
+    self.CC.latActive = not hard  # the EPAS drops out
+    for i in range(round(seconds * 100)):
+      sd.events.clear()
+      sd.events_sp.clear()
+      cs = make_car_state()
+      cs.steeringTorque, cs.steeringDisengage, cs.steeringAngleDeg = torque, hard, angle
+      if hard:
+        sd.events.add(self.FAULT)
+      mads.update_wheel_takeover(cs)
+      mads.remove_steering_faults_while_off()
+      fault_seen |= sd.events.has(self.FAULT)
+      if sd.events_sp.has(EventNameSP.lkasDisable) or sd.events.has(EventName.steerDisengage):
+        return i / 100, fault_seen
+    return None, fault_seen
+
+  def test_short_takeover_keeps_steering_on(self, mocker):
+    for mads_on in (True, False):
+      mads, sd = self._mads(mocker, mads_on)
+      assert self._run(mads, sd, 2.0, 4.0, hard=True) == (None, False)
+      assert self._run(mads, sd, 1.1) == (None, False)
+      assert not mads.wheel_takeover.held
+      assert self._run(mads, sd, 20.0) == (None, False)
+
+  def test_long_takeover_ends_steering_only(self, mocker):
+    mads, sd = self._mads(mocker)
+    ended, fault = self._run(mads, sd, 10.0, 4.0, hard=True)
+    assert abs(ended - 5.0) < 0.05
+    assert not fault
+    assert not sd.events.has(EventName.steerDisengage)
+
+  def test_wheel_left_turned_ends_steering(self, mocker):
+    mads, sd = self._mads(mocker)
+    self._run(mads, sd, 1.0, 4.0, hard=True, angle=70.0)
+    ended, _ = self._run(mads, sd, 10.0, 0.0, angle=70.0)
+    assert abs(ended - 4.0) < 0.05
+
+  def test_long_takeover_ends_everything_with_mads_off(self, mocker):
+    mads, sd = self._mads(mocker, mads_on=False)
+    ended, _ = self._run(mads, sd, 10.0, 4.0, hard=True)
+    assert abs(ended - 5.0) < 0.05
+    assert sd.events.has(EventName.steerDisengage)
+
+  def test_real_fault_still_warns(self, mocker):
+    mads, sd = self._mads(mocker)
+    self._run(mads, sd, 0.5, 4.0, hard=True)
+    self._run(mads, sd, 1.1)
+    sd.events.add(self.FAULT)
+    mads.remove_steering_faults_while_off()
+    assert sd.events.has(self.FAULT)
+
+  def test_nothing_without_the_setting(self, mocker):
+    mads, sd = self._mads(mocker, flags=TeslaFlagsSP.COOP_STEERING.value)
+    assert mads.wheel_takeover is None
+    assert self._run(mads, sd, 6.0, 4.0, hard=True) == (None, True)
+
+  def test_hard_turn_event(self):
+    for flags, ends in ((TeslaFlagsSP.COOP_STEERING.value, True), (self.FLAGS, False)):
+      CP, CP_SP = structs.CarParams(), structs.CarParamsSP()
+      CP.brand = "tesla"
+      CP_SP.flags = TeslaFlagsSP.MADS_STALK.value | flags
+      events = Events()
+      events.add(EventName.steerDisengage)
+      events_sp = CarSpecificEventsSP(CP, CP_SP, True).update(structs.CarState(), events)
+      assert not events.has(EventName.steerDisengage)
+      assert events_sp.has(EventNameSP.lkasDisable) == ends

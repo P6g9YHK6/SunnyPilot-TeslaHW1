@@ -10,6 +10,7 @@ from openpilot.cereal import log, custom
 from opendbc.car import structs
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
+from opendbc.sunnypilot.car.tesla.wheel_takeover import WheelTakeover
 from openpilot.common.params import Params
 from openpilot.selfdrive.selfdrived.events import ET
 from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake, read_steering_mode_param, MADS_NO_ACC_MAIN_BUTTON
@@ -53,6 +54,7 @@ class ModularAssistiveDrivingSystem:
     # Tesla HW1 cruise stalk: a pull with cruise off is cruise only, a pull with cruise on or the side button turns
     # steering on (never off), pushing away turns everything off and a firm wheel turn only ends steering
     self.stalk_switching = self.CP.brand == "tesla" and bool(self.CP_SP.flags & TeslaFlagsSP.MADS_STALK)
+    self.wheel_takeover = WheelTakeover() if self.stalk_switching and self.CP_SP.flags & TeslaFlagsSP.TAKEOVER_RESUME else None
 
     if self.CP.brand in MADS_NO_ACC_MAIN_BUTTON:
       self.no_main_cruise = True
@@ -100,12 +102,28 @@ class ModularAssistiveDrivingSystem:
 
     return False
 
+  def update_wheel_takeover(self, CS: structs.CarState) -> None:
+    # HW1 setting: a hard wheel turn only pauses steering, the car controller runs the same rule. Here it ends steering
+    # when the driver keeps the wheel. With MADS off nothing else turns steering off, so everything ends.
+    if self.wheel_takeover is None:
+      return
+
+    CC = self.selfdrive.sm['carControl']
+    self.wheel_takeover.update(self.enabled if self.enabled_toggle else self.selfdrive.enabled, CC.latActive, CS.steeringDisengage,
+                               CS.steeringTorque, CS.steeringAngleDeg, CS.steeringRateDeg, CC.actuators.steeringAngleDeg)
+    if self.wheel_takeover.over:
+      if self.enabled_toggle:
+        self.events_sp.add(EventNameSP.lkasDisable)
+      else:
+        self.events.add(EventName.steerDisengage)
+
   def remove_steering_faults_while_off(self) -> None:
     # HW1 stalk scheme, cruise only: the wheel turn that ends steering makes EPAS inhibit for a moment. That fault is
     # about steering, which is off, so it must neither alert nor soft disable cruise. With MADS and Cooperative Steering
     # off the turn ends everything instead, and the fault stays as without the stalk scheme.
     steering_ends_only = self.enabled_toggle or bool(self.CP_SP.flags & TeslaFlagsSP.COOP_STEERING)
-    if self.stalk_switching and steering_ends_only and (not self.enabled or self.events_sp.has(EventNameSP.lkasDisable)):
+    held = self.wheel_takeover is not None and self.wheel_takeover.held
+    if self.stalk_switching and steering_ends_only and (not self.enabled or held or self.events_sp.has(EventNameSP.lkasDisable)):
       self.events.remove(EventName.steerTempUnavailable)
       self.events.remove(EventName.steerTempUnavailableSilent)
 
