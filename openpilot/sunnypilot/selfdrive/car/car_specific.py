@@ -50,8 +50,8 @@ class CarSpecificEventsSP:
       steering_ends_only = self.mads_enabled or bool(self.CP_SP.flags & TeslaFlagsSP.COOP_STEERING)
       if self.CP_SP.flags & TeslaFlagsSP.MADS_STALK and steering_ends_only and events.has(EventName.steerDisengage):
         events.remove(EventName.steerDisengage)
-        # when steering comes back by itself it is only a pause, see update_wheel_takeover in mads.py
-        if not self.CP_SP.flags & TeslaFlagsSP.TAKEOVER_RESUME:
+        # with Cooperative Steering it is only a pause, see update_wheel_takeover in mads.py
+        if not self.CP_SP.flags & TeslaFlagsSP.COOP_STEERING:
           events_sp.add(EventNameSP.lkasDisable)
 
     elif self.CP.brand == 'toyota':

@@ -54,7 +54,7 @@ class ModularAssistiveDrivingSystem:
     # Tesla HW1 cruise stalk: a pull with cruise off is cruise only, a pull with cruise on or the side button turns
     # steering on (never off), pushing away turns everything off and a firm wheel turn only ends steering
     self.stalk_switching = self.CP.brand == "tesla" and bool(self.CP_SP.flags & TeslaFlagsSP.MADS_STALK)
-    self.wheel_takeover = WheelTakeover() if self.stalk_switching and self.CP_SP.flags & TeslaFlagsSP.TAKEOVER_RESUME else None
+    self.wheel_takeover = WheelTakeover() if self.stalk_switching and self.CP_SP.flags & TeslaFlagsSP.COOP_STEERING else None
 
     if self.CP.brand in MADS_NO_ACC_MAIN_BUTTON:
       self.no_main_cruise = True
@@ -103,14 +103,14 @@ class ModularAssistiveDrivingSystem:
     return False
 
   def update_wheel_takeover(self, CS: structs.CarState) -> None:
-    # HW1 setting: a hard wheel turn only pauses steering, the car controller runs the same rule. Here it ends steering
+    # HW1 with Cooperative Steering: a hard wheel turn only pauses steering, the car controller runs the same rule. Here it ends steering
     # when the driver keeps the wheel. With MADS off nothing else turns steering off, so everything ends.
     if self.wheel_takeover is None:
       return
 
     CC = self.selfdrive.sm['carControl']
     self.wheel_takeover.update(self.enabled if self.enabled_toggle else self.selfdrive.enabled, CC.latActive, CS.steeringDisengage,
-                               CS.steeringTorque, CS.steeringAngleDeg, CS.steeringRateDeg, CC.actuators.steeringAngleDeg)
+                               CS.steeringTorque)
     if self.wheel_takeover.over:
       if self.enabled_toggle:
         self.events_sp.add(EventNameSP.lkasDisable)

@@ -2498,7 +2498,7 @@
           "key": "TeslaCoopSteering",
           "widget": "toggle",
           "title": "Cooperative Steering (Beta)",
-          "description": "Allows the driver to provide limited steering input while sunnypilot is engaged. Only works above 23 km/h (14 mph). Warning: may experience steering oscillations below 48 km/h (30 mph) during turns; disable this if you experience them. On a HW1 Model S/X: steering eases in when sunnypilot engages, and a firm push on the wheel hands it back to the driver until the push ends. Off: HW1 steers at full rate from the first moment.",
+          "description": "Allows the driver to provide limited steering input while sunnypilot is engaged. Only works above 23 km/h (14 mph). Warning: may experience steering oscillations below 48 km/h (30 mph) during turns; disable this if you experience them. On a HW1 Model S/X: steering eases in when sunnypilot engages, and a push on the wheel hands it back to the driver until the wheel is let go. Off: HW1 steers at full rate from the first moment, and a hard push turns steering off.",
           "visibility": [
             {
               "type": "capability",
@@ -2509,30 +2509,6 @@
           "enablement": [
             {
               "type": "offroad_only"
-            }
-          ]
-        },
-        {
-          "key": "TeslaTakeoverResume",
-          "widget": "toggle",
-          "needs_onroad_cycle": true,
-          "title": "Resume Steering After a Takeover (Alpha)",
-          "description": "Needs Cooperative Steering. A hard turn of the wheel only pauses steering instead of turning it off. It eases back in over 2 seconds once the turn is over: hands quiet for 1 second and the wheel nearly straight and close to where sunnypilot wants it. Otherwise steering turns off after 5 seconds, and also on another hard turn within 10 seconds of a return. Cruise stays on. For turns at junctions, turn steering off first.",
-          "visibility": [
-            {
-              "type": "capability",
-              "field": "tesla_mads_stalk",
-              "equals": true
-            }
-          ],
-          "enablement": [
-            {
-              "type": "offroad_only"
-            },
-            {
-              "type": "param",
-              "key": "TeslaCoopSteering",
-              "equals": true
             }
           ]
         },

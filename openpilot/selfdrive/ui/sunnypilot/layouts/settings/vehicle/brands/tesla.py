@@ -47,8 +47,9 @@ class TeslaSettings(BrandSettings):
     )
 
     if ui_state.CP is not None and ui_state.CP.carFingerprint in HW1_CARS:
-      coop_steering_desc = (tr("Steering eases in when openpilot engages, and a firm push on the wheel hands it back to the driver " +
-                               "until the push ends.") + "<br>" + tr("Off: steering moves at full rate from the first moment."))
+      coop_steering_desc = (tr("Steering eases in when openpilot engages, and a push on the wheel hands it back to the driver " +
+                               "until the wheel is let go.") + "<br>" +
+                            tr("Off: steering moves at full rate from the first moment, and a hard push turns steering off."))
 
     if not ui_state.is_offroad():
       coop_steering_desc = f"<b>{coop_steering_disabled_msg}</b><br><br>{coop_steering_desc}"
