@@ -207,10 +207,11 @@ class TestWheelTakeover(OpenpilotTestCase):
     sd.sm = {'carControl': self.CC}
     return mads, sd
 
-  def _run(self, mads, sd, seconds, torque=0.0, hard=False):
+  def _run(self, mads, sd, seconds, torque=0.0, hard=False, off_line=20.0):
     """Returns when steering ended, or None, and whether the EPAS fault ever got through."""
     fault_seen = False
     self.CC.latActive = not hard  # the EPAS drops out
+    self.CC.actuators.steeringAngleDeg = off_line
     for i in range(round(seconds * 100)):
       sd.events.clear()
       sd.events_sp.clear()
@@ -260,3 +261,10 @@ class TestWheelTakeover(OpenpilotTestCase):
     mads, sd = self._mads(mocker, flags=0)
     assert mads.wheel_takeover is None
     assert self._run(mads, sd, 6.0, 4.0, hard=True) == (None, True)
+
+  def test_following_the_line_ends_the_takeover_with_hands_on(self, mocker):
+    mads, sd = self._mads(mocker)
+    assert self._run(mads, sd, 2.0, 4.0, hard=True) == (None, False)
+    assert self._run(mads, sd, 1.1, 2.0, off_line=0.0) == (None, False)
+    assert not mads.wheel_takeover.held
+    assert self._run(mads, sd, 20.0, 2.0, off_line=0.0) == (None, False)
