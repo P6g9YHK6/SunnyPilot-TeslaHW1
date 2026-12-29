@@ -10,7 +10,7 @@ from openpilot.cereal import log, custom
 from opendbc.car import structs
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
-from opendbc.sunnypilot.car.tesla.wheel_takeover import WheelTakeover
+from opendbc.sunnypilot.car.tesla.wheel_takeover import WheelTakeover, steering_asked
 from openpilot.common.params import Params
 from openpilot.selfdrive.selfdrived.events import ET
 from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake, read_steering_mode_param, MADS_NO_ACC_MAIN_BUTTON
@@ -110,7 +110,7 @@ class ModularAssistiveDrivingSystem:
 
     CC = self.selfdrive.sm['carControl']
     self.wheel_takeover.update(self.enabled if self.enabled_toggle else self.selfdrive.enabled, CC.latActive, CS.steeringDisengage,
-                               CS.steeringTorque, CS.steeringAngleDeg, CC.actuators.steeringAngleDeg)
+                               CS.steeringTorque, CS.steeringAngleDeg, CC.actuators.steeringAngleDeg, steering_asked(CS))
     if self.wheel_takeover.over:
       if self.enabled_toggle:
         self.events_sp.add(EventNameSP.lkasDisable)

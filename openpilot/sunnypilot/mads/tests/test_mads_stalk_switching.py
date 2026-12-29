@@ -262,6 +262,18 @@ class TestWheelTakeover(OpenpilotTestCase):
     assert mads.wheel_takeover is None
     assert self._run(mads, sd, 6.0, 4.0, hard=True) == (None, True)
 
+  def test_stalk_pull_ends_the_takeover_with_hands_on(self, mocker):
+    mads, sd = self._mads(mocker)
+    self._run(mads, sd, 2.0, 4.0, hard=True)
+    self._run(mads, sd, 1.0, 2.0)
+    assert mads.wheel_takeover.held
+    cs = make_car_state((ButtonType.lkas, True))
+    cs.steeringTorque = 2.0
+    mads.update_wheel_takeover(cs)
+    assert not mads.wheel_takeover.held
+    assert self._run(mads, sd, 20.0, 2.0) == (None, False)
+    assert not mads.wheel_takeover.held
+
   def test_following_the_line_ends_the_takeover_with_hands_on(self, mocker):
     mads, sd = self._mads(mocker)
     assert self._run(mads, sd, 2.0, 4.0, hard=True) == (None, False)
