@@ -24,6 +24,8 @@ class DesireHelper:
     self.lane_change_direction = LaneChangeDirection.none
     self.lane_change_timer = 0.0
     self.prev_one_blinker = False
+    self.blinker_was_on = False  # the blinker on the previous frame, steering on or not
+    self.nudge_only = False  # this blinker was on before steering came on: the lane change waits for a nudge
     self.prev_steering_pressed = False
     self.steering_pressed = False
     self.desire = log.Desire.none
@@ -61,6 +63,8 @@ class DesireHelper:
       if self.lane_change_state == LaneChangeState.off and one_blinker and not self.prev_one_blinker and not below_lane_change_speed:
         self.lane_change_state = LaneChangeState.preLaneChange
         self.lane_change_timer = 0.0
+        # a blinker left on while the driver steered (MADS pause, wheel takeover) must not move the car on its own
+        self.nudge_only = self.blinker_was_on
         # Initialize lane change direction to prevent UI alert flicker
         self.lane_change_direction = self.get_lane_change_direction(carstate)
 
@@ -84,7 +88,7 @@ class DesireHelper:
           self.lane_change_state = LaneChangeState.off
           self.lane_change_direction = LaneChangeDirection.none
           self.lane_change_timer = 0.0
-        elif (torque_applied or self.alc.auto_lane_change_allowed) and not self.alc.lane_change_blocked:
+        elif (torque_applied or (self.alc.auto_lane_change_allowed and not self.nudge_only)) and not self.alc.lane_change_blocked:
           self.lane_change_state = LaneChangeState.laneChangeStarting
           self.lane_change_timer = 0.0
 
@@ -101,6 +105,9 @@ class DesireHelper:
             self.lane_change_direction = LaneChangeDirection.none
 
     self.prev_one_blinker = one_blinker and lateral_active
+    self.blinker_was_on = one_blinker
+    if not one_blinker:
+      self.nudge_only = False
 
     if self.lane_turn_direction != TurnDirection.none:
       self.turn_frames += 1
