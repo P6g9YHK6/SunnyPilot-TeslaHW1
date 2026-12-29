@@ -17,6 +17,7 @@ MapState = VisionState = custom.LongitudinalPlanSP.SmartCruiseControl.MapState
 ACTIVE_STATES = (MapState.turning, )
 ENABLED_STATES = (MapState.enabled, MapState.overriding, *ACTIVE_STATES)
 
+MAX_GPS_ACCURACY = 30.  # m, a looser fix can put the car on the next street and slow it for a curve that isn't there
 R = 6373000.0  # approximate radius of earth in meters
 TO_RADIANS = math.pi / 180
 TO_DEGREES = 180 / math.pi
@@ -64,6 +65,17 @@ def distance_to_point(ax, ay, bx, by):
   return R * c  # in meters
 
 
+def current_position(sm: messaging.SubMaster, gps_service: str) -> Coordinate | None:
+  """The device's GPS when it has a close fix, else the car's own GPS (HW1 Teslas report one on CAN), else nothing."""
+  gps = sm[gps_service]
+  if sm.valid[gps_service] and sm.alive[gps_service] and gps.hasFix and gps.horizontalAccuracy <= MAX_GPS_ACCURACY:
+    return Coordinate(gps.latitude, gps.longitude)
+  car = sm['carStateSP']
+  if sm.valid['carStateSP'] and car.carGpsValid and car.carGpsAccuracy <= MAX_GPS_ACCURACY:
+    return Coordinate(car.carGpsLatitude, car.carGpsLongitude)
+  return None
+
+
 class SmartCruiseControlMap:
   v_target: float = 0
   a_target: float = 0.
@@ -104,8 +116,13 @@ class SmartCruiseControlMap:
       self.enabled = self.params.get_bool("SmartCruiseControlMap")
 
   def update_calculations(self, sm: messaging.SubMaster) -> None:
-    gps = sm[self.gps_location_service]
-    self.last_position = Coordinate(gps.latitude, gps.longitude)
+    position = current_position(sm, self.gps_location_service)
+    if position is None:  # no position to trust: no curve ahead either
+      self.v_target = 0.0
+      self.target_lat = 0.0
+      self.target_lon = 0.0
+      return
+    self.last_position = position
     lat = self.last_position.latitude
     lon = self.last_position.longitude
 

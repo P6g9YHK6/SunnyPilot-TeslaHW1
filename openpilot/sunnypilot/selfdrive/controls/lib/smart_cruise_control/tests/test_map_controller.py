@@ -28,7 +28,8 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self.reset_params()
     self.scc_m = SmartCruiseControlMap()
     self.sm = MagicMock()
-    self.sm.__getitem__.return_value = SimpleNamespace(latitude=0.0, longitude=0.0)
+    self.sm.__getitem__.return_value = SimpleNamespace(latitude=0.0, longitude=0.0, hasFix=True, horizontalAccuracy=5.0,
+                                                       carGpsValid=False)
 
   def reset_params(self):
     self.params.put_bool("SmartCruiseControlMap", True, block=True)
@@ -73,3 +74,34 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self.assertAlmostEqual(self.scc_m.v_target, 24.0, delta=24.0 * 1e-6)
 
   # TODO-SP: mock data from modelV2 to test other states
+
+  def _curve_ahead(self):
+    waypoint_lon_deg = (40.0 / R) * (180.0 / math.pi)
+    self.mem_params.put("MapTargetVelocities",
+                        json.dumps([{"latitude": 0.0, "longitude": waypoint_lon_deg, "velocity": 24.0}]), block=True)
+
+  def test_no_fix_no_curve(self):
+    self._curve_ahead()
+    self.sm.__getitem__.return_value = SimpleNamespace(latitude=0.0, longitude=0.0, hasFix=False, horizontalAccuracy=5.0,
+                                                       carGpsValid=False)
+    self.scc_m.update(self.sm, True, False, 25.0, 0.0, 30.0)
+    assert self.scc_m.v_target == 0.0
+
+  def test_loose_fix_no_curve(self):
+    self._curve_ahead()
+    self.sm.__getitem__.return_value = SimpleNamespace(latitude=0.0, longitude=0.0, hasFix=True, horizontalAccuracy=80.0,
+                                                       carGpsValid=False)
+    self.scc_m.update(self.sm, True, False, 25.0, 0.0, 30.0)
+    assert self.scc_m.v_target == 0.0
+
+  def test_car_gps_when_the_device_has_no_fix(self):
+    self._curve_ahead()
+    gps = SimpleNamespace(latitude=50.0, longitude=8.0, hasFix=False, horizontalAccuracy=5.0)
+    car = SimpleNamespace(carGpsValid=True, carGpsLatitude=0.0, carGpsLongitude=0.0, carGpsAccuracy=10.0)
+    self.sm.__getitem__.side_effect = lambda s: car if s == 'carStateSP' else gps
+    self.scc_m.update(self.sm, True, False, 25.0, 0.0, 30.0)
+    self.assertAlmostEqual(self.scc_m.v_target, 24.0, delta=24.0 * 1e-6)
+
+    car.carGpsAccuracy = 50.0
+    self.scc_m.update(self.sm, True, False, 25.0, 0.0, 30.0)
+    assert self.scc_m.v_target == 0.0
