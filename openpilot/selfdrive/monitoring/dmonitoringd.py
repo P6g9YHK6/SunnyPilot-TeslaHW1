@@ -3,6 +3,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process
 from openpilot.selfdrive.monitoring.policy import DriverMonitoring
+from openpilot.sunnypilot.selfdrive.monitoring.car_wheel_side import CarWheelSide
 
 
 def dmonitoringd_thread():
@@ -11,9 +12,11 @@ def dmonitoringd_thread():
   params = Params()
   pm = messaging.PubMaster(['driverMonitoringState'])
   sm = messaging.SubMaster(['driverStateV2', 'extrinsicsCalibration', 'carState', 'selfdriveState', 'modelV2',
-                            'carControl'], poll='driverStateV2')
+                            'carControl', 'carStateSP'], poll='driverStateV2',
+                           ignore_alive=['carStateSP'], ignore_avg_freq=['carStateSP'], ignore_valid=['carStateSP'])
 
   DM = DriverMonitoring(rhd_saved=params.get_bool("IsRhdDetected"), always_on=params.get_bool("AlwaysOnDM"))
+  car_wheel_side = CarWheelSide(params)
   demo_mode=False
 
   # 20Hz <- dmonitoringmodeld
@@ -27,6 +30,7 @@ def dmonitoringd_thread():
     if demo_mode and sm.valid['driverStateV2']:
       DM.run_step(sm, demo=True)
     elif valid:
+      car_wheel_side.update(DM, sm['carStateSP'].body)
       DM.run_step(sm, demo=demo_mode)
 
     # publish
