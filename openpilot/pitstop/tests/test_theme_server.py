@@ -9,10 +9,13 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from openpilot.common.params import ParamKeyType
-from openpilot.pitstop import lite
+from openpilot.pitstop import server_views as lite
+from openpilot.pitstop import themes
 from openpilot.pitstop.drive_recorder import flag_bits
 from openpilot.pitstop.handlers import HandlerMixin
-from openpilot.pitstop.lite import LiteMixin, kept_value, shown_range, shown_value
+from openpilot.pitstop.server_views import ServerViewsMixin, kept_value, shown_range, shown_value
+from openpilot.pitstop.theme_server import ServerThemeMixin
+from openpilot.pitstop.themes import ThemesMixin
 from openpilot.pitstop.lite_rules import evaluate_rule
 
 # what the comma reports for the Model S HW1
@@ -55,7 +58,7 @@ class FakeParams:
     return ParamKeyType.INT
 
 
-class FakeServer(LiteMixin, HandlerMixin):
+class FakeServer(ServerViewsMixin, ServerThemeMixin, ThemesMixin, HandlerMixin):
   def __init__(self, metric=True, live=None, offroad=True):
     self.params = FakeParams(IsMetric=metric, IsOffroad=offroad)
     self._setting_gates = None
@@ -141,13 +144,18 @@ class TestLitePages(unittest.IsolatedAsyncioTestCase):
   def setUp(self):
     self.tmp = tempfile.TemporaryDirectory()
     self.addCleanup(self.tmp.cleanup)
-    patcher = mock.patch.object(lite, "PITSTOP_DATA_DIR", self.tmp.name)
-    patcher.start()
-    self.addCleanup(patcher.stop)
+    for mod, name, value in ((lite, "PITSTOP_DATA_DIR", self.tmp.name), (themes, "THEMES_DIR", os.path.join(self.tmp.name, "themes")),
+                             (themes, "THEMES_STATE", os.path.join(self.tmp.name, "themes.json"))):
+      patcher = mock.patch.object(mod, name, value)
+      patcher.start()
+      self.addCleanup(patcher.stop)
 
   async def client(self, server):
     app = web.Application()
-    server.lite_routes(app)
+    server.themes_setup()
+    server.theme_routes(app)
+    app.router.add_get("/{filename:.*}", server.handle_static)
+    server.theme_catchall_routes(app)
     c = TestClient(TestServer(app))
     await c.start_server()
     self.addAsyncCleanup(c.close)

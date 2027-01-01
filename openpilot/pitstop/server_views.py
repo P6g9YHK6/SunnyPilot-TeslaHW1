@@ -1,9 +1,13 @@
-"""PitStop Lite: server-rendered pages for the Tesla MCU1 browser, under /lite.
+"""Built-in views for server themes: server-rendered pages for old browsers such as the Tesla MCU1's.
+
+The included Lite theme (themes_builtin/lite) is made of these views; any server theme can use them too. They
+render under the theme's mount, with its name, tabs and style, through VIEW (set per request by theme_server.py).
 
 The MCU1 browser is an old, slow WebKit, so these pages carry no script and no external file: plain HTML with one
 inline style (no CSS variables, no flex or grid), forms that post and come back with a 303, and a meta refresh where
 values change. Every write goes through the same checks as the full PitStop; the settings rules are lite_rules.py."""
 import asyncio
+import contextvars
 import json
 import logging
 import math
@@ -49,63 +53,26 @@ STATUS_REFRESH_S = 10
 MAX_PLACES = 8
 DESC_CHARS = 180
 PARK_CLEAR_CM, PARK_OFF_CM = 500, 511
-TABS = (("/lite", "Drive"), ("/lite/settings", "Settings"), ("/lite/nav", "Navigate"), ("/lite/models", "Models"),
-        ("/lite/tools", "Tools"), ("/lite/status", "Status"))
 
-# the full PitStop's dark theme, written out: the MCU1 browser has no CSS variables
-STYLE = """
-body{margin:0;background:#07090e;color:#dde4ee;font-family:Arial,Helvetica,sans-serif;font-size:21px}
-a{color:#5b9df8}
-.top{background:#0d1117;border-bottom:1px solid #1a2230;padding:6px 8px}
-.top a{display:inline-block;padding:13px 18px;margin:2px;color:#7f8fa3;text-decoration:none;border-radius:10px;font-weight:bold}
-.top a.on{background:#1a2230;color:#dde4ee;box-shadow:inset 0 -3px 0 #5b9df8}
-.top a.full{color:#5b9df8;font-weight:normal}
-.wrap{padding:6px 10px}
-.card{margin:8px 0;padding:14px 16px;background:#0d1117;border:1px solid #1a2230;border-radius:14px}
-.card h2{margin:0 0 10px 0;font-size:15px;letter-spacing:1px;text-transform:uppercase;color:#7f8fa3;font-weight:bold}
-.card h3{margin:14px 0 4px 0;font-size:18px;color:#5b9df8}
-.msg{margin:8px 10px;padding:12px 16px;border-radius:10px;background:#10281f;border:1px solid #3ecf8e;color:#3ecf8e}
-.msg.err{background:#2a1416;border-color:#f87171;color:#f87171}
-table{border-collapse:collapse;width:100%}
-td{padding:9px 6px;border-bottom:1px solid #131920;vertical-align:middle}
-tr:last-child td{border-bottom:0}
-td.k{color:#7f8fa3;width:40%}
-td.c{text-align:right;white-space:nowrap}
-.dim{color:#7f8fa3}.mute{color:#4d5a6b}.small{font-size:16px}
-.ok{color:#3ecf8e}.warn{color:#fb923c}.bad{color:#f87171}.acc{color:#5b9df8}
-.pill{display:inline-block;padding:3px 10px;margin:2px 3px;border-radius:20px;font-size:14px;font-weight:bold;background:#1a2230;color:#7f8fa3}
-.pill.ok{background:#0f2a20;color:#3ecf8e}.pill.warn{background:#2c1d10;color:#fb923c}
-.pill.bad{background:#2a1416;color:#f87171}.pill.acc{background:#13233d;color:#5b9df8}
-.speed{font-size:110px;font-weight:bold;line-height:1;letter-spacing:-3px}
-.unit{font-size:18px;color:#7f8fa3}
-.gauge{display:inline-block;min-width:120px;padding:10px 14px;margin:4px;background:#131920;border-radius:12px;text-align:center}
-.gauge b{display:block;font-size:40px}
-.gauge span{font-size:14px;color:#7f8fa3;text-transform:uppercase;letter-spacing:1px}
-.sign{display:inline-block;width:96px;height:96px;line-height:96px;border:9px solid #e0282e;border-radius:60px;background:#fff;color:#111;
-font-size:42px;font-weight:bold;text-align:center}
-.sign.none{border-color:#222c3a;background:#131920;color:#4d5a6b}
-.blink{display:inline-block;width:84px;padding:6px 0;font-size:40px;text-align:center;color:#222c3a}
-.blink.on{color:#3ecf8e}.bsm{display:inline-block;padding:4px 12px;border-radius:8px;background:#131920;color:#4d5a6b;font-weight:bold}
-.bsm.on{background:#f87171;color:#fff}
-.park td{width:16%;text-align:center;padding:10px 2px;border-radius:6px;font-weight:bold}
-.p0{background:#131920;color:#4d5a6b}.p1{background:#0f2a20;color:#3ecf8e}.p2{background:#2c1d10;color:#fb923c}.p3{background:#2a1416;color:#f87171}
-.alert{margin:8px 10px;padding:16px;border-radius:14px;font-size:30px;font-weight:bold;background:#1a2230}
-.alert.userPrompt{background:#5c3d0d}.alert.critical{background:#7a1c1c}
-form{display:inline;margin:0}
-button{font-size:20px;min-width:64px;min-height:58px;padding:8px 16px;margin:3px;background:#1a2230;color:#dde4ee;
-border:1px solid #222c3a;border-radius:10px}
-button.sel{background:#5b9df8;border-color:#5b9df8;color:#07090e;font-weight:bold}
-button.on{background:#3ecf8e;border-color:#3ecf8e;color:#07090e;font-weight:bold;min-width:96px}
-button.off{min-width:96px;color:#7f8fa3}
-button.danger{background:#2a1416;border-color:#f87171;color:#f87171}
-button[disabled]{opacity:.35}
-.val{display:inline-block;min-width:110px;text-align:center;font-size:24px;font-weight:bold}
-.desc{font-size:16px;color:#7f8fa3;margin-top:3px}
-.indent{padding-left:28px}
-.sub{display:inline-block;padding:10px 14px;margin:3px;border-radius:10px;background:#131920;color:#7f8fa3;text-decoration:none}
-.sub.on{background:#13233d;color:#5b9df8;font-weight:bold}
-input[type=text]{font-size:21px;padding:13px;width:62%;background:#131920;color:#dde4ee;border:1px solid #222c3a;border-radius:10px}
-"""
+
+
+# the server theme rendering the current request: mount path, name, tabs and style
+VIEW: contextvars.ContextVar[dict | None] = contextvars.ContextVar("pitstop_view", default=None)
+VIEW_DEFAULT = {"base": "/lite", "name": "PitStop Lite", "tabs": [], "style": ""}
+
+
+def _view() -> dict:
+  return VIEW.get() or VIEW_DEFAULT
+
+
+def B(path: str = "") -> str:
+  """A path under the current theme's mount."""
+  return _view()["base"] + path
+
+
+def page_title(suffix: str = "") -> str:
+  name = _view()["name"]
+  return f"{name}: {suffix}" if suffix else name
 
 
 # ---- small helpers ----
@@ -179,11 +146,12 @@ def rows_table(rows) -> str:
 
 
 def page(title: str, active: str, body: str, msg: str = "", error: bool = False, refresh: int = 0) -> str:
-  links = "".join(f'<a href="{href}"{" class=on" if href == active else ""}>{name}</a>' for href, name in TABS)
+  view = _view()
+  links = "".join(f'<a href="{escape(B(href))}"{" class=on" if B(href) == active else ""}>{escape(name)}</a>' for href, name in view["tabs"])
   meta = f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
   note = f'<div class="msg{" err" if error else ""}">{escape(msg)}</div>' if msg else ""
   return ('<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">' +
-          f'{meta}<title>{escape(title)}</title><style>{STYLE}</style></head><body>' +
+          f'{meta}<title>{escape(title)}</title><style>{view['style']}</style></head><body>' +
           f'<div class="top">{links}<a class="full" href="/">Full PitStop</a></div>{note}<div class="wrap">{body}</div></body></html>')
 
 
@@ -209,7 +177,7 @@ def post_button(action: str, label: str, fields: dict, cls: str = "", disabled: 
 def place_button(place: dict, label: str | None = None) -> str:
   fields = {"name": place.get("name") or "", "address": place.get("address") or "",
             "latitude": place.get("latitude"), "longitude": place.get("longitude")}
-  return post_button("/lite/nav/go", label or place.get("name") or "?", fields, "sel")
+  return post_button(B("/nav/go"), label or place.get("name") or "?", fields, "sel")
 
 
 def fmt_age(ts) -> str:
@@ -424,7 +392,7 @@ class SettingsView:
     fields = {"key": key, "p": panel_id}
     if widget == "toggle":
       on = str(current).lower() in ("1", "true")
-      return post_button("/lite/set", "ON" if on else "OFF", {**fields, "value": "0" if on else "1"}, "on" if on else "off", disabled)
+      return post_button(B("/set"), "ON" if on else "OFF", {**fields, "value": "0" if on else "1"}, "on" if on else "off", disabled)
     options = item.get("options") or []
     if options:
       out = []
@@ -432,7 +400,7 @@ class SettingsView:
         n = _num(o["value"])
         selected = str(o["value"]) == str(current) or (n is not None and n == _num(current))
         allowed = widget == "option" or self.holds(o.get("enablement"))
-        out.append(post_button("/lite/set", str(o["label"]), {**fields, "value": o["value"]}, "sel" if selected else "", disabled or not allowed))
+        out.append(post_button(B("/set"), str(o["label"]), {**fields, "value": o["value"]}, "sel" if selected else "", disabled or not allowed))
       return "".join(out)
     unit = unit_label(key, item, self.metric, self.values)
     unit_html = f' <span class="unit">{escape(unit)}</span>' if unit else ""
@@ -444,9 +412,9 @@ class SettingsView:
 
       def show(v):
         return f"{v:.{digits}f}" if digits else str(int(round(v)))
-      return (post_button("/lite/set", "-", {**fields, "value": show(max(lo, value - step))}, "", disabled or value <= lo) +
+      return (post_button(B("/set"), "-", {**fields, "value": show(max(lo, value - step))}, "", disabled or value <= lo) +
               f'<span class="val">{show(value)}{unit_html}</span>' +
-              post_button("/lite/set", "+", {**fields, "value": show(min(hi, value + step))}, "", disabled or value >= hi))
+              post_button(B("/set"), "+", {**fields, "value": show(min(hi, value + step))}, "", disabled or value >= hi))
     shown = shown_value(key, current, self.metric) if current is not None else "-"
     return f'<span class="val">{escape(str(shown))}{unit_html}</span>'
 
@@ -490,17 +458,7 @@ def is_number(item: dict) -> bool:
           (item.get("min") is not None or item.get("max") is not None))
 
 
-class LiteMixin(PitStopBase):
-
-  def lite_routes(self, app: web.Application) -> None:
-    for path, handler in (("/lite", self.handle_lite_drive), ("/lite/settings", self.handle_lite_settings),
-                          ("/lite/status", self.handle_lite_status), ("/lite/nav", self.handle_lite_nav),
-                          ("/lite/models", self.handle_lite_models), ("/lite/tools", self.handle_lite_tools)):
-      app.router.add_get(path, handler)
-    for path, handler in (("/lite/set", self.handle_lite_set), ("/lite/nav/go", self.handle_lite_nav_go),
-                          ("/lite/nav/clear", self.handle_lite_nav_clear), ("/lite/models/select", self.handle_lite_models_select),
-                          ("/lite/models/default", self.handle_lite_models_default), ("/lite/tools/{action}", self.handle_lite_tool)):
-      app.router.add_post(path, handler)
+class ServerViewsMixin(PitStopBase):
 
   # -- shared --
 
@@ -553,7 +511,7 @@ class LiteMixin(PitStopBase):
   async def handle_lite_drive(self, request):
     msg, err = self._lite_msg(request)
     body = render_drive(self._cockpit_live, self.params.get_bool("IsMetric"), self._is_engaged, self._lite_destination())
-    return html_response(page("PitStop Lite", "/lite", body, msg, err, refresh=DRIVE_REFRESH_S))
+    return html_response(page(page_title(), B(""), body, msg, err, refresh=DRIVE_REFRESH_S))
 
   async def handle_lite_status(self, request):
     msg, err = self._lite_msg(request)
@@ -602,7 +560,7 @@ class LiteMixin(PitStopBase):
     plist = "".join(f'<tr><td>{pill("bad" if p.get("severity") == "error" else "warn", p.get("severity") or "note")} ' +
                     f'{escape(str(p.get("text") or p))}</td></tr>' for p in problems) or f'<tr><td>{pill("ok", "No problems")}</td></tr>'
     body = card("Problems", f"<table>{plist}</table>") + card("Device", rows_table(rows))
-    return html_response(page("PitStop Lite: status", "/lite/status", body, msg, err, refresh=STATUS_REFRESH_S))
+    return html_response(page(page_title("status"), B("/status"), body, msg, err, refresh=STATUS_REFRESH_S))
 
   # -- settings --
 
@@ -613,11 +571,11 @@ class LiteMixin(PitStopBase):
     current = request.query.get("p") or "quick"
     if current not in dict(panels):
       current = "quick"
-    nav = "".join(f'<a class="sub{" on" if pid == current else ""}" href="/lite/settings?p={escape(pid)}">{escape(label)}</a>'
+    nav = "".join(f'<a class="sub{" on" if pid == current else ""}" href="{B("/settings")}?p={escape(pid)}">{escape(label)}</a>'
                   for pid, label in panels)
     lock = "" if view.status["is_offroad"] else card("", '<span class="warn">Driving: settings marked Parked only are locked.</span>')
     body = f'<div class="card">{nav}</div>{lock}{view.render_panel(current)}'
-    return html_response(page("PitStop Lite: settings", "/lite/settings", body, msg, err))
+    return html_response(page(page_title("settings"), B("/settings"), body, msg, err))
 
   async def handle_lite_set(self, request):
     form = await request.post()
@@ -628,7 +586,7 @@ class LiteMixin(PitStopBase):
     item = view.items.get(key)
 
     def fail(text):
-      return back_to("/lite/settings", text, error=True, anchor=key, p=panel)
+      return back_to(B("/settings"), text, error=True, anchor=key, p=panel)
     if item is None or not view.holds(item.get("visibility")):
       raise fail("That setting can't be changed here")
     title = item.get("title") or key
@@ -645,9 +603,9 @@ class LiteMixin(PitStopBase):
         raise fail(f"{title}: bad value")
       if value == "1" and key in SETTING_WARNINGS and form.get("confirm") != "1":
         body = card(f"Turn on {title}?", f'<p class="warn">{escape(SETTING_WARNINGS[key])}</p>' +
-                    post_button("/lite/set", "Turn it on", {"key": key, "value": "1", "p": panel, "confirm": "1"}, "danger") +
-                    f' <a class="sub" href="/lite/settings?p={escape(panel)}#{escape(key)}">Cancel</a>')
-        return html_response(page("PitStop Lite: confirm", "/lite/settings", body))
+                    post_button(B("/set"), "Turn it on", {"key": key, "value": "1", "p": panel, "confirm": "1"}, "danger") +
+                    f' <a class="sub" href="{B("/settings")}?p={escape(panel)}#{escape(key)}">Cancel</a>')
+        return html_response(page(page_title("confirm"), B("/settings"), body))
     elif item.get("options"):
       option = next((o for o in item["options"] if str(o["value"]) == value), None)
       if option is None or (widget != "option" and not view.holds(option.get("enablement"))):
@@ -669,7 +627,7 @@ class LiteMixin(PitStopBase):
     except (ValueError, TypeError) as e:
       raise fail(f"{title}: {e}") from None
     logger.info(f"[LITE] {key} = {value}")
-    raise back_to("/lite/settings", f"{title}: saved", anchor=key, p=panel)
+    raise back_to(B("/settings"), f"{title}: saved", anchor=key, p=panel)
 
   # -- navigation --
 
@@ -695,15 +653,15 @@ class LiteMixin(PitStopBase):
     dest = self._lite_destination()
     if dest:
       out.append(card("Destination", f'<div style="font-size:30px;font-weight:bold">{escape(dest["name"])}</div>' +
-                      f'<div class="dim">{escape(dest.get("address") or "")}</div>' + post_button("/lite/nav/clear", "Clear", {}, "danger")))
-    out.append(card("Where to", '<form method="get" action="/lite/nav">' +
+                      f'<div class="dim">{escape(dest.get("address") or "")}</div>' + post_button(B("/nav/clear"), "Clear", {}, "danger")))
+    out.append(card("Where to", f'<form method="get" action="{B("/nav")}">' +
                     f'<input type="text" name="q" value="{escape(query)}" placeholder="Street, place or lat, lon">' +
                     '<button class="sel">Search</button></form>'))
     if query:
       results, note = await self._lite_search(query, online)
       rows = "".join(f'<tr><td><b>{escape(r.get("name") or "")}</b><div class="desc">{escape(r.get("address") or "")}</div></td>' +
                      f'<td class="c">{place_button(r, "Go")}</td></tr>' for r in results[:MAX_PLACES])
-      more = "" if online else f'<p><a href="/lite/nav?{urllib.parse.urlencode({"q": query, "online": "1"})}">Search online</a></p>'
+      more = "" if online else f'<p><a href="{B("/nav")}?{urllib.parse.urlencode({"q": query, "online": "1"})}">Search online</a></p>'
       out.append(card("Results", (f'<p class="dim">{escape(note)}</p>' if note else "") +
                       (f"<table>{rows}</table>" if rows else '<p class="dim">Nothing found</p>') + more))
     try:
@@ -719,22 +677,22 @@ class LiteMixin(PitStopBase):
         out.append(card(title, "<table>" + "".join(
           f'<tr><td><b>{escape(p.get("name") or "")}</b><div class="desc">{escape(p.get("address") or "")}</div></td>' +
           f'<td class="c">{place_button(p, "Go")}</td></tr>' for p in lst) + "</table>"))
-    return html_response(page("PitStop Lite: navigate", "/lite/nav", "".join(out), msg, err))
+    return html_response(page(page_title("navigate"), B("/nav"), "".join(out), msg, err))
 
   async def handle_lite_nav_go(self, request):
     form = await request.post()
     try:
       place = clean_place({k: form.get(k) for k in ("name", "address", "latitude", "longitude")})
     except web.HTTPBadRequest as e:
-      raise back_to("/lite/nav", e.text or "Bad destination", error=True) from None
+      raise back_to(B("/nav"), e.text or "Bad destination", error=True) from None
     place = self._nav_apply_destination(place, source="pitstop")
     if hasattr(self, "tesla_send_after_destination"):
       self.tesla_send_after_destination(place, "pitstop")
-    raise back_to("/lite/nav", f'Navigating to {place["name"]}')
+    raise back_to(B("/nav"), f'Navigating to {place["name"]}')
 
   async def handle_lite_nav_clear(self, request):
     self._nav_clear_destination("lite")
-    raise back_to("/lite/nav", "Destination cleared")
+    raise back_to(B("/nav"), "Destination cleared")
 
   # -- models --
 
@@ -756,7 +714,7 @@ class LiteMixin(PitStopBase):
     selected = (model_state.to_dict().get("selectedBundle") if model_state is not None else None) or {}
     if str(selected.get("status") or "") not in ("", "notDownloading", "downloaded"):
       rows.append(("Download", f'{escape(str(selected.get("displayName") or ""))} {pill("acc", str(selected.get("status")))}'))
-    default_btn = post_button("/lite/models/default", "Use the default model", {"source": source}, "", not offroad)
+    default_btn = post_button(B("/models/default"), "Use the default model", {"source": source}, "", not offroad)
     out.append(card("Driving model", rows_table(rows) + default_btn +
                     ("" if offroad else '<p class="warn small">Models can only be changed while parked.</p>')))
     try:
@@ -772,40 +730,40 @@ class LiteMixin(PitStopBase):
       if not (show_all or in_use or b.ref in favs):
         continue
       tags = (pill("ok", "in use") if in_use else "") + (pill("acc", "favorite") if b.ref in favs else "")
-      btn = "" if in_use else post_button("/lite/models/select", "Use", {"index": b.index, "source": source}, "sel", not offroad)
+      btn = "" if in_use else post_button(B("/models/select"), "Use", {"index": b.index, "source": source}, "sel", not offroad)
       model_rows.append(f'<tr><td><b>{escape(b.displayName)}</b> {tags}</td><td class="c">{btn}</td></tr>')
-    switch = ('<a class="sub" href="/lite/models">Favorites only</a>' if show_all else
-              f'<a class="sub" href="/lite/models?all=1">All {len(bundles)} models</a>')
+    switch = (f'<a class="sub" href="{B("/models")}">Favorites only</a>' if show_all else
+              f'<a class="sub" href="{B("/models")}?all=1">All {len(bundles)} models</a>')
     out.append(card("All models" if show_all else "Favorites", f'<table>{"".join(model_rows)}</table>' + switch))
-    return html_response(page("PitStop Lite: models", "/lite/models", "".join(out), msg, err))
+    return html_response(page(page_title("models"), B("/models"), "".join(out), msg, err))
 
   async def handle_lite_models_select(self, request):
     form = await request.post()
     if not self.params.get_bool("IsOffroad"):
-      raise back_to("/lite/models", "Models can only be changed while parked", error=True)
+      raise back_to(B("/models"), "Models can only be changed while parked", error=True)
     try:
       index = int(str(form.get("index")))
       bundles, source = await self._source_bundles_async(self._source_from(str(form.get("source") or "")))
     except (ValueError, web.HTTPException):
-      raise back_to("/lite/models", "Bad model choice", error=True) from None
+      raise back_to(B("/models"), "Bad model choice", error=True) from None
     bundle = next((b for b in bundles if b.index == index), None)
     if bundle is None or not bundle.ref:
-      raise back_to("/lite/models", "That model is no longer in the list, try again", error=True)
+      raise back_to(B("/models"), "That model is no longer in the list, try again", error=True)
     self.params.put("ModelManager_DownloadRef", bundle.ref)
     logger.info(f"[LITE] model {source} index {index} (ref={bundle.ref})")
-    raise back_to("/lite/models", f"{bundle.displayName}: selected, it downloads and loads next")
+    raise back_to(B("/models"), f"{bundle.displayName}: selected, it downloads and loads next")
 
   async def handle_lite_models_default(self, request):
     from openpilot.pitstop.models import ACTIVE_BUNDLE_KEYS
     form = await request.post()
     if not self.params.get_bool("IsOffroad"):
-      raise back_to("/lite/models", "Models can only be changed while parked", error=True)
+      raise back_to(B("/models"), "Models can only be changed while parked", error=True)
     try:
       source = self._source_from(str(form.get("source") or ""))
     except web.HTTPException:
-      raise back_to("/lite/models", "Bad model source", error=True) from None
+      raise back_to(B("/models"), "Bad model source", error=True) from None
     self.params.remove(ACTIVE_BUNDLE_KEYS[source])
-    raise back_to("/lite/models", "Back to the default model")
+    raise back_to(B("/models"), "Back to the default model")
 
   # -- tools --
 
@@ -833,10 +791,10 @@ class LiteMixin(PitStopBase):
     if confirm in ("reboot", "restart"):
       what = "Reboot the comma" if confirm == "reboot" else "Restart openpilot"
       out.append(card(f"{what}?", '<p class="warn">Only do this with the car parked.</p>' +
-                      post_button(f"/lite/tools/{confirm}", what, {}, "danger") + ' <a class="sub" href="/lite/tools">Cancel</a>'))
-    out.append(card("System", '<a class="sub" href="/lite/tools?confirm=reboot">Reboot the comma</a>' +
-                    ('<a class="sub" href="/lite/tools?confirm=restart">Restart openpilot</a>' if offroad else "") +
-                    post_button("/lite/tools/restart-pitstop", "Restart PitStop", {}) +
+                      post_button(B(f"/tools/{confirm}"), what, {}, "danger") + f' <a class="sub" href="{B("/tools")}">Cancel</a>'))
+    out.append(card("System", f'<a class="sub" href="{B("/tools")}?confirm=reboot">Reboot the comma</a>' +
+                    (f'<a class="sub" href="{B("/tools")}?confirm=restart">Restart openpilot</a>' if offroad else "") +
+                    post_button(B("/tools/restart-pitstop"), "Restart PitStop", {}) +
                     ("" if offroad else '<p class="dim small">Restarting openpilot needs the car parked.</p>')))
     try:
       osm = json.loads((await self.handle_osm_status(request)).body)
@@ -857,25 +815,25 @@ class LiteMixin(PitStopBase):
     backups = await asyncio.get_running_loop().run_in_executor(None, self._lite_backups)
     brows = "".join(f'<tr><td><b>{escape(b["label"] or b["name"])}</b><div class="desc">{escape(fmt_age(b["mtime"]))}</div></td></tr>'
                     for b in backups[:10]) or '<tr><td class="dim">No backups yet</td></tr>'
-    out.append(card("Settings backups", f"<table>{brows}</table>" + post_button("/lite/tools/backup", "Back up settings now", {}, "sel") +
+    out.append(card("Settings backups", f"<table>{brows}</table>" + post_button(B("/tools/backup"), "Back up settings now", {}, "sel") +
                     '<p class="dim small">Restore and download are in the full PitStop.</p>'))
-    return html_response(page("PitStop Lite: tools", "/lite/tools", "".join(out), msg, err))
+    return html_response(page(page_title("tools"), B("/tools"), "".join(out), msg, err))
 
   async def handle_lite_tool(self, request):
-    action = request.match_info["action"]
+    action = request.get("view_arg") or request.match_info.get("action", "")
     if action == "reboot":
       await self.handle_system_reboot(request)
-      raise back_to("/lite/tools", "Rebooting: PitStop is back in about a minute")
+      raise back_to(B("/tools"), "Rebooting: PitStop is back in about a minute")
     if action == "restart":
       try:
         await self.handle_system_restart(request)
       except web.HTTPConflict as e:
-        raise back_to("/lite/tools", e.text or "Can't restart now", error=True) from None
-      raise back_to("/lite/tools", "openpilot is restarting")
+        raise back_to(B("/tools"), e.text or "Can't restart now", error=True) from None
+      raise back_to(B("/tools"), "openpilot is restarting")
     if action == "restart-pitstop":
       await self.handle_pitstop_restart(request)
-      raise back_to("/lite/tools", "PitStop is restarting: reload in a few seconds")
+      raise back_to(B("/tools"), "PitStop is restarting: reload in a few seconds")
     if action == "backup":
       res = json.loads((await self.handle_backup_create(request)).body)
-      raise back_to("/lite/tools", f'Backup {res.get("name", "")} created')
+      raise back_to(B("/tools"), f'Backup {res.get("name", "")} created')
     raise web.HTTPNotFound(text="Unknown tool")

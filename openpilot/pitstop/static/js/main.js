@@ -2,6 +2,7 @@
    has to exist before the first page loads. */
 startAppStatus();
 updateLogsErrorBadge();
+loadThemeLinks();
 // a link can open a page directly: http://comma/#vehicle
 const hashPage = location.hash.slice(1);
 const lastPage = (hashPage && document.getElementById('page-' + hashPage) ? hashPage : null)

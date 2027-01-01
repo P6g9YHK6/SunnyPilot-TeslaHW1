@@ -1204,7 +1204,16 @@ class HandlerMixin(LogMixin, UtilMixin):
     return web.Response(text=SWAGGER_HTML, content_type="text/html")
 
   async def handle_static(self, request):
-    filename = request.match_info.get("filename") or "index.html"  # "/" matches with an empty name
+    filename = request.match_info.get("filename") or ""
+    has_themes = hasattr(self, "theme_dispatch")  # ThemesMixin (themes.py); absent in some tests
+    if filename == "":  # "/": the default theme when one is picked, else PitStop
+      default = self.theme_default() if has_themes else None
+      if default is not None:
+        raise web.HTTPFound(f"/{default.mount}/")
+      filename = "index.html"
+    themed = await self.theme_dispatch(request, filename) if has_themes else None
+    if themed is not None:
+      return themed
     filepath = os.path.normpath(os.path.join(STATIC_DIR, filename))
     if not filepath.startswith(STATIC_DIR + os.sep):  # a bare prefix would also let ../static2/ through
       raise web.HTTPForbidden()

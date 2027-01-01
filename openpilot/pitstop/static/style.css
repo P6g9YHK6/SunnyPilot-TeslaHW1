@@ -2547,6 +2547,7 @@ details.menu > summary { list-style: none; cursor: pointer; display: inline-flex
 details.menu > summary::-webkit-details-marker { display: none; }
 .menu-list { position: absolute; top: calc(100% + 6px); left: 0; z-index: 300; min-width: 210px; padding: 0.35rem; background: var(--surface2); border: 1px solid var(--border-mid); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: 2px; }
 .menu-r .menu-list { left: auto; right: 0; }
+.menu-group { display: contents; }
 .menu-i { display: flex; align-items: center; gap: 0.4rem; width: 100%; text-align: left; background: none; border: 0; color: var(--text); font: inherit; font-size: 0.88rem; padding: 0.55rem 0.7rem; border-radius: 8px; cursor: pointer; text-decoration: none; min-height: 40px; }
 .menu-i:hover, .menu-i.active { background: var(--surface3); }
 .menu-i.active { color: var(--accent); }

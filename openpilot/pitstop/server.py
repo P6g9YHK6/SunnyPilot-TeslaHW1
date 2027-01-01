@@ -24,7 +24,9 @@ from .logs import LogMixin
 from .utils import UtilMixin
 from .cameras import CameraMixin
 from .live import LiveMixin
-from .lite import LiteMixin
+from .server_views import ServerViewsMixin
+from .theme_server import ServerThemeMixin
+from .themes import ThemesMixin
 from .hotspot import restore_hotspot_gateway
 from .onroad_warning import onroad_warning_middleware
 from .fathership import HotspotMixin, apply_hotspot_rules, hotspot_enabled, start_dns, stop_dns
@@ -66,7 +68,7 @@ async def access_log_middleware(request, handler):
 
 
 class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, TeslaMixin, MapMixin, DiagnosticMixin, LogMixin, UtilMixin,
-                    HotspotMixin, CameraMixin, LiveMixin, LiteMixin):
+                    HotspotMixin, CameraMixin, LiveMixin, ServerViewsMixin, ServerThemeMixin, ThemesMixin):
 
   def __init__(self):
     self.params = Params()
@@ -101,6 +103,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     except Exception as e:
       raise SystemExit(f"ERROR: {PITSTOP_DATA_DIR} can't be created or written: {e}") from e
     self.tesla_setup()
+    self.themes_setup()
     self.map_setup()
     for target in (
       self._model_manager_loop,
@@ -257,11 +260,12 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
 
     app.router.add_static("/vendor/leaflet/", LEAFLET_DIR)
 
-    # PitStop Lite: small script-free pages for the car's own browser
-    self.lite_routes(app)
+    # themes: /themes (the manager), /api/themes, and each theme at its mount (PitStop Lite at /lite is one)
+    self.theme_routes(app)
 
     # SPA catch-all (must be last)
     app.router.add_get("/{filename:.*}", self.handle_static)
+    self.theme_catchall_routes(app)
 
     return app
 

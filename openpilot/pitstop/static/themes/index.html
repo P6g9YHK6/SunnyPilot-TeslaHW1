@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PitStop: Themes</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .th-wrap { max-width: 1100px; margin: 0 auto; padding: 18px; display: flex; flex-direction: column; gap: 16px; }
+    .th-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .th-top h1 { margin: 0; font-size: 1.5rem; }
+    .th-top .sp { flex: 1; }
+    .th-list { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+    .th-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .th-msgs { margin: 8px 0 0; padding-left: 1.2em; font-size: .9rem; }
+    .th-msgs li.err { color: var(--red); }
+    .th-msgs li.warn { color: var(--orange); }
+    .th-table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+    .th-table th, .th-table td { padding: 6px 8px; border-bottom: 1px solid var(--border, #1a2230); text-align: left; vertical-align: top; }
+    .th-table td.n { font-variant-numeric: tabular-nums; }
+    .th-media { display: flex; flex-wrap: wrap; gap: 10px; }
+    .th-media figure { margin: 0; width: 120px; }
+    .th-media img, .th-media video { width: 120px; height: 120px; object-fit: contain; background: #000; border-radius: 8px; }
+    .th-media figcaption { font-size: .8rem; text-align: center; }
+    .th-note { font-size: .9rem; color: var(--text-muted, #7f8fa3); }
+    .th-drop { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    code { font-size: .9em; }
+  </style>
+</head>
+<body>
+  <div id="conn-banner" class="conn-banner hidden" role="status" aria-live="polite"></div>
+  <main class="th-wrap">
+    <header class="th-top">
+      <a class="btn btn-sm" href="/index.html">PitStop</a>
+      <h1>Themes</h1>
+      <span class="sp"></span>
+      <button type="button" class="btn btn-sm" onclick="thReload()">Reload from disk</button>
+    </header>
+
+    <article class="c">
+      <header class="c-head"><h3>Add a theme</h3></header>
+      <p class="th-note">A theme is a folder with a <code>theme.json</code>. Copy it to <code id="th-folder">/data/pitstop/themes</code>/&lt;name&gt;
+        on the comma and press Reload, or upload it here as a zip. A theme with the same name is replaced.
+        Themes run with full access to PitStop, like PitStop itself: only install themes from a trusted source.</p>
+      <form class="th-drop" id="th-upload">
+        <label for="th-file" class="sr-only">Theme zip</label>
+        <input type="file" id="th-file" accept=".zip,application/zip" required>
+        <button type="submit" class="btn btn-primary btn-sm">Upload</button>
+        <span id="th-progress" class="th-note" aria-live="polite"></span>
+      </form>
+    </article>
+
+    <section class="th-list" id="th-list" aria-label="Installed themes"></section>
+    <section id="th-detail"></section>
+  </main>
+  <div id="toast" class="toast hidden"></div>
+  <div id="modal-container"></div>
+
+  <script src="/js/core.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/theme-engine/events.js"></script>
+  <script src="/themes/themes.js"></script>
+</body>
+</html>

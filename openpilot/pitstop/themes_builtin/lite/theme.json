@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "name": "PitStop Lite",
+  "description": "Script-free pages for the car's own browser (MCU1): drive view, settings, navigation, models and tools.",
+  "kind": "server",
+  "mount": "lite",
+  "style": "style.css",
+  "tabs": [["", "Drive"], ["/settings", "Settings"], ["/nav", "Navigate"], ["/models", "Models"], ["/tools", "Tools"], ["/status", "Status"]],
+  "pages": {
+    "": {"view": "drive"},
+    "settings": {"view": "settings"},
+    "status": {"view": "status"},
+    "nav": {"view": "nav"},
+    "models": {"view": "models"},
+    "tools": {"view": "tools"}
+  },
+  "actions": {
+    "set": "set",
+    "nav/go": "nav_go",
+    "nav/clear": "nav_clear",
+    "models/select": "models_select",
+    "models/default": "models_default",
+    "tools/*": "tool"
+  }
+}

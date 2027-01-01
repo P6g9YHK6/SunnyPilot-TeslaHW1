@@ -336,3 +336,16 @@ function fmtRunner(r) {
   const m = {0: 'SNPE', 1: 'Tinygrad', 2: 'Stock'};
   return m[r] || r;
 }
+
+/* ---------- Themes in the Tools menu ---------- */
+// every theme that works is listed under Tools, PitStop Lite (included) first
+async function loadThemeLinks() {
+  const box = document.getElementById('nav-themes');
+  if (!box) return;
+  try {
+    const d = await api('/api/themes');
+    const list = (d.themes || []).filter(t => t.ok && t.active).sort((a, b) => (b.builtin - a.builtin) || a.name.localeCompare(b.name));
+    box.innerHTML = list.map(t => `<a role="menuitem" class="menu-i" href="/${encodeURIComponent(t.mount)}/"` +
+      `${t.description ? ` title="${escHtml(t.description)}"` : ''}>${escHtml(t.name)}</a>`).join('');
+  } catch { /* the menu still has Themes */ }
+}

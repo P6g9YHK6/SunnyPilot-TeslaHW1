@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "name": "Sample theme",
+  "description": "A test theme made of flat shapes and tones, for checking the engine.",
+  "mount": "sample",
+  "tokens": {
+    "accent": "#3fa7ff",
+    "bg": "#0d1014"
+  },
+  "states": {
+    "alert": {
+      "when": "alert.severity >= 3",
+      "priority": 10
+    },
+    "driving": {
+      "when": "onroad && engaged",
+      "priority": 2
+    },
+    "idle": {
+      "when": "true"
+    }
+  },
+  "media": {
+    "idle": {
+      "src": "assets/face/idle.svg"
+    },
+    "driving": {
+      "src": "assets/face/driving.svg"
+    },
+    "alert": {
+      "src": "assets/face/alert.svg"
+    },
+    "talk": {
+      "src": "assets/face/talk_*.svg",
+      "fps": 4
+    }
+  },
+  "triggers": {
+    "engage": {
+      "clips": [
+        "assets/voice/engage_*.wav"
+      ],
+      "cooldown_s": 5
+    },
+    "turn_soon": {
+      "clips": [
+        "assets/voice/turn_*.wav"
+      ]
+    },
+    "alert_critical": {
+      "clips": [
+        "assets/voice/alert_*.wav"
+      ]
+    }
+  },
+  "rules": [
+    {
+      "glob": "assets/voice/hello_*",
+      "trigger": "open_morning"
+    },
+    {
+      "glob": "assets/voice/hello_*",
+      "trigger": "open_afternoon"
+    },
+    {
+      "glob": "assets/voice/hello_*",
+      "trigger": "open_evening"
+    },
+    {
+      "glob": "assets/voice/hello_*",
+      "trigger": "open_night"
+    }
+  ],
+  "subtitles": "assets/subs.json",
+  "fallback_text": true,
+  "speech": {
+    "enabled": false
+  }
+}
