@@ -45,7 +45,16 @@ button.danger{background:#2a1416;border-color:#f87171;color:#f87171}
 button[disabled]{opacity:.35}
 .val{display:inline-block;min-width:110px;text-align:center;font-size:24px;font-weight:bold}
 .desc{font-size:16px;color:#7f8fa3;margin-top:3px}
-.indent{padding-left:28px}
+.set{padding:12px 2px;border-bottom:1px solid #131920;overflow:hidden}
+.set:last-child{border-bottom:0}
+.set.indent{padding-left:30px;border-left:3px solid #1a2230}
+.tog{float:right;margin:0 0 6px 12px}
+.ctl{margin-top:8px}
+.step{display:inline-block;white-space:nowrap}
+.blk{display:inline-block;vertical-align:middle;margin:4px 18px 4px 0}
+.badges{margin-top:6px}
+img,input,button{max-width:100%}
+@media (max-width:760px){body{font-size:19px}.speed{font-size:84px}.wrap{padding:4px 6px}.card{padding:12px}.top a{padding:11px 12px}button{min-height:54px;padding:8px 12px}td.k{width:46%}}
 .sub{display:inline-block;padding:10px 14px;margin:3px;border-radius:10px;background:#131920;color:#7f8fa3;text-decoration:none}
 .sub.on{background:#13233d;color:#5b9df8;font-weight:bold}
 input[type=text]{font-size:21px;padding:13px;width:62%;background:#131920;color:#dde4ee;border:1px solid #222c3a;border-radius:10px}

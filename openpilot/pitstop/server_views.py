@@ -251,17 +251,16 @@ def render_drive(live: dict | None, metric: bool, engaged: bool, destination: di
 
   set_speed = speed(s.get("vSet"), metric) if live.get("cruiseEnabled") else "off"
   sign = f'<div class="sign{" none" if limit.get("final") is None else ""}">{speed(limit.get("final"), metric)}</div>'
-  out.append(card("", '<table><tr>' +
-                      f'<td><span class="speed">{speed(s.get("v"), metric)}</span> <span class="unit">{unit}</span></td>' +
-                      f'<td class="c"><div class="gauge"><b>{set_speed}</b><span>set</span></div></td>' +
-                      f'<td class="c">{sign}<div class="small dim">{escape(str(limit.get("source") or ""))}</div></td>' +
-                      '</tr></table>' + "".join(badges)))
+  out.append(card("", f'<div class="blk"><span class="speed">{speed(s.get("v"), metric)}</span> <span class="unit">{unit}</span></div>' +
+                      f'<div class="blk"><div class="gauge"><b>{set_speed}</b><span>set</span></div></div>' +
+                      f'<div class="blk">{sign}<div class="small dim">{escape(str(limit.get("source") or ""))}</div></div>' +
+                      '<div class="badges">' + "".join(badges) + '</div>'))
 
   blinkers = (f'<span class="blink{" on" if f["blinkerL"] else ""}">&#9664;</span>' +
               f'<span class="bsm{" on" if f["bsmL"] else ""}">BSM L</span> ' +
               f'<span class="bsm{" on" if f["bsmR"] else ""}">BSM R</span>' +
               f'<span class="blink{" on" if f["blinkerR"] else ""}">&#9654;</span>')
-  out.append(card("", f'<table><tr><td>{blinkers}</td><td class="c">Gear <b>{escape(str(live.get("gear") or "-"))}</b></td></tr></table>'))
+  out.append(card("", f'<div class="blk">{blinkers}</div><div class="blk">Gear <b>{escape(str(live.get("gear") or "-"))}</b></div>'))
 
   def pair(a, b, digits=1):
     return f'{fmt_num(a, digits)} <span class="dim">/ {fmt_num(b, digits)}</span>'
@@ -380,9 +379,12 @@ class SettingsView:
       badges.append(pill("warn" if "Disengage" in reason else "", reason))
     desc = plain(item.get("description") or "")
     info = f'<b>{escape(self.title(item))}</b> {"".join(badges)}' + (f'<div class="desc">{escape(desc)}</div>' if desc else "")
-    indent = ' class="indent"' if depth else ""
-    html = (f'<tr id="{escape(key)}"><td{indent}>{info}</td>' +
-            f'<td class="c">{self.control(item, current, panel_id, disabled=bool(reason))}</td></tr>')
+    control = self.control(item, current, panel_id, disabled=bool(reason))
+    cls = "set indent" if depth else "set"
+    if (item.get("widget") or "toggle") == "toggle":
+      html = f'<div class="{cls}" id="{escape(key)}"><div class="tog">{control}</div>{info}</div>'
+    else:
+      html = f'<div class="{cls}" id="{escape(key)}">{info}<div class="ctl">{control}</div></div>'
     if item.get("sub_items") and str(current).lower() in ("1", "true"):
       html += "".join(self.render_item(sub, panel_id, depth + 1) for sub in item["sub_items"])
     return html
@@ -412,9 +414,10 @@ class SettingsView:
 
       def show(v):
         return f"{v:.{digits}f}" if digits else str(int(round(v)))
-      return (post_button(B("/set"), "-", {**fields, "value": show(max(lo, value - step))}, "", disabled or value <= lo) +
+      return ('<span class="step">' +
+              post_button(B("/set"), "-", {**fields, "value": show(max(lo, value - step))}, "", disabled or value <= lo) +
               f'<span class="val">{show(value)}{unit_html}</span>' +
-              post_button(B("/set"), "+", {**fields, "value": show(min(hi, value + step))}, "", disabled or value >= hi))
+              post_button(B("/set"), "+", {**fields, "value": show(min(hi, value + step))}, "", disabled or value >= hi) + "</span>")
     shown = shown_value(key, current, self.metric) if current is not None else "-"
     return f'<span class="val">{escape(str(shown))}{unit_html}</span>'
 
@@ -422,10 +425,10 @@ class SettingsView:
     if panel_id == "quick":
       keys = list(LITE_KEYS) + [k for k in self.favorites if k not in LITE_KEYS]
       rows = "".join(self.render_item(self.items[k], "quick") for k in keys if k in self.items)
-      return card("Quick settings", f"<table>{rows}</table>" +
+      return card("Quick settings", rows +
                   '<p class="dim small">Settings starred in the full PitStop show up here too.</p>')
     if panel_id == "vehicle":
-      return card("Vehicle", "<table>" + "".join(self.render_item(i, "vehicle") for i in self.brand_settings() or []) + "</table>")
+      return card("Vehicle", "".join(self.render_item(i, "vehicle") for i in self.brand_settings() or []))
     panel = next((p for p in self.schema.get("panels") or [] if p["id"] == panel_id), None)
     if panel is None or not self.holds(panel.get("visibility")):
       return card("", '<span class="dim">No such settings page.</span>')
@@ -439,9 +442,9 @@ class SettingsView:
           continue
         sub_rows = "".join(self.render_item(i, panel_id) for i in sub.get("items") or [])
         if sub_rows:
-          rows += f'<tr><td colspan="2"><h3>{escape(sub.get("title") or sub.get("label") or "")}</h3></td></tr>' + sub_rows
+          rows += f'<h3>{escape(sub.get("title") or sub.get("label") or "")}</h3>' + sub_rows
       if rows:
-        out.append(card(section.get("title") or panel.get("label") or "", f"<table>{rows}</table>"))
+        out.append(card(section.get("title") or panel.get("label") or "", rows))
     return "".join(out) or card("", '<span class="dim">Nothing to set here on this car.</span>')
 
 
