@@ -92,12 +92,17 @@ class FakeServer(ServerViewsMixin, ServerThemeMixin, ThemesMixin, HandlerMixin):
                               "pandas": [{"type": "cuatro", "faults": [], "safety_tx_blocked": 3}], "car": {"fingerprint": "TESLA_MODEL_S_HW1"}})
 
   async def handle_models_active(self, request):
-    return web.json_response({"displayName": "Springbok", "internalName": "SB", "activeSource": "qcom"})
+    return web.json_response({"displayName": "Springbok", "internalName": "SB", "activeSource": "qcom", "chestnutPresent": False,
+                              "slots": {"qcom": {"displayName": "Springbok", "internalName": "SB", "ref": "r0"},
+                                        "chestnut": {"displayName": "Big Bear", "internalName": "BB", "ref": "c0"}}})
 
   def _source_from(self, value):
     return value or "qcom"
 
   async def _source_bundles_async(self, source):
+    if source == "chestnut":
+      return [SimpleNamespace(index=0, internalName="BB", displayName="Big Bear", ref="c0"),
+              SimpleNamespace(index=1, internalName="GM", displayName="Grand Moose", ref="c1")], source
     return [SimpleNamespace(index=0, internalName="SB", displayName="Springbok", ref="r0"),
             SimpleNamespace(index=1, internalName="LM", displayName="Lebowski", ref="r1")], source
 
@@ -317,6 +322,28 @@ class TestLitePages(unittest.IsolatedAsyncioTestCase):
     r = await self.post(c, "/lite/models/select", {"index": "1", "source": "qcom"})
     self.assertEqual("1", self.location(r)[1].get("err"))
     self.assertNotIn("ModelManager_DownloadRef", s.params.values)
+
+  async def test_models_small_and_large_apart(self):
+    s = FakeServer()
+    c = await self.client(s)
+    small = await (await c.get("/lite/models", params={"all": "1"})).text()
+    self.assertIn("Lebowski", small)
+    self.assertNotIn("Grand Moose", small)
+    self.assertIn("no external GPU is connected", small)
+    self.assertIn("Big Bear</b> takes over once it is", small)
+    large = await (await c.get("/lite/models", params={"slot": "chestnut", "all": "1"})).text()
+    self.assertIn("Grand Moose", large)
+    self.assertNotIn("Lebowski", large)
+    self.assertIn("Use no large model", large)
+    self.assertLight(large)
+    r = await self.post(c, "/lite/models/select", {"index": "1", "source": "chestnut"})
+    self.assertEqual("c1", s.params.values["ModelManager_DownloadRef"])
+    self.assertEqual("chestnut", self.location(r)[1]["slot"])
+    s.params.values["ModelManager_ActiveBundle_Chestnut"] = "x"
+    with mock.patch.dict("openpilot.pitstop.models.ACTIVE_BUNDLE_KEYS", {"chestnut": "ModelManager_ActiveBundle_Chestnut"}):
+      r = await self.post(c, "/lite/models/default", {"source": "chestnut"})
+    self.assertNotIn("ModelManager_ActiveBundle_Chestnut", s.params.values)
+    self.assertIn("No large model", self.location(r)[1]["msg"])
 
   async def test_tools(self):
     s = FakeServer()

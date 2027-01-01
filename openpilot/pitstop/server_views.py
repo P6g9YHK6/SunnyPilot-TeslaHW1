@@ -291,6 +291,31 @@ def render_drive(live: dict | None, metric: bool, engaged: bool, destination: di
   return "".join(out) + dest
 
 
+# ---- models ----
+
+# one selected model per slot: small runs on the comma's own GPU, large on the external GPU (as in static/js/models.js)
+MODEL_SLOTS = {"qcom": ("Small model", "small models", "Runs on the comma's own GPU."),
+               "chestnut": ("Large model", "large models", "Runs on the external GPU. The small model takes over when it isn't there.")}
+
+
+def model_driver(active: dict, parked: bool) -> str:
+  """Which model drives, the same rules as modelDriver() on the full models page."""
+  slots = active.get("slots") or {}
+  small, large = slots.get("qcom"), slots.get("chestnut")
+
+  def name(b):
+    return f'<b>{escape(str(b.get("displayName") or b.get("internalName") or "?"))}</b>'
+  verb = "will drive" if parked else "is driving"
+  small_name = name(small) if small else "The built-in small model"
+  if not active.get("chestnutPresent"):
+    return f"{small_name} {verb}: no external GPU is connected." + (f" {name(large)} takes over once it is." if large else "")
+  if not large:
+    return f"The built-in small model {verb}: the external GPU is connected, but no large model is selected."
+  if not parked and active.get("chestnutAvailable") is False:
+    return f"{small_name} is driving: the external GPU isn't ready ({escape(str(active.get('chestnutHardwareLabel') or 'unknown state'))})."
+  return f"{name(large)} {verb} on the external GPU. {small_name} takes over if the GPU fails."
+
+
 # ---- settings ----
 
 class SettingsView:
@@ -703,41 +728,60 @@ class ServerViewsMixin(PitStopBase):
     msg, err = self._lite_msg(request)
     show_all = request.query.get("all") == "1"
     offroad = self.params.get_bool("IsOffroad")
-    out = []
     try:
       active = json.loads((await self.handle_models_active(request)).body)
     except Exception:
       active = {}
-    source = active.get("activeSource") or "qcom"
-    rows = [("In use", f'<b>{escape(str(active.get("displayName") or "-"))}</b>'),
-            ("Runs on", escape("USB GPU (chestnut)" if source == "chestnut" else "the comma"))]
+    slots = active.get("slots") or {}
+    slot = request.query.get("slot")
+    if slot not in MODEL_SLOTS:
+      slot = active.get("activeSource") if active.get("activeSource") in MODEL_SLOTS else "qcom"
+    label, plural, runs = MODEL_SLOTS[slot]
+
+    out = []
+    rows = [("Driving", model_driver(active, offroad))]
     if active.get("chestnutHardwareLabel"):
-      rows.append(("USB GPU", escape(str(active["chestnutHardwareLabel"]))))
+      rows.append(("External GPU", escape(str(active["chestnutHardwareLabel"]))))
     model_state = getattr(self, "_model_state", None)
-    selected = (model_state.to_dict().get("selectedBundle") if model_state is not None else None) or {}
-    if str(selected.get("status") or "") not in ("", "notDownloading", "downloaded"):
-      rows.append(("Download", f'{escape(str(selected.get("displayName") or ""))} {pill("acc", str(selected.get("status")))}'))
-    default_btn = post_button(B("/models/default"), "Use the default model", {"source": source}, "", not offroad)
-    out.append(card("Driving model", rows_table(rows) + default_btn +
+    downloading = (model_state.to_dict().get("selectedBundle") if model_state is not None else None) or {}
+    if str(downloading.get("status") or "") not in ("", "notDownloading", "downloaded"):
+      rows.append(("Download", f'{escape(str(downloading.get("displayName") or ""))} {pill("acc", str(downloading.get("status")))}'))
+    out.append(card("Driving model", rows_table(rows) +
                     ("" if offroad else '<p class="warn small">Models can only be changed while parked.</p>')))
+
+    tabs = "".join(f'<a class="sub{" on" if s == slot else ""}" href="{B("/models")}?slot={s}">{MODEL_SLOTS[s][0]}s</a>' for s in MODEL_SLOTS)
+    out.append(f'<div class="card">{tabs}<p class="dim small">{escape(runs)}</p></div>')
+
+    chosen = slots.get(slot)
+    if chosen:
+      current = f'<b>{escape(str(chosen.get("displayName") or chosen.get("internalName") or "-"))}</b>'
+    else:
+      current = '<span class="dim">' + ("None" if slot == "chestnut" else "The built-in small model") + "</span>"
+    reset = ("Use no large model" if slot == "chestnut" else "Use the built-in small model")
+    reset_btn = "" if not chosen else post_button(B("/models/default"), reset, {"source": slot}, "", not offroad)
+    out.append(card(f"Selected {label.lower()}", current + "<br>" + reset_btn))
+
     try:
-      bundles, source = await self._source_bundles_async(source)
+      bundles, _ = await self._source_bundles_async(slot)
     except Exception as e:
       bundles = []
-      out.append(card("", f'<span class="bad">Model list not available: {escape(str(e))}</span>'))
+      out.append(card("", f'<span class="bad">The {escape(plural)} list is not available: {escape(str(e))}</span>'))
     favs = [r for r in (self.params.get("ModelManager_Favs") or "").split(";") if r]
-    active_name = active.get("internalName")
+    chosen_ref = (chosen or {}).get("ref")
     model_rows = []
     for b in bundles:
-      in_use = b.internalName == active_name
-      if not (show_all or in_use or b.ref in favs):
+      picked = bool(chosen_ref) and b.ref == chosen_ref
+      if not (show_all or picked or b.ref in favs):
         continue
-      tags = (pill("ok", "in use") if in_use else "") + (pill("acc", "favorite") if b.ref in favs else "")
-      btn = "" if in_use else post_button(B("/models/select"), "Use", {"index": b.index, "source": source}, "sel", not offroad)
+      tags = (pill("ok", "selected") if picked else "") + (pill("acc", "favorite") if b.ref in favs else "")
+      btn = "" if picked else post_button(B("/models/select"), "Use", {"index": b.index, "source": slot}, "sel", not offroad)
       model_rows.append(f'<tr><td><b>{escape(b.displayName)}</b> {tags}</td><td class="c">{btn}</td></tr>')
-    switch = (f'<a class="sub" href="{B("/models")}">Favorites only</a>' if show_all else
-              f'<a class="sub" href="{B("/models")}?all=1">All {len(bundles)} models</a>')
-    out.append(card("All models" if show_all else "Favorites", f'<table>{"".join(model_rows)}</table>' + switch))
+    if not model_rows:
+      model_rows.append(f'<tr><td class="dim">No favorite {escape(plural)} yet</td></tr>')
+    switch = (f'<a class="sub" href="{B("/models")}?slot={slot}">Favorites only</a>' if show_all else
+              f'<a class="sub" href="{B("/models")}?slot={slot}&amp;all=1">All {len(bundles)} {escape(plural)}</a>')
+    title = f"All {plural}" if show_all else f"Favorite {plural}"
+    out.append(card(title, f'<table>{"".join(model_rows)}</table>' + switch))
     return html_response(page(page_title("models"), B("/models"), "".join(out), msg, err))
 
   async def handle_lite_models_select(self, request):
@@ -754,7 +798,7 @@ class ServerViewsMixin(PitStopBase):
       raise back_to(B("/models"), "That model is no longer in the list, try again", error=True)
     self.params.put("ModelManager_DownloadRef", bundle.ref)
     logger.info(f"[LITE] model {source} index {index} (ref={bundle.ref})")
-    raise back_to(B("/models"), f"{bundle.displayName}: selected, it downloads and loads next")
+    raise back_to(B("/models"), f"{bundle.displayName}: selected, it downloads and loads next", slot=source)
 
   async def handle_lite_models_default(self, request):
     from openpilot.pitstop.models import ACTIVE_BUNDLE_KEYS
@@ -766,7 +810,8 @@ class ServerViewsMixin(PitStopBase):
     except web.HTTPException:
       raise back_to(B("/models"), "Bad model source", error=True) from None
     self.params.remove(ACTIVE_BUNDLE_KEYS[source])
-    raise back_to(B("/models"), "Back to the default model")
+    done = "No large model selected" if source == "chestnut" else "Back to the built-in small model"
+    raise back_to(B("/models"), done, slot=source)
 
   # -- tools --
 
