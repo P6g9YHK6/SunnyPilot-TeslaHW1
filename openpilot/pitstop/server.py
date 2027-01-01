@@ -12,6 +12,7 @@ from openpilot.sunnypilot.system.low_priority import run_in_background
 
 from .handlers import HandlerMixin
 from .subscribers import SubscriberMixin
+from .summon import SummonMixin
 from .drive_recorder import DriveRecorder
 from .car_body import CarBodyCache
 from .models import ModelMixin
@@ -68,7 +69,7 @@ async def access_log_middleware(request, handler):
 
 
 class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, TeslaMixin, MapMixin, DiagnosticMixin, LogMixin, UtilMixin,
-                    HotspotMixin, CameraMixin, LiveMixin, ServerViewsMixin, ServerThemeMixin, ThemesMixin):
+                    HotspotMixin, CameraMixin, LiveMixin, SummonMixin, ServerViewsMixin, ServerThemeMixin, ThemesMixin):
 
   def __init__(self):
     self.params = Params()
@@ -125,6 +126,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     self.live_setup(app)  # /api/ws, and any change made here wakes the live pages
 
     # System
+    app.router.add_get("/api/summon/ws", self.handle_summon_ws)
     app.router.add_get("/api/status", self.handle_status)
     app.router.add_get("/api/device", self.handle_device)
     app.router.add_get("/api/telemetry", self.handle_telemetry)

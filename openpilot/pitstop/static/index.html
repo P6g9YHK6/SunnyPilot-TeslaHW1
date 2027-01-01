@@ -25,6 +25,7 @@
       <details class="menu nav-tools" id="nav-tools">
         <summary class="nav-btn" id="nav-tools-btn">Tools <span id="nav-tools-badge" class="nav-err-badge hidden"></span> <span aria-hidden="true">&#9662;</span></summary>
         <div class="menu-list" role="menu">
+          <button type="button" role="menuitem" class="menu-i" data-page="summon">Summon</button>
           <button type="button" role="menuitem" class="menu-i" data-page="backup">Backups</button>
           <button type="button" role="menuitem" class="menu-i" data-page="params">Params</button>
           <button type="button" role="menuitem" class="menu-i" data-page="logs">Logs <span id="nav-logs-badge" class="nav-err-badge hidden"></span></button>
@@ -305,6 +306,11 @@
       <div id="params-list"></div>
     </div>
 
+    <div id="page-summon" class="page">
+      <header class="ph"><h1>Summon</h1></header>
+      <div id="summon-box"></div>
+    </div>
+
     <div id="page-backup" class="page">
       <header class="ph">
         <h1 class="sr-only">Backups</h1>
@@ -366,6 +372,7 @@
   <script src="js/maps.js"></script>
   <script src="js/params.js"></script>
   <script src="js/backup.js"></script>
+  <script src="js/summon.js"></script>
   <script src="js/logs.js"></script>
   <script src="js/theme.js"></script>
   <script src="js/nav_map.js"></script>

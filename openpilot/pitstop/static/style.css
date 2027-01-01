@@ -2670,3 +2670,10 @@ details.log-row[open] .log-msg { white-space: normal; }
 .map-row-prog { flex-basis: 100%; }
 .btn[hidden], .chip[hidden] { display: none; }
 ol.steps a, .c-text a { color: var(--accent); }
+
+/* Summon: big hold buttons, no text selection or scrolling under the thumb */
+.summon { display: grid; gap: 1rem; max-width: 34rem; }
+.summon-clear { display: flex; gap: 0.6rem; align-items: center; }
+.summon-btns { display: grid; gap: 1rem; }
+.summon-btn { min-height: 6rem; justify-content: center; font-size: 1.15rem; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.summon-btn.held { background: var(--orange); border-color: var(--orange); color: #000; }

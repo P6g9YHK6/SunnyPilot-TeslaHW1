@@ -16,7 +16,7 @@ function toggleNavMenu() {
   document.getElementById('nav-links').classList.toggle('open');
 }
 
-const TOOL_PAGES = ['backup', 'params', 'logs'];
+const TOOL_PAGES = ['summon', 'backup', 'params', 'logs'];
 
 function navigateTo(page) {
   document.getElementById('nav-links')?.classList.remove('open');
@@ -55,11 +55,13 @@ function loadPage(name, force) {
   if (name !== 'vehicle') stopVehiclePoll();
   if (name !== 'maps') stopMapProgressPoll();
   if (name !== 'navigate') stopNavPoll();
+  if (name !== 'summon') stopSummon();
   if (name === 'dashboard') loadDashboard();
   else if (name === 'backup') {
     _pageLoaded[name] = true;
     loadBackups();
   }
+  else if (name === 'summon') loadSummon();
   else if (name === 'vehicle') {
     _pageLoaded[name] = true;
     loadVehicle();
