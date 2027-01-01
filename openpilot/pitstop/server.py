@@ -24,6 +24,7 @@ from .logs import LogMixin
 from .utils import UtilMixin
 from .cameras import CameraMixin
 from .live import LiveMixin
+from .lite import LiteMixin
 from .hotspot import restore_hotspot_gateway
 from .onroad_warning import onroad_warning_middleware
 from .fathership import HotspotMixin, apply_hotspot_rules, hotspot_enabled, start_dns, stop_dns
@@ -65,7 +66,7 @@ async def access_log_middleware(request, handler):
 
 
 class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, TeslaMixin, MapMixin, DiagnosticMixin, LogMixin, UtilMixin,
-                    HotspotMixin, CameraMixin, LiveMixin):
+                    HotspotMixin, CameraMixin, LiveMixin, LiteMixin):
 
   def __init__(self):
     self.params = Params()
@@ -255,6 +256,9 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.on_cleanup.append(stop_dns)
 
     app.router.add_static("/vendor/leaflet/", LEAFLET_DIR)
+
+    # PitStop Lite: small script-free pages for the car's own browser
+    self.lite_routes(app)
 
     # SPA catch-all (must be last)
     app.router.add_get("/{filename:.*}", self.handle_static)
