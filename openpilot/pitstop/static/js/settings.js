@@ -65,7 +65,7 @@ function renderPendingBar() {
     : '';
 
   const listHtml = entries.map(([key, e]) =>
-    `<span class="pending-entry">${escHtml(e.label || key)}: <b>${escHtml(fmtPendingVal(e.oldValue))}</b> &#8594; <b>${escHtml(fmtPendingVal(e.newValue))}</b></span>`
+    `<span class="pending-entry">${escHtml(e.label || key)}: <b>${escHtml(fmtPendingVal(shownValue(key, e.oldValue)))}</b> &#8594; <b>${escHtml(fmtPendingVal(shownValue(key, e.newValue)))}</b></span>`
   ).join('');
 
   bar.innerHTML = `
@@ -311,7 +311,7 @@ function nmStep(n) {
 
 function nmConfirm() {
   if (_nmKey) {
-    queueChange(_nmKey, String(_nmVal), _nmLabel, _nmNeedsCycle);
+    queueChange(_nmKey, keptValue(_nmKey, _nmVal), _nmLabel, _nmNeedsCycle);
   }
 }
 
@@ -465,6 +465,47 @@ function buildUnit(item, isMetric) {
   return ' ' + (isMetric ? item.unit.metric : item.unit.imperial);
 }
 
+/* ---- Speeds follow "Use Metric System" ----
+   Most speed settings are kept in the unit that is on, so only their label changes.
+   LaneTurnValue is always kept in mph: with metric on it is shown and edited in km/h,
+   and converted back to mph when saved. */
+const KPH_PER_MPH = 1.609344;
+const SPEED_KEPT_IN_MPH = new Set(['LaneTurnValue']);
+const SPEED_IN_UNIT = new Set(['BlinkerMinLateralControlSpeed', 'CustomAccShortPressIncrement']);
+
+function shownInKph(key) {
+  return SPEED_KEPT_IN_MPH.has(key) && !!settingsStatus.is_metric;
+}
+
+function shownValue(key, kept) {
+  const v = parseFloat(kept);
+  if (!shownInKph(key) || isNaN(v)) return kept;
+  return Math.round(v * KPH_PER_MPH);
+}
+
+function keptValue(key, shown) {
+  if (!shownInKph(key)) return String(shown);
+  return String(parseFloat((parseFloat(shown) / KPH_PER_MPH).toFixed(2)));
+}
+
+function shownItem(key, item) {
+  if (!shownInKph(key)) return item;
+  /* rounded inward, so a saved value never leaves the mph range */
+  const kph = (x, round) => (x === undefined || x === null || x === '') ? x : round(parseFloat(x) * KPH_PER_MPH);
+  return { ...item, min: kph(item.min, Math.ceil), max: kph(item.max, Math.floor), step: 1 };
+}
+
+function speedUnit(key, item, isMetric, paramCache) {
+  if (SPEED_KEPT_IN_MPH.has(key) || SPEED_IN_UNIT.has(key)) return isMetric ? ' km/h' : ' mph';
+  if (key === 'SpeedLimitValueOffset') {
+    const type = String(paramCache.SpeedLimitOffsetType ?? '0');
+    if (type === '2') return ' %';
+    if (type === '1') return isMetric ? ' km/h' : ' mph';
+    return '';
+  }
+  return buildUnit(item, isMetric);
+}
+
 /* Client-side widget overrides: force specific keys to use a friendlier
    custom editor without modifying the shared settings schema. */
 const WIDGET_OVERRIDES = {
@@ -560,10 +601,10 @@ function stepSetting(btn) {
   const min = box.dataset.min !== '' ? parseFloat(box.dataset.min) : -Infinity;
   const max = box.dataset.max !== '' ? parseFloat(box.dataset.max) : Infinity;
   const precision = String(step).includes('.') ? String(step).split('.')[1].length : 0;
-  const cur = parseFloat(settingsParamCache[key]);
+  const cur = parseFloat(shownValue(key, settingsParamCache[key]));
   const next = (isNaN(cur) ? Math.max(min, 0) : cur) + Number(btn.dataset.dir) * step;
   const v = parseFloat(Math.min(max, Math.max(min, next)).toFixed(precision));
-  queueSettingFrom(btn, key, String(v));
+  queueSettingFrom(btn, key, keptValue(key, v));
 }
 
 /* ---- Changed from default: a dot by the title, tap it to put the default back ---- */
@@ -679,12 +720,12 @@ function renderSettingItem(item, caps, paramCache, status, depth, forceDisabled 
       }));
       controlHtml = choiceControl(key, title, choices, String(paramCache[key] ?? ''), enabled, needsAttest);
     } else if (item.min !== undefined || item.max !== undefined) {
-      const unit = buildUnit(item, status.is_metric);
-      controlHtml = stepperControl(key, title, item, paramCache[key], unit, enabled);
+      const unit = speedUnit(key, item, status.is_metric, paramCache);
+      controlHtml = stepperControl(key, title, shownItem(key, item), shownValue(key, paramCache[key]), unit, enabled);
     } else {
       /* option widget with no predefined choices and no range = display only */
-      const unit = buildUnit(item, status.is_metric);
-      controlHtml = `<span class="item-value-mono">${fmtVal(paramCache[key])}${unit}</span>`;
+      const unit = speedUnit(key, item, status.is_metric, paramCache);
+      controlHtml = `<span class="item-value-mono">${fmtVal(shownValue(key, paramCache[key]))}${unit}</span>`;
     }
 
   } else if (widget === 'calibrate') {
@@ -1062,7 +1103,7 @@ function renderSettingsUI() {
   container.querySelectorAll('button.num-edit-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const d = btn.dataset;
-      openNumModal(d.param, settingsParamCache[d.param], d.min, d.max, d.step, d.label, d.needsCycle === '1');
+      openNumModal(d.param, shownValue(d.param, settingsParamCache[d.param]), d.min, d.max, d.step, d.label, d.needsCycle === '1');
     });
   });
 
