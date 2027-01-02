@@ -1,0 +1,8 @@
+# SunnyPilot-TeslaHW1
+
+> A fork of sunnypilot (itself a fork of comma.ai's openpilot) that adds driver assistance for the Tesla Model S and Model X 2014-16 with Autopilot HW1 (AP1), on the comma 3X and comma 4, with PitStop, a web UI on the device.
+
+- Source, README and install steps: https://github.com/P6g9YHK6/SunnyPilot-TeslaHW1
+- Branches: `master` is what devices install (custom software URL `P6g9YHK6/master`), `dev` is where the work happens
+- Car code (opendbc fork with the HW1 support): https://github.com/P6g9YHK6/opendbc
+- Not affiliated with sunnypilot, comma.ai or Tesla. Driver assistance only, alpha quality, the driver stays responsible

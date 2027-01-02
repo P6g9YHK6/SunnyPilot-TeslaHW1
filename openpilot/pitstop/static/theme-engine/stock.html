@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PitStop theme</title>
+</head>
+<body class="ps-stock">
+  <div id="conn-banner" class="conn-banner hidden" role="status" aria-live="polite"></div>
+  <button type="button" id="web-version-banner" class="ps-banner" onclick="location.reload()" hidden>A new version is on the comma: reload</button>
+
+  <header class="ps-top">
+    <span class="ps-state" data-ps="stateName"></span>
+    <span class="ps-dim ps-trigger" data-ps="trigger"></span>
+    <div class="ps-top-r">
+      <div data-ps-widget="simulate"></div>
+      <div class="ps-voice" data-ps-widget="voice"></div>
+      <nav class="ps-links" aria-label="Other pages">
+        <a href="/themes">Themes</a>
+        <a href="/index.html">PitStop</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="ps-grid">
+    <section class="ps-panel ps-drive" aria-label="Drive">
+      <div class="ps-speed-row">
+        <div class="ps-speed" data-ps="speed"></div>
+        <div class="ps-speed-side">
+          <span class="ps-dim" data-ps="unit"></span>
+          <span class="ps-limit" data-ps="limit" data-ps-class="!limit:ps-none" title="Speed limit"></span>
+        </div>
+      </div>
+      <div class="ps-tiles">
+        <div class="ps-tile"><span class="ps-k">Set speed</span><b data-ps="setSpeed"></b><span class="ps-dim" data-ps="followText"></span></div>
+        <div class="ps-tile"><span class="ps-k">openpilot</span><b class="ps-acc" data-ps="engagedText" data-ps-class="override:ps-warn"></b>
+          <span class="ps-dim">steering assist <span data-ps="madsText"></span></span></div>
+        <div class="ps-tile"><span class="ps-k">Car ahead</span><b data-ps="lead"></b><span class="ps-dim" data-ps="leadRel"></span></div>
+        <div class="ps-tile"><span class="ps-k">Gear</span><b data-ps="gear"></b><span class="ps-dim">limit: <span data-ps="limitSource"></span></span></div>
+      </div>
+      <div class="ps-park" data-ps-widget="park" hidden></div>
+      <div class="ps-recent">
+        <span class="ps-k">Recent lines</span>
+        <div data-ps-widget="log" data-max="4"></div>
+      </div>
+    </section>
+
+    <section class="ps-panel ps-face-panel" aria-label="Persona">
+      <div class="ps-face" data-ps-widget="media"></div>
+      <p class="ps-subtitle" data-ps-widget="subtitle"></p>
+      <p class="ps-alert" data-ps-widget="alert" hidden></p>
+    </section>
+
+    <section class="ps-panel ps-route" aria-label="Route">
+      <div class="ps-map-box" data-ps-widget="map"></div>
+      <div class="ps-route-top">
+        <div class="ps-turn" data-ps-class="!nav.active:ps-none">
+          <b data-ps="nav.turnDistance"></b>
+          <span data-ps="nav.turnText"></span>
+        </div>
+        <div class="ps-dest">
+          <span class="ps-k">Destination</span>
+          <b data-ps="nav.destName"></b>
+          <span class="ps-dim"><span data-ps="nav.timeLeft"></span> · <span data-ps="nav.distanceLeft"></span> · <span data-ps="nav.arrival"></span></span>
+        </div>
+      </div>
+      <div class="ps-route-bottom">
+        <div data-ps-widget="search"></div>
+        <div class="ps-places" data-ps-widget="places"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="ps-strip">
+    <div><span class="ps-k">Cabin</span><b data-ps="body.cabin"></b></div>
+    <div><span class="ps-k">Outside</span><b data-ps="body.outside"></b></div>
+    <div><span class="ps-k">Blind spot</span><b><span data-ps-class="bsmL:ps-on">L</span> <span data-ps-class="bsmR:ps-on">R</span></b></div>
+    <div><span class="ps-k">comma</span><b data-ps="device.temp"></b></div>
+    <div class="ps-ready" data-ps-widget="readiness"></div>
+  </footer>
+
+  <div id="toast" class="toast hidden"></div>
+  <div id="modal-container"></div>
+</body>
+</html>

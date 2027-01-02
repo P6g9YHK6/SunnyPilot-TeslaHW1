@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SunnyPilot-TeslaHW1: sunnypilot for Teslas with Autopilot 1</title>
+<meta name="description" content="A sunnypilot fork for the Tesla Model S and X 2014-16 with Autopilot HW1, on the comma 3X and comma 4, with PitStop, a web UI on the device.">
+<link rel="canonical" href="https://p6g9yhk6.github.io/SunnyPilot-TeslaHW1/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SunnyPilot-TeslaHW1">
+<meta property="og:title" content="SunnyPilot-TeslaHW1: sunnypilot for Teslas with Autopilot 1">
+<meta property="og:description" content="Driver assistance for the Model S and X 2014-16 with HW1, on the comma 3X and comma 4, with PitStop, a web UI on the device.">
+<meta property="og:url" content="https://p6g9yhk6.github.io/SunnyPilot-TeslaHW1/">
+<meta property="og:image" content="https://p6g9yhk6.github.io/SunnyPilot-TeslaHW1/social-preview.png">
+<meta property="og:image:alt" content="PitStop's Cockpit page during a highway drive, in a browser and on a phone">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#07090e">
+<link rel="preload" href="fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"SunnyPilot-TeslaHW1",
+ "description":"A sunnypilot fork for the Tesla Model S and X 2014-16 with Autopilot HW1, on the comma 3X and comma 4.",
+ "codeRepository":"https://github.com/P6g9YHK6/SunnyPilot-TeslaHW1","license":"https://opensource.org/licenses/MIT",
+ "programmingLanguage":["Python","C"],"author":{"@type":"Person","name":"P6g9YHK6","url":"https://github.com/P6g9YHK6"}}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+  <a class="brand" href="./"><span class="dot" aria-hidden="true"></span>SunnyPilot-TeslaHW1</a>
+  <nav aria-label="Main">
+    <a href="#features">Features</a>
+    <a href="#install">Install</a>
+    <a href="#safety">Safety</a>
+    <a href="https://github.com/P6g9YHK6/SunnyPilot-TeslaHW1">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <h1>sunnypilot for Teslas with <em>Autopilot&nbsp;1</em></h1>
+    <p class="lead">Driver assistance for the Model S and X 2014-16 with HW1, on a comma 3X or comma 4. With PitStop, a web UI on the device: settings, a live cockpit, diagnostics, maps and navigation from your phone.</p>
+    <p class="actions">
+      <a class="button" href="#install">Install</a>
+      <a class="button ghost" href="https://github.com/P6g9YHK6/SunnyPilot-TeslaHW1">Source on GitHub</a>
+    </p>
+    <picture>
+      <img class="shot" src="media/cockpit-dark.webp" alt="PitStop's Cockpit page during a highway drive: speed about 100 km/h with the set speed and the speed limit at 100, steering active, a lead car about 40 m ahead, and the Engaged, Lat, Long, MADS and Cruise lights on">
+    </picture>
+  </section>
+
+  <aside class="note" aria-label="Fork notice">
+    <p>A fork of <a href="https://github.com/sunnypilot/sunnypilot">sunnypilot</a>, itself a fork of comma.ai's <a href="https://github.com/commaai/openpilot">openpilot</a>. Not sunnypilot or openpilot, and not supported by them: questions go to <a href="https://github.com/P6g9YHK6/SunnyPilot-TeslaHW1/issues">this project's issues</a>.</p>
+  </aside>
+
+  <section id="features">
+    <h2>What it adds to sunnypilot</h2>
+    <div class="grid">
+      <article><h3>Steering and cruise on HW1</h3><p>Lane keeping and the car's own cruise control on the Model S and X with Autopilot 1, through the xnor harness.</p></article>
+      <article><h3>Stalk switching</h3><p>Pull the cruise stalk to add steering, press the side button to toggle it, turn the wheel firmly to hand steering back while cruise stays on.</p></article>
+      <article><h3>Set speed follows the limit</h3><p>Optional: the car's cruise set speed moves with the speed limit, by stalk presses, once a new limit has held for 2 seconds.</p></article>
+      <article><h3>Blind spots from the parking sensors</h3><p>The corner and side sensors feed openpilot's blind spot checks, so lane changes wait for a clear side.</p></article>
+      <article><h3>Follow distance and car GPS</h3><p>The follow distance dial picks the driving personality, and maps use the car's GPS when the device has no fix.</p></article>
+      <article><h3>Navigation without a subscription</h3><p>Set a destination in PitStop, routed from the car's position with OSRM, or Mapbox with your own token.</p></article>
+    </div>
+  </section>
+
+  <section id="pitstop">
+    <h2>PitStop, on the device</h2>
+    <p>Open the device's address from a phone on the same Wi-Fi or on its hotspot. No account, no cloud.</p>
+    <div class="pair">
+      <figure><img src="media/cockpit-light.webp" alt="The Cockpit in the light theme: speed tape, steering wheel with the commanded angle, g-meter, the lead car's distance, and the state lights" loading="lazy"><figcaption>The Cockpit: live instruments and drive graphs</figcaption></figure>
+      <figure><img src="media/vehicle-card.webp" alt="The Vehicle page: Tesla Model S (with HW1) 2014-16, auto-detected via CAN fingerprint, ready to engage with 17 checks OK" loading="lazy"><figcaption>The Vehicle page: is the car ready to engage, and why not</figcaption></figure>
+    </div>
+    <ul class="ticks">
+      <li>Every sunnypilot setting, searchable, with what each one does</li>
+      <li>System health, logs and the processes that stopped</li>
+      <li>Offline maps, navigation, driving models, backups and updates</li>
+      <li>The hotspot, and a CAN API for your own tools</li>
+    </ul>
+  </section>
+
+  <section id="install">
+    <h2>Install</h2>
+    <ol class="steps">
+      <li>Fit the <a href="https://xnor.shop">xnor harness</a> for HW1 and a comma 3X or comma 4 in a Model S or X with Autopilot HW1.</li>
+      <li>On the device's setup screen, choose <strong>Custom Software</strong> and enter <code>P6g9YHK6/master</code>.</li>
+      <li>Let it update its OS if it asks, then open PitStop at <code>http://&lt;device IP&gt;/</code>.</li>
+    </ol>
+    <p>Installing over SSH, the branches and the supported cars are in the <a href="https://github.com/P6g9YHK6/SunnyPilot-TeslaHW1#install">README</a>.</p>
+  </section>
+
+  <section id="safety" class="caution">
+    <h2>Safety</h2>
+    <p>This is driver assistance, not self-driving, and alpha quality software for research. Keep your hands on the wheel and your eyes on the road: you are responsible for the car at all times and for following local laws. No warranty.</p>
+    <p>PitStop has no password: use it on your own Wi-Fi or the device's hotspot, not on a shared network.</p>
+  </section>
+</main>
+
+<footer>
+  <p>Built on <a href="https://github.com/commaai/openpilot">openpilot</a> by comma.ai and <a href="https://github.com/sunnypilot/sunnypilot">sunnypilot</a>, with HW1 work from <a href="https://github.com/xnor-tech">xnor-tech</a> and <a href="https://github.com/BogGyver/openpilot">Tinkla</a>. MIT license. sunnypilot, openpilot, comma, Tesla, Model S, Model X and Autopilot are names of their owners, used only to say what this works with; not affiliated with or endorsed by any of them.</p>
+  <p>Version: <span class="version" data-egg>{{VERSION}}</span> · <a href="https://github.com/P6g9YHK6/SunnyPilot-TeslaHW1/issues">Issues</a> · <a href="https://github.com/P6g9YHK6/SunnyPilot-TeslaHW1">Source</a></p>
+  <p class="egg-line"><i>Sunny with a chance of Autosteer, and clear skies all the way home.</i></p>
+</footer>
+<script src="egg.js" defer></script>
+</body>
+</html>

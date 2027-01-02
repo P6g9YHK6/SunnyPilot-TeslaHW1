@@ -1,0 +1,11 @@
+/* TEAM */
+Fork and PitStop: P6g9YHK6, https://github.com/P6g9YHK6
+
+/* THANKS */
+openpilot: comma.ai, https://github.com/commaai/openpilot
+sunnypilot: the sunnypilot team, https://github.com/sunnypilot/sunnypilot
+HW1 support: xnor-tech, https://github.com/xnor-tech, and Tinkla, https://github.com/BogGyver/openpilot
+
+/* SITE */
+Font: Inter by Rasmus Andersson (SIL Open Font License)
+Pictures: real captures of PitStop with made-up data, made by scripts/media in the repository
